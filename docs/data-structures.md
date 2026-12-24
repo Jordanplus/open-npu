@@ -145,36 +145,66 @@ key 是 `case, array, dataflow`；`case` 寫成 `<M>x<K>x<N>`，和 `predictions
 
 `arch-explore/README.md` 中 `<!-- table:名稱 -->` 之間的表格由 `compare.py` 產生，不要手動修改；`compare.py --check` 檢查表格與資料是否一致，結束碼 0 是 PASS。
 
-## 5. P4：頻寬與 HBM（待產生）
+## 5. P4：頻寬與 HBM
 
 共通單位：頻寬在公式中用 bytes/cycle，在報告中用 GB/s，並一律寫出 NPU 時脈；時間欄位名稱要帶單位（`_cycles`、`_ns`）。
+容量用 KiB／MiB（1024），搬運量的 GB 是 10^9 bytes。
 
-### 5.1 `arch-explore/bandwidth/sweep.csv`
+### 5.1 `arch-explore/bandwidth/`（使用中）
 
-寫：`arch-explore/bandwidth/` 的掃描腳本。讀：報告。一列一個設定，key 是前 5 欄。
+寫：`sweep.py`。讀：`check.py`、`README.md` 的表格。`sweep.csv` 一列一個設定，共 5600 列，key 是前 5 欄。
 
 | 欄位 | 內容 |
 |---|---|
-| `workload` | `llama3-8b-prefill`、`llama3-8b-decode`、`resnet50` |
+| `workload` | `llama3-8b-prefill-b1`、`llama3-8b-decode-b1`、`-b8`、`-b32`、`resnet50`。LLM 的 batch 寫在後綴，key 才不會重複 |
 | `array_dim` | 16、32、64、128 |
 | `mem_bytes_per_cycle` | 記憶體尖峰頻寬 |
 | `dma_bytes_per_cycle` | DMA 寬度；實際可用頻寬取兩者較小的 |
 | `spad_kib` | scratchpad 容量 |
 | `compute_cycles` | 只算運算 |
 | `transfer_bytes` | 記憶體搬運量 |
-| `total_cycles_lower`、`total_cycles_upper` | 運算與搬運完全重疊、完全不重疊 |
+| `total_cycles_lower`、`total_cycles_upper` | 運算與搬運完全重疊、完全不重疊。上限不是保證，見該目錄的 `README.md` |
 | `limited_by` | `compute` 或 `bandwidth` |
+| `batch`、`acc_kib`、`mac_ops` | 序列數、accumulator 容量、總 MAC 數 |
+| `read_bytes`、`write_bytes` | `transfer_bytes` 的組成 |
+| `total_cycles_op_overlap` | 只允許同一個 op 之內重疊 |
+| `one_bank_cycles` | weight 全部放在同一個 bank 時，該 bank 被佔用的 cycles |
+| `tokens_per_s_at_lower`、`tokens_per_s_at_upper` | 只有 decode 填寫，所有序列合計，NPU 1 GHz |
+| `rtl_verified_array` | `yes`（16、32）或 `no`（64、128：T1 公式是假設） |
+
+| 其他檔案 | key | 內容 |
+|---|---|---|
+| `workloads.csv` | `workload, op` | 每個 op 的 M、K、N、`repeat`、`count`、`mac_ops`、`weight_bytes`、KV cache 讀寫、activation 大小 |
+| `p3_t1.csv` | `case, array_dim, source, config` | 公式與 P3 的 T1 逐點比較，96 次量測；不同的（案例、陣列）只有 28 個 |
+| `p3_t2.csv` | `case, array_dim, source, operands, c_bytes_per_element` | P3 端到端的上下限。`operands` 是 A、B 的來源（`dram`、`l2`）；`ab_bytes`、`c_bytes` 與各自的 `_per_cycle` 分開列，因為 C 只寫到 L2；`verdict` 是 `inside`、`above_upper`、`below_lower`（出現就是 checker FAIL）；`reason` 是超過上限的原因 |
+
+`check.py` 結束碼 0 是 PASS；`check.py --negative-test` 植入錯誤，全部抓到才是 0。
 
 ### 5.2 `arch-explore/onnxim/configs/*.json`
 
-ONNXim 原生格式，由腳本產生，不手動改。檔名：`ws<dim>_c<核心數>_hbm2x<stack 數>_dma<bytes>_sp<KiB>.json`。
+（使用中）ONNXim 原生格式，由腳本產生，不手動改。檔名：`ws<dim>_c<核心數>_hbm2x<stack 數>_dma<bytes>_sp<KiB>.json`。
 
-### 5.3 `arch-explore/onnxim/calibration.csv`
+### 5.3 `arch-explore/onnxim/calibration.csv`（使用中）
 
-一列一個 P3 案例：`array, dataflow, M, K, N, rtl_t1_cycles, onnxim_cycles, error_pct, checker`。
+一列一個 P3 案例：`array, dataflow, M, K, N, rtl_t1_cycles, onnxim_cycles, error_pct, checker, rtl_same_def_cycles, error_same_def_pct`。
 `rtl_t1_cycles` 由腳本從 `measurements.csv` 讀取。`checker` 依 `project-plan.md` §3.1 的條件填 PASS 或 FAIL。
+`checker` 是單一個點的 T1 誤差（10%）；加速比條件要比較兩個陣列，由 `run_calibration.py` 判斷並反映在結束碼。
+`rtl_same_def_cycles` 是第一個 preload 到最後一次寫 accumulator，和 ONNXim 的量法相同（RTL 的 T1 還含 CPU 發指令與 fence 的時間）；只供找原因，不影響 `checker`。
 
-### 5.4 `arch-explore/onnxim/results.csv`
+同目錄的其他結果檔（都由 `arch-explore/onnxim/` 的腳本產生，欄位說明見該目錄的 `README.md`）：
+
+| 檔案 | 寫 | 內容 |
+|---|---|---|
+| `calibration_detail.csv` | `run_calibration.py` | 同一批案例，改變記憶體速度與切塊方式 |
+| `rtl_monitor.csv` | `rtl_monitor/run_monitor.py` | 在 P3 的 RTL 上直接量「第一個 preload 到最後一次寫 accumulator」，8 個點 |
+| `bandwidth.csv`、`dram_commands.csv` | `run_bandwidth.py` | HBM2 實測頻寬；DRAM 命令數 |
+| `negative_tests.csv` | `run_negative.py` | 植入的錯誤與檢查結果 |
+| `conv_bytes.csv` | `check_conv_bytes.py` | ONNXim 的 Conv 少算 weight 讀取量的證據 |
+| `exp_weight_load.csv`、`exp_command_bus.csv` | `run_experiments.py` | 暫時修改 ONNXim 來找原因的實驗，不是正式結果 |
+
+### 5.4 `arch-explore/onnxim/results.csv`（待產生）
+
+校正還沒通過，所以沒有這個檔案。格式先約定如下：
 
 | 欄位 | 內容 |
 |---|---|

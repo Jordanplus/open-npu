@@ -1,0 +1,90 @@
+diff --git a/src/GNNTrafficManager.hpp b/src/GNNTrafficManager.hpp
+index 2513655..34fbdb9 100644
+--- a/src/GNNTrafficManager.hpp
++++ b/src/GNNTrafficManager.hpp
+@@ -13,7 +13,7 @@
+ #include "flit.hpp"
+ class DomainCrossRequest;
+ class Network;
+-class booksim2::Interconnect;
++namespace booksim2 { class Interconnect; }
+ //#include "Domain/Interface/DomainCrossRequest.hpp"
+ 
+ class GNNTrafficManager : public TrafficManager {
+diff --git a/src/channel.hpp b/src/channel.hpp
+index 27bded9..4f02bbf 100644
+--- a/src/channel.hpp
++++ b/src/channel.hpp
+@@ -47,7 +47,7 @@
+ 
+ using namespace std;
+ 
+-class booksim2::Interconnect;
++namespace booksim2 { class Interconnect; }
+ 
+ template<typename T>
+ class Channel : public TimedModule {
+diff --git a/src/flitchannel.hpp b/src/flitchannel.hpp
+index e86e78d..eeefce5 100644
+--- a/src/flitchannel.hpp
++++ b/src/flitchannel.hpp
+@@ -49,7 +49,7 @@
+ using namespace std;
+ 
+ class Router ;
+-class booksim2::Interconnect;
++namespace booksim2 { class Interconnect; }
+ 
+ class FlitChannel : public Channel<Flit> {
+ public:
+diff --git a/src/networks/network.hpp b/src/networks/network.hpp
+index 0dce9f3..59fe7de 100644
+--- a/src/networks/network.hpp
++++ b/src/networks/network.hpp
+@@ -44,7 +44,7 @@
+ 
+ typedef Channel<Credit> CreditChannel;
+ 
+-class booksim2::Interconnect;
++namespace booksim2 { class Interconnect; }
+ 
+ class Network : public TimedModule {
+ protected:
+diff --git a/src/routers/iq_router.cpp b/src/routers/iq_router.cpp
+index 9ad77a6..368c174 100644
+--- a/src/routers/iq_router.cpp
++++ b/src/routers/iq_router.cpp
+@@ -29,6 +29,7 @@
+ 
+ #include <string>
+ #include <fstream>
++#include <sstream>
+ #include <iomanip>
+ #include <cstdlib>
+ #include <cassert>
+diff --git a/src/routers/router.hpp b/src/routers/router.hpp
+index a34a117..347d855 100644
+--- a/src/routers/router.hpp
++++ b/src/routers/router.hpp
+@@ -38,7 +38,7 @@
+ #include "channel.hpp"
+ #include "config_utils.hpp"
+ 
+-class booksim2::Interconnect;
++namespace booksim2 { class Interconnect; }
+ 
+ typedef Channel<Credit> CreditChannel;
+ 
+diff --git a/src/trafficmanager.hpp b/src/trafficmanager.hpp
+index 98b9798..5752dd6 100644
+--- a/src/trafficmanager.hpp
++++ b/src/trafficmanager.hpp
+@@ -46,7 +46,7 @@
+ 
+ //register the requests to a node
+ class PacketReplyInfo;
+-class booksim2::Interconnect;
++namespace booksim2 { class Interconnect; }
+ 
+ class TrafficManager : public Module {
+ 

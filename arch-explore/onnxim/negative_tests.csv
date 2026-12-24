@@ -1,0 +1,22 @@
+injected,expected,checker,as_expected,reason
+（對照組）16x16、1 個 stack、INT8,PASS,PASS,yes,
+（對照組）DRAM 1 個 stack,PASS,PASS,yes,
+頻寬：1 個 stack 設成 16 個 channel（整體模擬）,FAIL,FAIL,yes,DRAM 尖峰 512 GB/s，應為 256
+頻寬：1 個 stack 設成 16 個 channel（只測 DRAM）,FAIL,FAIL,yes,設定檔換算的尖峰 512.0 GB/s，應為 256；實測 449.4 GB/s 超過尖峰 256
+頻寬：dram_freq 設成 2000 MHz,FAIL,FAIL,yes,設定檔換算的尖峰 512.0 GB/s，應為 256；dram_freq 2000 MHz（500 ps）與 timing preset 的 tCK 1000 ps 不一致；實測 449.4 GB/s 超過尖峰 256
+頻寬：dram_freq 1200 MHz 配 2 Gb/s 的 timing preset,FAIL,FAIL,yes,設定檔換算的尖峰 307.3 GB/s，應為 256；dram_freq 1200 MHz（833 ps）與 timing preset 的 tCK 1000 ps 不一致；實測 269.7 GB/s 超過尖峰 256
+頻寬：channel 只設 4 個,FAIL,FAIL,yes,設定檔換算的尖峰 128.0 GB/s，應為 256
+頻寬：YAML 指定不存在的 timing preset,FAIL,FAIL,yes,DRAM 模型沒有跑完
+頻寬：YAML 用 2.4 Gb/s 的 preset，dram_freq 仍是 1000（整體模擬）,FAIL,FAIL,yes,dram_freq 1000 MHz（1000 ps）與 timing preset 的 tCK 833 ps 不一致
+頻寬：dram_freq 設成 500 MHz（整體模擬）,FAIL,FAIL,yes,dram_freq 500 MHz（2000 ps）與 timing preset 的 tCK 1000 ps 不一致；DRAM 尖峰 128 GB/s，應為 256
+DMA：應為 256 bytes/cycle，設成 32,FAIL,FAIL,yes,DMA 寬度 32 bytes/cycle，應為 256
+容量：scratchpad 應為 256 KiB，設成 64,FAIL,FAIL,yes,scratchpad／accumulator 是 64／64 KiB，應為 256／64
+容量：accumulator 應為 64 KiB，設成 16,FAIL,FAIL,yes,scratchpad／accumulator 是 256／16 KiB，應為 256／64
+陣列：要 16x16，設成 32x32,FAIL,FAIL,yes,陣列尖峰 2048 GFLOPS，應為 512；運算塊數 64，應為 512；讀寫 65536／16384 bytes，應為 65536／32768；總時間小於 MAC 數 ÷ 每 cycle MAC 數；T1 誤差 -74%
+陣列：要 32x32，設成 16x16,FAIL,FAIL,yes,陣列尖峰 512 GFLOPS，應為 2048；運算塊數 512，應為 64；讀寫 65536／32768 bytes，應為 65536／16384；T1 誤差 280%
+陣列：寬 32、高 16,FAIL,FAIL,yes,結束碼 -6；assert 失敗；沒有正常結束的訊息
+precision：INT8 設成 2 bytes,FAIL,FAIL,yes,讀寫 131072／32768 bytes，應為 65536／32768
+模型：跑成 64x64x64,FAIL,FAIL,yes,MAC 數 262144，應為 2097152；運算塊數 64，應為 512；讀寫 8192／8192 bytes，應為 65536／32768；T1 誤差 -87%
+模型：ONNXim 不認得的運算（它只印警告）,FAIL,FAIL,yes,有不認得的運算，被當成空運算
+log：總時間改成比 MAC 下限少 1 cycle,FAIL,FAIL,yes,總時間小於 MAC 數 ÷ 每 cycle MAC 數
+log：32x32 的總時間改成比搬運下限少 1 cycle（同時低於 MAC 下限）,FAIL,FAIL,yes,總時間小於 MAC 數 ÷ 每 cycle MAC 數；總時間小於搬運量 ÷ 尖峰頻寬

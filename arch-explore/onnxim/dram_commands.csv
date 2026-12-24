@@ -1,0 +1,10 @@
+command,count
+ACT,32768
+PRE,32736
+PREA,0
+RD,524288
+REFab,0
+REFsb,0
+WR,0
+bytes_per_ACT,512
+dram_cycles,597398

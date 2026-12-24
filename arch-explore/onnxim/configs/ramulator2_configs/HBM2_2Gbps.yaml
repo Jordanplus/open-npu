@@ -1,0 +1,28 @@
+# HBM2：每個 channel 128 bit（2 個 64-bit pseudo channel）、2 Gb/s、tCK 1 ns，尖峰 32 GB/s。
+# 與上游 HBM2.yaml 的差別只有 timing preset：上游是 HBM2_2.5Gbps（實際 rate 2400、tCK 833 ps，搭配 dram_freq 1200）。
+# ONNXim 每個 DRAM channel 各建一個這樣的 ramulator2，所以這裡的 channel 固定是 1。
+Frontend:
+  impl: GEM5
+
+MemorySystem:
+  impl: GenericDRAM
+  clock_ratio: 1
+
+  DRAM:
+    impl: HBM2
+    org:
+      preset: HBM2_8Gb
+      channel: 1
+    timing:
+      preset: HBM2_2Gbps
+
+  Controller:
+    impl: Generic
+    Scheduler:
+      impl: FRFCFS
+    RefreshManager:
+      impl: AllBank
+    plugins:
+
+  AddrMapper:
+    impl: RoBaRaCoCh

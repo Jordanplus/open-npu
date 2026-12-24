@@ -27,6 +27,7 @@
 | D7 | 2026-12-24 | 專案以 MIT 授權公開在 GitHub | 使用者決定 |
 | D8 | 2026-12-24 | A53 平台與開機程式以 qbox 官方範例為基礎（`vp/platform/base.lua`、`vp/fw/host/` 的 `start.S`、`host.ld`、`build.sh`） | 來源單純，授權清楚；不需要經過其他專案的 demo |
 | D9 | 2026-12-24 | P4 改為先探討記憶體頻寬，再看陣列大小；用 ONNXim + HBM2，不先把 HBM 放進 Gemmini RTL | 目前 Gemmini 的記憶體匯流排只有 8 bytes/cycle（500 MHz 時 4 GB/s），只換 DRAM 模型不會變快；RTL 模擬 128×128 也太慢 |
+| D10 | 2026-12-25 | ONNXim 第一次載入 weight 的時間依 RTL 改為 D + 15 cycles（原本 2D − 1）；加速比條件維持從嚴，9 個 WS 案例都要在 5% 以內 | 校正有 2 個小案例沒通過。使用者選擇修正模擬器，不放寬條件。常數由 16×16、32×32 的 RTL 得到，用在 64、128 是假設 |
 
 ## 3. 階段
 
@@ -51,7 +52,7 @@
 
 | 檢查 | 條件 |
 |---|---|
-| 只算運算，對照 P3 的 RTL（16×16、32×32） | 運算量 64×64×64 以上的案例，cycle 數誤差 10% 以內；16×16 → 32×32 的加速倍數誤差 5% 以內 |
+| 只算運算，對照 P3 的 RTL（16×16、32×32） | 運算量 64×64×64 以上的案例，cycle 數誤差 10% 以內；16×16 → 32×32 的加速倍數誤差 5% 以內（9 個 WS 案例全部，見 D10） |
 | HBM2 頻寬 | 用連續讀取實測，不可超過尖峰；記錄實際可達到的比例 |
 | 物理下限 | 任何結果的時間都不可小於「搬運的 bytes ÷ 尖峰頻寬」與「MAC 數 ÷ 每 cycle MAC 數」 |
 | negative test | 故意設錯頻寬或陣列大小，上面的檢查要抓得到 |
@@ -88,8 +89,12 @@ open-npu/
 │   ├── gemmini/             Gemmini config、環境腳本、量測程式與 measurements.csv
 │   │   └── colab/           在 Colab 重跑同一份 RTL 並比對
 │   ├── compare/             預測與量測的對照、找差異原因的加做模擬
-│   ├── bandwidth/           P4a：頻寬需求公式與掃描結果（未開始）
-│   └── onnxim/              P4b：ONNXim 設定、校正與結果（未開始）
+│   ├── bandwidth/           P4a：頻寬需求公式、掃描結果、checker（完成）
+│   └── onnxim/              P4b：ONNXim 設定與校正（校正有一項沒通過，未掃描）
+│       ├── configs/         ONNXim 設定
+│       ├── patches/         對上游的修改；experiments/ 只給找原因的實驗用
+│       ├── rtl_monitor/     接在 P3 RTL 上的 monitor
+│       └── tools/  cmake/   頻寬測試程式、取代 conan 的設定
 └── .work/                   下載、編譯產物、log；不進版控
 ```
 
@@ -115,7 +120,8 @@ open-npu/
 | `gemmini/` | Chipyard、兩個 Verilator 模擬器、量測 log | P4 校正還會用到，**先不要刪** |
 | `scalesim/` | SCALE-Sim 原始碼、venv、執行結果 | P4 校正還會用到，**先不要刪** |
 | `notes/` | 只留本機、不公開的筆記 | **不要刪**，無法重建 |
-| `onnxim/` | ONNXim 原始碼、編譯產物 | P4 會用到 |
+| `onnxim/` | ONNXim 原始碼、編譯產物、venv、log、RTL monitor 模擬器（`rtl_monitor/`） | 可；`arch-explore/onnxim/setup.sh` 會重建，要重新下載。P4b 完成前先留著 |
+| `p4_verify/`、`p4_final/` | P4 獨立驗證與收尾時的暫存檔，沒有腳本引用 | 可 |
 | `logs/` | demo 與 regression 的 log | 可 |
 | `verify_run/` | P2 獨立驗證時的暫存檔，沒有腳本引用 | 可 |
 

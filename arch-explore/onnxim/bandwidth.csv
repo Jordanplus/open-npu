@@ -1,0 +1,17 @@
+method,variant,stacks,dma_bytes_per_cycle,pattern,peak_gbs,bytes,time_ns,measured_gbs,fraction_of_peak,checker,log
+dram_only,base,1,,seq,256,53687104,238951,224.7,0.878,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x1_base_seq_w0.log
+dram_only,base,1,,seq_write100,256,53687104,238951,224.7,0.878,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x1_base_seq_w100.log
+dram_only,base,1,,rand,256,53687104,766690,70.0,0.274,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x1_base_rand_w0.log
+dram_only,base,2,,seq,512,53687104,119476,449.4,0.878,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x2_base_seq_w0.log
+dram_only,base,2,,seq_write100,512,53687104,119476,449.4,0.878,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x2_base_seq_w100.log
+dram_only,base,2,,rand,512,53687104,383769,139.9,0.273,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x2_base_rand_w0.log
+dram_only,base,4,,seq,1024,53687104,59737,898.7,0.878,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x4_base_seq_w0.log
+dram_only,base,4,,seq_write100,1024,53687104,59737,898.7,0.878,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x4_base_seq_w100.log
+dram_only,base,4,,rand,1024,53687104,191784,279.9,0.273,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x4_base_rand_w0.log
+dram_only,page1k,1,,seq,256,53687104,235931,227.6,0.889,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x1_page1k_seq_w0.log
+dram_only,m2ndp,1,,seq,256,53687104,235931,227.6,0.889,PASS,.work/onnxim/logs/bandwidth/dram_hbm2x1_m2ndp_seq_w0.log
+system,base,1,256,weight_load_1024x8192,256,8396800,37405,224.5,0.877,PASS,.work/onnxim/logs/bandwidth/system_hbm2x1_dma256.log
+system,base,2,512,weight_load_1024x8192,512,8396800,18725,448.4,0.876,PASS,.work/onnxim/logs/bandwidth/system_hbm2x2_dma512.log
+system,base,4,1024,weight_load_1024x8192,1024,8396800,9366,896.5,0.876,PASS,.work/onnxim/logs/bandwidth/system_hbm2x4_dma1024.log
+system,base,1,64,weight_load_1024x8192,256,8396800,131226,64.0,0.250,PASS,.work/onnxim/logs/bandwidth/system_hbm2x1_dma64.log
+system,base,1,128,weight_load_1024x8192,256,8396800,65628,127.9,0.500,PASS,.work/onnxim/logs/bandwidth/system_hbm2x1_dma128.log

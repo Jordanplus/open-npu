@@ -8,7 +8,7 @@ Hands-on exploration of open-source NPUs: a survey of what exists, a virtual pla
 |---|---|---|
 | [`docs/survey/`](docs/survey/) | Survey of 157 open-source NPU projects: strengths, weaknesses, licences and use cases. 28 are covered in detail | Done |
 | [`vp/`](vp/) | Virtual platform: Arm Cortex-A53 (QEMU) + Google Coral NPU (instruction-set simulator), connected in SystemC/TLM-2.0 with qbox. Runs ResNet-8 on CIFAR-10 | Done |
-| [`arch-explore/`](arch-explore/) | Gemmini RTL at 16×16 and 32×32 compared with SCALE-Sim estimates | Done for 16×16 and 32×32. Memory bandwidth and larger arrays are next |
+| [`arch-explore/`](arch-explore/) | Gemmini RTL at 16×16 and 32×32 compared with SCALE-Sim estimates | RTL comparison and bandwidth estimates done. HBM2 simulation is in progress |
 
 Most documents in this repository are written in Traditional Chinese.
 
@@ -51,6 +51,10 @@ The question: how far can SCALE-Sim be trusted when comparing array sizes? The e
 - **Raw SCALE-Sim numbers should not be used to compare array sizes.** Of 13 cases, only 5 have a compute speed-up within 10% of RTL. End to end, 3 cases even point in the wrong direction. A matching speed-up does not mean accurate cycles: for 1×256×256 the compute estimate is 2.8–2.9× the RTL value on both arrays, and the errors cancel.
 - **The compute difference can be corrected.** Gemmini loads the next weight block while it computes the current one; SCALE-Sim does not overlap them. A formula with this overlap is within 8 cycles on the 26 main points, and within 4 cycles on 12 further points predicted before they were measured.
 - **End-to-end gains depend on data movement.** The memory bus here carries only 8 bytes/cycle (4 GB/s at 500 MHz), and the 32×32 array is limited mainly by data movement. The 1×256×256 slowdown comes from a Gemmini DMA setting that lets the 32×32 array handle only one load command at a time; with equal settings the two arrays are equally fast.
+
+**Memory bandwidth (formula estimates, 1 GHz and INT8 assumed).** For Llama 3 8B decode at batch 1, the array needs about as many bytes per cycle as its side length: 16 GB/s at 16×16 and 127 GB/s at 128×128. One HBM2 stack (256 GB/s peak) is therefore enough for one 128×128 array, but loading weights into the array becomes the limit: each step up in array size has 4× the PEs and runs decode only about 2× faster. See [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md) (in Chinese).
+
+**HBM2 simulation.** ONNXim is being calibrated against the same RTL. One condition has not passed yet (the 16×16 → 32×32 speed-up of the two smallest cases is about 13% off), so there are no HBM2 simulation results yet. See [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) (in Chinese).
 
 **Limits.** RTL was measured only at 16×16 and 32×32, so nothing is verified for larger arrays, and the end-to-end numbers do not apply to high-bandwidth designs such as HBM. Full results and causes are in [`arch-explore/README.md`](arch-explore/README.md) (Traditional Chinese).
 

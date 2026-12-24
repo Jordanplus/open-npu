@@ -1,0 +1,5 @@
+array,outer_tiles,act_bytes,weight_bytes,read_bytes,weight_bytes_read,weight_fraction,log
+16x16,N1 C1 M1 P1 Q1 S1 R1,16384,65536,24576,8192,0.1250,.work/onnxim/logs/conv_bytes/ws16.log
+32x32,N1 C1 M1 P1 Q1 S1 R1,16384,65536,18432,2048,0.0312,.work/onnxim/logs/conv_bytes/ws32.log
+64x64,N1 C1 M1 P1 Q1 S1 R1,16384,65536,17408,1024,0.0156,.work/onnxim/logs/conv_bytes/ws64.log
+128x128,N1 C1 M1 P1 Q1 S1 R1,16384,65536,16896,512,0.0078,.work/onnxim/logs/conv_bytes/ws128.log

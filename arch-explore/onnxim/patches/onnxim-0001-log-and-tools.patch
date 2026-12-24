@@ -1,0 +1,103 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2dc41c2..1a5d7ba 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -57,6 +57,11 @@ target_include_directories(Simulator_lib PUBLIC ${ONNX_INCLUDE_DIRS})
+ target_link_libraries(Simulator_lib ramulator1 booksim2 ramulator)
+ target_link_libraries(Simulator_lib ${PROTOBUF_LIB} onnx_proto ${CONAN_LIBS} stdc++fs)
+ 
++# open-npu：額外的測試程式（bw_test），原始碼在 open-npu repo
++if(OPEN_NPU_TOOLS_DIR)
++  add_subdirectory("${OPEN_NPU_TOOLS_DIR}" "${CMAKE_BINARY_DIR}/open_npu_tools")
++endif()
++
+ enable_testing()
+ add_subdirectory("${PROJECT_SOURCE_DIR}/tests")
+ 
+diff --git a/src/Dram.cc b/src/Dram.cc
+index 81d15ca..7eed91e 100644
+--- a/src/Dram.cc
++++ b/src/Dram.cc
+@@ -151,6 +151,7 @@ bool DramRamulator2::running() {
+ }
+ 
+ void DramRamulator2::cycle() {
++  _on_cycles++;
+   for (int ch = 0; ch < _n_ch; ch++) {
+     _mem[ch]->cycle();
+   }
+@@ -175,6 +176,8 @@ void DramRamulator2::push(uint32_t cid, MemoryAccess* request) {
+   mf->request = true;
+   mf->origin_data = request;
+   _mem[cid]->push(mf);
++  if (_on_rd + _on_wr == 0) _on_first_push = _on_cycles;
++  if (request->write) _on_wr++; else _on_rd++;
+ }
+ 
+ bool DramRamulator2::is_empty(uint32_t cid) { 
+@@ -192,10 +195,13 @@ void DramRamulator2::pop(uint32_t cid) {
+   assert(!is_empty(cid));
+   NDPSim::mem_fetch* mf = _mem[cid]->return_queue_pop();
+   delete mf;
++  _on_last_pop = _on_cycles;
+ }
+ 
+ void DramRamulator2::print_stat() {
+   for (int ch = 0; ch < _n_ch; ch++) {
+     _mem[ch]->print(stdout);
+   }
++  spdlog::info("[OPENNPU] DRAM channels {} read_bytes {} write_bytes {} first_push {} last_pop {} dram_cycles {}", _n_ch,
++               _on_rd * _req_size, _on_wr * _req_size, _on_first_push, _on_last_pop, _on_cycles);
+ }
+diff --git a/src/Dram.h b/src/Dram.h
+index 4a5111b..f8af8c6 100644
+--- a/src/Dram.h
++++ b/src/Dram.h
+@@ -89,5 +89,7 @@ class DramRamulator2 : public Dram {
+   int _tx_ch_log2;
+   int _tx_log2;
+   int _req_size;
++  // open-npu：只記錄，不影響計時
++  uint64_t _on_cycles = 0, _on_rd = 0, _on_wr = 0, _on_first_push = 0, _on_last_pop = 0;
+ };
+ #endif
+diff --git a/src/SystolicWS.cc b/src/SystolicWS.cc
+index 4dd4a10..85673b7 100644
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -65,6 +65,13 @@ void SystolicWS::cycle() {
+         }
+       }
+       front->finish_cycle = front->start_cycle + get_inst_compute_cycles(front);
++      // open-npu：只記錄，不影響計時
++      if (_on_gemm_count == 0) _on_first_issue = _core_cycle;
++      _on_gemm_count++;
++      _on_macs += (uint64_t)front->tile_m * front->tile_k * front->tile_n;
++      _on_last_finish = MAX(_on_last_finish, front->finish_cycle);
++      spdlog::debug("[OPENNPU] GEMM core {} issue {} start {} finish {} size {} m {} k {} n {}", _id, _core_cycle,
++                    front->start_cycle, front->finish_cycle, front->compute_size, front->tile_m, front->tile_k, front->tile_n);
+       _compute_pipeline.push(std::move(front));
+       _stat_systolic_inst_issue_count++;
+     } else {  // vector unit compute
+@@ -173,4 +180,6 @@ void SystolicWS::print_stats() {
+                _stat_systolic_inst_issue_count);
+   spdlog::info("Core [{}] : Systolic PRELOAD Issue Count : {}", _id,
+                _stat_systolic_preload_issue_count);
++  spdlog::info("[OPENNPU] CORE {} gemm_count {} macs {} first_issue {} last_finish {} core_cycles {}", _id,
++               _on_gemm_count, _on_macs, _on_first_issue, _on_last_finish, _core_cycle);
+ }
+\ No newline at end of file
+diff --git a/src/SystolicWS.h b/src/SystolicWS.h
+index 1b262fe..5f2eb23 100644
+--- a/src/SystolicWS.h
++++ b/src/SystolicWS.h
+@@ -11,5 +11,8 @@ class SystolicWS : public Core {
+   virtual cycle_type get_inst_compute_cycles(std::unique_ptr<Instruction>& inst) override;
+   uint32_t _stat_systolic_inst_issue_count = 0;
+   uint32_t _stat_systolic_preload_issue_count = 0;
++  // open-npu：只記錄，不影響計時
++  uint64_t _on_gemm_count = 0, _on_macs = 0;
++  cycle_type _on_first_issue = 0, _on_last_finish = 0;
+   cycle_type get_vector_compute_cycles(std::unique_ptr<Instruction>& inst);
+ };
+\ No newline at end of file

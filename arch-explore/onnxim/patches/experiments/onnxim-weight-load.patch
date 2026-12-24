@@ -1,0 +1,11 @@
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -60,7 +60,7 @@
+         /* Preload weight to systolic array*/
+         if (front->opcode == Opcode::GEMM_PRELOAD) {
+           /* Weight preload  from buffer latecny + WEight preload latency */
+-          front->start_cycle += _config.core_config[_id].core_height + _config.core_config[_id].core_height - 1;
++          front->start_cycle += _config.core_config[_id].core_height + 15;  // open-npu 實驗：原本是 2 * core_height - 1
+           _stat_systolic_preload_issue_count++;
+         }
+       }

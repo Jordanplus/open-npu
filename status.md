@@ -9,23 +9,25 @@
 | P1 盤點 | **完成**：157 個專案，28 個詳細說明 |
 | P2 虛擬平台 demo | **完成**：regression test 14/14 PASS（`--full`），100 張影像輸出全部與 golden 逐 byte 相同（答對 88 張） |
 | P3 小陣列校正 | **完成**：RTL 量測 26/26 PASS，加測 90/90 PASS；獨立驗證提出的 8 項問題都已修正。結論見 [`arch-explore/README.md`](arch-explore/README.md) |
-| P4a 頻寬需求、P4b HBM2 模擬 | 計畫與檔案格式已定；接著開始 |
+| P4a 頻寬需求 | **完成**（公式估算，64×64、128×128 沒有 RTL 驗證）：checker 11 項、negative test 30 項 PASS。結論見 [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md) |
+| P4b HBM2 模擬 | **停在校正**：ONNXim 可編譯執行，但有一項校正條件沒通過，所以還沒掃描。見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) |
 | P4c 虛擬平台接 HBM | 未核准 |
 | P5 決定 RTL 路線 | 未開始 |
 
 ## 卡住的事
 
-目前沒有。
+P4b 的加速比條件（5% 以內）：9 個案例中 7 個通過，16×16×16（−13.0%）與 32×32×32（−12.7%）沒通過。
+主因是 ONNXim 第一次載入 weight 比 RTL 多算 D − 16 cycles。已決定依 RTL 修正（`project-plan.md` D10），重跑校正通過前不掃描 HBM2。
 
 ## 下一步
 
-1. P4a：頻寬需求掃描（`project-plan.md` §3.1）。
-2. P4b：ONNXim + HBM2，先通過對照 RTL 的校正，再看結果。
-3. P4 的結果先給使用者看，再決定要不要公開。
+1. 正式套用載入時間的 patch，重跑全部校正。
+2. 修正 ONNXim 的 Conv weight 讀取量並驗證，之後才能跑 ResNet-50。
+3. 掃描 HBM2：先 8B LLM，再 ResNet-50。
 
-## 待使用者決定（不急）
+## 待使用者決定
 
-目前沒有。
+- P4b 的 HBM2 模擬結果出來後，要不要公開。
 
 ## 檔案結構
 
@@ -48,4 +50,5 @@
 | 2026-12-24 | `vp/` 的 A53 平台與開機程式改以 qbox 官方範例為基礎重寫，regression test 14/14 PASS |
 | 2026-12-24 | 建立 git repo，以 MIT 授權公開到 `github.com/Jordanplus/open-npu`；中英文 README |
 | 2026-12-25 | P3 完成：找到 SCALE-Sim 與 RTL 不同的原因，得到誤差 8 cycles 以內的 T1 修正公式（只在 16×16、32×32 驗證過） |
+| 2026-12-25 | P4a 頻寬需求掃描完成；ONNXim 可在 macOS 原生執行 |
 | 2026-12-24 | 補建專案文件與目錄結構（應該在開頭就建，當時漏了） |

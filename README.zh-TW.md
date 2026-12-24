@@ -8,7 +8,7 @@
 |---|---|---|
 | [`docs/survey/`](docs/survey/) | 盤點 157 個開源 NPU 專案的優缺點、授權與適用場景，其中 28 個有詳細說明 | 完成 |
 | [`vp/`](vp/) | 虛擬平台：Arm Cortex-A53（QEMU）＋ Google Coral NPU（指令集模擬器），以 qbox 在 SystemC/TLM-2.0 中連接，用 ResNet-8 辨識 CIFAR-10 影像 | 完成 |
-| [`arch-explore/`](arch-explore/) | 16×16 與 32×32 的 Gemmini RTL，對照 SCALE-Sim 的估算 | 16×16 與 32×32 完成；記憶體頻寬與更大的陣列是下一步 |
+| [`arch-explore/`](arch-explore/) | 16×16 與 32×32 的 Gemmini RTL，對照 SCALE-Sim 的估算 | RTL 對照與頻寬估算完成；HBM2 模擬進行中 |
 
 ## 盤點報告
 
@@ -49,6 +49,10 @@ A53 韌體把影像載入 NPU，NPU 執行編譯好的 RISC-V 程式，完成後
 - **SCALE-Sim 的原始數字不能直接拿來比較陣列大小。** 13 個案例中，運算時間的加速比只有 5 個誤差在 10% 以內；端到端有 3 個連方向都錯。加速比接近也不代表準：1×256×256 的運算時間，兩個陣列都被高估成 RTL 的 2.8～2.9 倍，只是互相抵銷。
 - **運算時間的差異可以修正。** Gemmini 會把載入下一塊 weight 和計算目前這塊重疊，SCALE-Sim 不會。加上重疊的公式，在 26 個主實驗點的誤差不超過 8 cycles；另外 12 個先寫預測再量的點不超過 4 cycles。
 - **端到端的好處取決於資料搬運。** 這裡的 memory bus 只有 8 bytes/cycle（500 MHz 時 4 GB/s），32×32 主要卡在搬運。1×256×256 變慢是因為 Gemmini 的一個 DMA 設定讓 32×32 一次只能處理一個載入指令；兩邊設成相同後，速度一樣。
+
+**記憶體頻寬（公式估算，假設 1 GHz、INT8）：** Llama 3 8B 的 decode 在 batch 1 時，每個 cycle 需要的 bytes 約等於陣列邊長：16×16 要 16 GB/s，128×128 要 127 GB/s。所以一個 HBM2 stack（尖峰 256 GB/s）夠一個 128×128 陣列使用，但瓶頸變成把 weight 載入陣列的速度：陣列每加大一級，PE 變 4 倍，decode 只快約 2 倍。詳見 [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md)。
+
+**HBM2 模擬：** 正在用同一份 RTL 校正 ONNXim。有一項條件還沒通過（最小的兩個案例，16×16 → 32×32 的加速比差約 13%），所以還沒有 HBM2 的模擬結果。詳見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md)。
 
 **限制：** RTL 只測了 16×16 與 32×32，更大的陣列都還沒有驗證；端到端數字不能套用到 HBM 等高頻寬設計。完整結果與原因見 [`arch-explore/README.md`](arch-explore/README.md)。
 

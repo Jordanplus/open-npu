@@ -1,0 +1,50 @@
+--- a/src/dram_controller/impl/generic_dram_controller.cpp
++++ b/src/dram_controller/impl/generic_dram_controller.cpp
+@@ -102,7 +102,11 @@
+       // 2. Try to find a request to serve.
+       ReqBuffer::iterator req_it;
+       ReqBuffer* buffer = nullptr;
+-      bool request_found = schedule_request(req_it, buffer);
++      // open-npu 實驗：發出 column 命令（RD／WR）的同一個 cycle，再多發一個 row 命令（ACT／PRE）
++      bool column_sent = false;
++      for (int pass = 0; pass < 2; pass++) {
++      bool request_found = pass == 0 ? schedule_request(req_it, buffer) : column_sent && schedule_row_command(req_it, buffer);
++      if (pass == 0 && request_found) column_sent = m_dram->m_command_meta(req_it->command).is_accessing;
+ 
+       // 3. Update all plugins
+       for (auto plugin : m_plugins) {
+@@ -145,6 +149,7 @@
+         }
+ 
+       }
++      }
+ 
+     };
+ 
+@@ -152,6 +157,26 @@
+       spdlog::info("Row hits: {}, Row misses: {}, Row conflicts: {}", s_num_row_hits, s_num_row_misses, s_num_row_conflicts);
+     }
+   private:
++    // open-npu 實驗：找一個現在可以發的 row 命令；還有要求要用目前開著的列時，不關那一列
++    bool schedule_row_command(ReqBuffer::iterator& req_it, ReqBuffer*& req_buffer) {
++      for (ReqBuffer* b : {&m_active_buffer, m_is_write_mode ? &m_write_buffer : &m_read_buffer}) {
++        for (auto it = b->begin(); it != b->end(); it++) {
++          int cmd = m_dram->get_preq_command(it->final_command, it->addr_vec);
++          if (cmd == it->final_command || !m_dram->check_ready(cmd, it->addr_vec)) continue;
++          bool in_use = false;
++          if (m_dram->m_command_meta(cmd).is_closing)
++            for (ReqBuffer* q : {&m_active_buffer, &m_read_buffer, &m_write_buffer})
++              for (auto j = q->begin(); j != q->end(); j++)
++                in_use |= m_dram->check_rowbuffer_hit(j->final_command, j->addr_vec) &&
++                          std::equal(j->addr_vec.begin(), j->addr_vec.begin() + m_row_addr_idx, it->addr_vec.begin());
++          if (in_use) continue;
++          it->command = cmd; req_it = it; req_buffer = b;
++          return true;
++        }
++      }
++      return false;
++    }
++
+     /**
+      * @brief    Helper function to serve the completed read requests
+      * @details

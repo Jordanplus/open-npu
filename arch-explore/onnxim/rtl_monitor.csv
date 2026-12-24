@@ -1,0 +1,9 @@
+array,dataflow,case,rtl_t1_cycles,rtl_ex_busy_cycles,rtl_pre_to_lastacc_cycles,checker,log
+16x16,WS,16x16x16,81,68,77,PASS,.work/onnxim/rtl_monitor/mon_16_16x16x16.log
+16x16,WS,32x32x32,200,180,189,PASS,.work/onnxim/rtl_monitor/mon_16_32x32x32.log
+16x16,WS,64x64x64,1097,1076,1085,PASS,.work/onnxim/rtl_monitor/mon_16_64x64x64.log
+16x16,WS,1x256x256,4157,4136,4142,PASS,.work/onnxim/rtl_monitor/mon_16_1x256x256.log
+32x32,WS,16x16x16,129,116,125,PASS,.work/onnxim/rtl_monitor/mon_32_16x16x16.log
+32x32,WS,32x32x32,145,132,141,PASS,.work/onnxim/rtl_monitor/mon_32_32x32x32.log
+32x32,WS,64x64x64,376,356,365,PASS,.work/onnxim/rtl_monitor/mon_32_64x64x64.log
+32x32,WS,1x256x256,2140,2120,2126,PASS,.work/onnxim/rtl_monitor/mon_32_1x256x256.log
