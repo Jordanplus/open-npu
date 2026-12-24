@@ -26,7 +26,7 @@ vp/run_demo.sh ~/cat.jpg=cat                  # your own image
 
 The A53 firmware loads an image into the NPU, the NPU executes the compiled RISC-V program, and an interrupt tells the A53 to read the result back.
 
-**Results.** The regression test passes 12 of 12 items. For the first 100 CIFAR-10 test images, every output byte matches the TensorFlow Lite Micro reference, and 88 images are classified correctly. In the 10-image demo, 9 of 10 correct is the expected result.
+**Results.** The regression test passes all 14 items, including the `--full` component tests. For the first 100 CIFAR-10 test images, every output byte matches the TensorFlow Lite Micro reference, and 88 images are classified correctly. In the 10-image demo, 9 of 10 correct is the expected result.
 
 **Requirements**
 
@@ -59,4 +59,4 @@ These are SCALE-Sim estimates, not measurements. See [`arch-explore/scalesim/REA
 
 ## Licence
 
-Code written for this project is under the [MIT License](LICENSE). Files taken or adapted from other projects keep their original licence, as stated in their headers; for example, `vp/fw/npu/npu_resnet8.cc` and `vp/qbox-module/include/coralnpu_simulator.h` are Apache-2.0. Upstream versions and licences are listed in [`vp/README.md`](vp/README.md).
+Code written for this project is under the [MIT License](LICENSE). Files taken or adapted from other projects keep their original licence, as stated in their headers; for example, `vp/fw/npu/npu_resnet8.cc` and `vp/qbox-module/include/coralnpu_simulator.h` are Apache-2.0, and `vp/platform/base.lua` is BSD-3-Clause. Upstream versions and licences are listed in [`vp/README.md`](vp/README.md).

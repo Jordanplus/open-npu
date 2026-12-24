@@ -24,7 +24,7 @@ vp/run_demo.sh ~/cat.jpg=cat                  # 用自己的圖
 
 A53 韌體把影像載入 NPU，NPU 執行編譯好的 RISC-V 程式，完成後發中斷，A53 再讀回結果。
 
-**結果：** regression test 12 項全部 PASS。CIFAR-10 test set 前 100 張影像的輸出，每個 byte 都和 TensorFlow Lite Micro 的參考值相同，其中 88 張辨識正確。10 張影像的 demo 答對 9 張是正常結果。
+**結果：** regression test 14 項全部 PASS（含 `--full` 的元件測試）。CIFAR-10 test set 前 100 張影像的輸出，每個 byte 都和 TensorFlow Lite Micro 的參考值相同，其中 88 張辨識正確。10 張影像的 demo 答對 9 張是正常結果。
 
 **需要的環境**
 
@@ -57,4 +57,4 @@ A53 韌體把影像載入 NPU，NPU 執行編譯好的 RISC-V 程式，完成後
 
 ## 授權
 
-本專案自己寫的程式碼採用 [MIT License](LICENSE)。取自或改寫自其他專案的檔案維持原授權，標示在檔頭，例如 `vp/fw/npu/npu_resnet8.cc` 與 `vp/qbox-module/include/coralnpu_simulator.h` 是 Apache-2.0。上游版本與授權清單見 [`vp/README.md`](vp/README.md)。
+本專案自己寫的程式碼採用 [MIT License](LICENSE)。取自或改寫自其他專案的檔案維持原授權，標示在檔頭，例如 `vp/fw/npu/npu_resnet8.cc` 與 `vp/qbox-module/include/coralnpu_simulator.h` 是 Apache-2.0，`vp/platform/base.lua` 是 BSD-3-Clause。上游版本與授權清單見 [`vp/README.md`](vp/README.md)。

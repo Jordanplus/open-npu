@@ -7,7 +7,7 @@
 | 階段 | 狀態 |
 |---|---|
 | P1 盤點 | **完成**：157 個專案，28 個詳細說明 |
-| P2 虛擬平台 demo | **完成**：regression test 12/12 PASS，100 張影像輸出全部與 golden 逐 byte 相同（答對 88 張） |
+| P2 虛擬平台 demo | **完成**：regression test 14/14 PASS（`--full`），100 張影像輸出全部與 golden 逐 byte 相同（答對 88 張） |
 | P3 小陣列校正 | **進行中**：環境與 SCALE-Sim 預測完成；RTL 量測程式試跑中，**還沒有任何 RTL cycle 數** |
 | P4 大陣列探索 | 未開始，要等 P3 的結論 |
 | P5 決定 RTL 路線 | 未開始 |
@@ -44,5 +44,6 @@
 | 2026-12-24 | P1 盤點報告完成 |
 | 2026-12-24 | P2 demo 完成，獨立驗證發現的 6 個問題都已修正 |
 | 2026-12-24 | P3 的 Gemmini 16×16、32×32 模擬器可在 macOS 原生執行；26 列 SCALE-Sim 預測在量 RTL 之前固定 |
+| 2026-12-24 | `vp/` 的 A53 平台與開機程式改以 qbox 官方範例為基礎重寫，regression test 14/14 PASS |
 | 2026-12-24 | 建立 git repo，以 MIT 授權公開到 `github.com/Jordanplus/open-npu`；中英文 README |
 | 2026-12-24 | 補建專案文件與目錄結構（應該在開頭就建，當時漏了） |

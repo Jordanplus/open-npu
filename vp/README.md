@@ -193,7 +193,6 @@ STUB 後端是只用來測 TLM 模組的假模擬器，輸出會標明 `[STUB �
 | CIFAR-10 影像 | binary version，SHA-256 寫在 `fw/npu/build.sh` | 沒有標準授權條款；作者要求引用 Krizhevsky 2009 技術報告。本專案只下載使用，不放進 repo |
 
 本專案自己寫的程式碼採用 MIT License（repo 根目錄的 `LICENSE`）。
-`platform/base.lua`、`fw/host/start.S`、`fw/host/host.ld`、`fw/host/build.sh` 的部分寫法取自 ARVINSA 的 `canfd-demo`
-（其平台檔又源自 qbox 的範例），由專案擁有者確認後一併公開。
+`platform/base.lua` 改寫自 qbox 的官方範例，維持 BSD-3-Clause，全文在 `platform/LICENSE.qbox`。
 
 `fw/npu/npu_resnet8.cc` 改寫自 coralnpu 的範例，原版權聲明保留在檔頭。

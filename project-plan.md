@@ -24,7 +24,8 @@
 | D4 | 2026-12-24 | 目標模型：8B 等級 LLM（INT8，prefill 與 decode 分開看），ResNet-50 當對照 | 兩者的矩陣形狀差很多，陣列大小的取捨會不同 |
 | D5 | 2026-12-24 | 有比較結果後，才決定繼續改 Gemmini，或把參數交給自家的 RTL 產生器 | 目前沒有數據可以支持任何一邊 |
 | D6 | 2026-12-24 | 任何結果要寫進 `tpu-uarch-spec.yaml` 或 `ais_tpu`，先取得使用者同意 | 那是另一個 repo |
-| D7 | 2026-12-24 | 專案以 MIT 授權公開在 GitHub；`vp/` 中取自 `canfd-demo` 的 4 個檔案照現狀一起公開 | 使用者確認有權公開 |
+| D7 | 2026-12-24 | 專案以 MIT 授權公開在 GitHub | 使用者決定 |
+| D8 | 2026-12-24 | A53 平台與開機程式以 qbox 官方範例為基礎（`vp/platform/base.lua`、`vp/fw/host/` 的 `start.S`、`host.ld`、`build.sh`） | 來源單純，授權清楚；不需要經過其他專案的 demo |
 
 ## 3. 階段
 
