@@ -10,6 +10,8 @@
 //   T2H：A、B、C 的 line 都已在 L2（沒有任何 DRAM 存取）
 //   T2A：同 T2C，但改呼叫 tiled_matmul_auto()，多了 CPU 上搜尋 tile 大小的時間
 //   T2S：tiled_matmul_outer() 給 M=0，迴圈一次都不跑，只剩 CPU 上的除法與設定指令。沒有結果矩陣可比對。
+// LDC / LDW   ：只把 A、B 載入 scratchpad（分別從 DRAM、從 L2），用來得到這個記憶體系統實際的讀取頻寬。
+//               載入後接著跑一次 T1 並比對結果，確認載入的資料正確。
 // 注意：結果寫到 L2 就算完成，沒有等它寫回 DRAM。
 //
 // 每一次量測之後都比對整個結果矩陣；比對不過就印 FAIL，不印 cycle 數。
@@ -89,7 +91,7 @@ static void counters_start(int set) {
 
 // ---------- 量測紀錄：全部跑完才印，避免 printf 影響後面的量測 ----------
 typedef struct { const char *kind; int rep, set, bad; uint32_t cycles, issue, cnt[8]; } rec_t;
-static rec_t recs[40];
+static rec_t recs[48];
 static int nrecs;
 static int total_bad;
 
@@ -230,6 +232,31 @@ static void run_t1(const char *kind, t1_fn fn, int rep) {
   check_last();
 }
 
+// ---------- 載入頻寬 ----------
+static void poison_scratchpad(void) {
+  gemmini_extended_config_ld(0, MVIN_SCALE_IDENTITY);
+  for (int r = 0; r < BANK_NUM * BANK_ROWS; r += DIM) gemmini_extended_mvin(poison_row, r, DIM, DIM);
+  gemmini_fence();
+}
+static void run_load(const char *kind, bool in_l2, int rep) {
+  uint64_t cyc, iss;
+  flush_range(A, M * K);
+  flush_range(B, K * N);
+  if (in_l2) load_operands();
+  poison_scratchpad();
+  poison_accumulator();
+  poison_c();
+  gemmini_extended_config_ex(DF_WS ? WEIGHT_STATIONARY : OUTPUT_STATIONARY, 0, 0, 1, false, false);
+  counters_start(SET_MEM);
+  uint64_t t0 = read_cycles();
+  load_operands();
+  cyc = read_cycles() - t0;
+  record(kind, rep, SET_MEM, cyc, 0);
+  t1_plain(&cyc, &iss);
+  store_result();
+  check_last();
+}
+
 // ---------- T2 ----------
 static size_t tI, tJ, tK;
 // 與 gemmini.h 的 tiled_matmul_auto() 相同的 tile 搜尋（該函式沒有把搜尋與執行分開）。
@@ -304,6 +331,9 @@ int main(void) {
   for (int r = 0; r < 4; r++) run_t1("T1", t1_plain, r);
   for (int r = 0; r < 3; r++) run_t1("T1N4", t1_nop4, r);
   for (int r = 0; r < 3; r++) run_t1("T1N16", t1_nop16, r);
+
+  for (int r = 0; r < 3; r++) run_load("LDC", false, r);
+  for (int r = 0; r < 3; r++) run_load("LDW", true, r);
 
   pick_tiles();
 #if INJECT == 3

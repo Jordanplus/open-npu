@@ -115,23 +115,80 @@ NPU_DEMO: PASS 或 FAIL
 
 亂數種子只由 (M,K,N) 決定，所以兩種陣列、兩種 dataflow 用同一份資料。
 
-### 4.4 `arch-explore/gemmini/measurements.csv`（待產生）
+### 4.4 `arch-explore/gemmini/measurements.csv`（使用中）
 
-最少要有的內容如下；實際欄名等檔案產生後補上。
+寫：`arch-explore/gemmini/measure/collect.py`（由 `run_measurements.sh` 呼叫）。讀：`compare.py`。一列一個（案例、陣列、dataflow），共 26 列。
+key 是 `case, array, dataflow`；`case` 寫成 `<M>x<K>x<N>`，和 `predictions.csv` 分開的 M、K、N 欄對應。
 
-| 內容 | 說明 |
+| 欄位 | 內容 |
 |---|---|
-| 陣列、dataflow、M、K、N | 要能和 `predictions.csv` 的 key 對上 |
-| T1 | 只算運算：運算元已在 scratchpad，從第一個 preload/compute 指令到最後一筆結果進 accumulator |
-| T2 | 端到端：運算元與結果都在主記憶體，用 Gemmini 自己的 tiled matmul |
-| checker 結果 | FAIL 時 T1、T2 必須留空 |
-| log 路徑 | 每個數字都能追到原始 log |
+| `T1` | 只算運算：運算元已在 scratchpad，從第一個 preload 指令到最後一筆結果進 accumulator |
+| `T2` | 端到端：運算元在主記憶體，用 Gemmini 自己的 tiled matmul，到結果寫進 L2 為止 |
+| `T2_AB_in_L2`、`T2_ABC_in_L2` | 同 T2，但資料已在 L2 |
+| `checker` | 不是 `PASS` 時，T1、T2 必須留空 |
+| `log` | 原始 log，相對於 repo 根目錄 |
+| `runs`、`runs_identical` | 整個程式跑幾遍、每遍的數字是否完全相同 |
 
-### 4.5 預測與量測的對照表（待產生）
+其餘欄位見 `arch-explore/gemmini/README.md`。
 
-由腳本用 4.2 的 key 合併兩份 CSV，不手動抄數字。欄位等分析階段產生後補上。
+### 4.5 `arch-explore/compare/`（使用中）
 
-## 5. 交給 TPU 規格的參數（未定）
+| 檔案 | 寫 | 內容 |
+|---|---|---|
+| `comparison.csv` | `compare.py` | 26 列，key 同 4.4。`T1_rtl`、`T1_scalesim`、`T1_ratio`、`T1_corrected`（修正公式），T2 同理；另有利用率。`ratio` = SCALE-Sim ÷ RTL |
+| `extra_measurements.csv` | `collect_extra.py` | 90 列加測，key 是 `case, array, dataflow, config`；`config` 是 `base`、`magic`（DRAM 無延遲）、`dma15`／`dma31`／`dma32`（改可追蹤的 mvin 數） |
+| `extra_predictions.csv` | `preregister.py` | 加測前寫下的 T1 預測，**不會被覆蓋** |
+| `extra_scalesim.csv` | `scalesim_extra.py` | 加測案例的 SCALE-Sim 數字 |
+| `scalesim_sensitivity.csv` | `scalesim_sensitivity.py` | 改變 A、B 的 SRAM 容量後的 SCALE-Sim 數字 |
+| `bank_measurements.csv` | `run_bank.sh` | bank 衝突測試 |
+| `decode_bank_measurements.csv` | `run_decode_bank.sh` | 1x256x256 改變 weight 來源與 bank 配置 |
+
+`arch-explore/README.md` 中 `<!-- table:名稱 -->` 之間的表格由 `compare.py` 產生，不要手動修改；`compare.py --check` 檢查表格與資料是否一致，結束碼 0 是 PASS。
+
+## 5. P4：頻寬與 HBM（待產生）
+
+共通單位：頻寬在公式中用 bytes/cycle，在報告中用 GB/s，並一律寫出 NPU 時脈；時間欄位名稱要帶單位（`_cycles`、`_ns`）。
+
+### 5.1 `arch-explore/bandwidth/sweep.csv`
+
+寫：`arch-explore/bandwidth/` 的掃描腳本。讀：報告。一列一個設定，key 是前 5 欄。
+
+| 欄位 | 內容 |
+|---|---|
+| `workload` | `llama3-8b-prefill`、`llama3-8b-decode`、`resnet50` |
+| `array_dim` | 16、32、64、128 |
+| `mem_bytes_per_cycle` | 記憶體尖峰頻寬 |
+| `dma_bytes_per_cycle` | DMA 寬度；實際可用頻寬取兩者較小的 |
+| `spad_kib` | scratchpad 容量 |
+| `compute_cycles` | 只算運算 |
+| `transfer_bytes` | 記憶體搬運量 |
+| `total_cycles_lower`、`total_cycles_upper` | 運算與搬運完全重疊、完全不重疊 |
+| `limited_by` | `compute` 或 `bandwidth` |
+
+### 5.2 `arch-explore/onnxim/configs/*.json`
+
+ONNXim 原生格式，由腳本產生，不手動改。檔名：`ws<dim>_c<核心數>_hbm2x<stack 數>_dma<bytes>_sp<KiB>.json`。
+
+### 5.3 `arch-explore/onnxim/calibration.csv`
+
+一列一個 P3 案例：`array, dataflow, M, K, N, rtl_t1_cycles, onnxim_cycles, error_pct, checker`。
+`rtl_t1_cycles` 由腳本從 `measurements.csv` 讀取。`checker` 依 `project-plan.md` §3.1 的條件填 PASS 或 FAIL。
+
+### 5.4 `arch-explore/onnxim/results.csv`
+
+| 欄位 | 內容 |
+|---|---|
+| `config`、`workload` | 設定檔名（不含副檔名）、同 5.1 |
+| `sim_cycles` | ONNXim 直接輸出的 cycle 數 |
+| `simulated_layers`、`model_layers` | 實際模擬幾層、整個模型幾層 |
+| `model_cycles` | 換算成整個模型；只有模擬層數不足時才和 `sim_cycles` 不同 |
+| `dram_bytes`、`dram_utilization` | 搬運量、佔尖峰頻寬的比例 |
+| `array_utilization` | 陣列利用率 |
+| `tokens_per_s` | 只有 decode 填寫，batch size 寫在 `workload` 後綴 |
+| `checker` | 違反物理下限時為 FAIL，其他結果欄位留空 |
+| `log` | 原始 log 路徑 |
+
+## 6. 交給 TPU 規格的參數（未定）
 
 P3、P4 有結論後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
 寫入那個 repo 之前要先取得使用者同意。

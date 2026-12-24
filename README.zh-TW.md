@@ -8,7 +8,7 @@
 |---|---|---|
 | [`docs/survey/`](docs/survey/) | 盤點 157 個開源 NPU 專案的優缺點、授權與適用場景，其中 28 個有詳細說明 | 完成 |
 | [`vp/`](vp/) | 虛擬平台：Arm Cortex-A53（QEMU）＋ Google Coral NPU（指令集模擬器），以 qbox 在 SystemC/TLM-2.0 中連接，用 ResNet-8 辨識 CIFAR-10 影像 | 完成 |
-| [`arch-explore/`](arch-explore/) | 16×16 與 32×32 的 Gemmini RTL，對照 SCALE-Sim 的估算 | 進行中；估算已完成，還沒有 RTL cycle 數 |
+| [`arch-explore/`](arch-explore/) | 16×16 與 32×32 的 Gemmini RTL，對照 SCALE-Sim 的估算 | 16×16 與 32×32 完成；記憶體頻寬與更大的陣列是下一步 |
 
 ## 盤點報告
 
@@ -37,14 +37,20 @@ A53 韌體把影像載入 NPU，NPU 執行編譯好的 RISC-V 程式，完成後
 
 ## 架構探討
 
-要回答的問題：比較不同陣列大小時，SCALE-Sim 的估算可以信到什麼程度？以下估算在量測 RTL 之前就先固定：
+要回答的問題：比較不同陣列大小時，SCALE-Sim 的估算可以信到什麼程度？我們先固定估算，再用 Gemmini RTL（Verilator）量同一組矩陣乘法。每個 RTL 數字都通過逐元素的結果比對。
 
-| 矩陣（M×K×N），weight-stationary，只算運算 | 16×16 | 32×32 | 估算加速 |
-|---|---|---|---|
-| 128×128×128 | 11,136 cycles | 3,552 cycles | 3.14 倍 |
-| 1×256×256（類似 LLM decode 一個 token） | 12,032 cycles | 6,080 cycles | 1.98 倍 |
+| 矩陣（M×K×N），weight-stationary，由 16×16 換成 32×32 的加速比 | RTL | SCALE-Sim |
+|---|---|---|
+| 128×128×128，只算運算 | 3.81 倍 | 3.14 倍 |
+| 128×128×128，端到端，資料從 DRAM 來 | 1.24 倍 | 1.77 倍 |
+| 1×256×256（類似 LLM decode 一個 token），只算運算 | 1.94 倍 | 1.98 倍 |
+| 1×256×256，端到端，資料從 DRAM 來 | 0.85 倍（變慢） | 1.43 倍 |
 
-這些是 SCALE-Sim 的估算，不是量測值。估算方法見 [`arch-explore/scalesim/README.md`](arch-explore/scalesim/README.md)，RTL 環境見 [`arch-explore/gemmini/README.md`](arch-explore/gemmini/README.md)。
+- **SCALE-Sim 的原始數字不能直接拿來比較陣列大小。** 13 個案例中，運算時間的加速比只有 5 個誤差在 10% 以內；端到端有 3 個連方向都錯。加速比接近也不代表準：1×256×256 的運算時間，兩個陣列都被高估成 RTL 的 2.8～2.9 倍，只是互相抵銷。
+- **運算時間的差異可以修正。** Gemmini 會把載入下一塊 weight 和計算目前這塊重疊，SCALE-Sim 不會。加上重疊的公式，在 26 個主實驗點的誤差不超過 8 cycles；另外 12 個先寫預測再量的點不超過 4 cycles。
+- **端到端的好處取決於資料搬運。** 這裡的 memory bus 只有 8 bytes/cycle（500 MHz 時 4 GB/s），32×32 主要卡在搬運。1×256×256 變慢是因為 Gemmini 的一個 DMA 設定讓 32×32 一次只能處理一個載入指令；兩邊設成相同後，速度一樣。
+
+**限制：** RTL 只測了 16×16 與 32×32，更大的陣列都還沒有驗證；端到端數字不能套用到 HBM 等高頻寬設計。完整結果與原因見 [`arch-explore/README.md`](arch-explore/README.md)。
 
 ## 專案文件
 

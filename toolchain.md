@@ -38,7 +38,9 @@
 
 | 工具 | 用途 | 什麼時候才需要 |
 |---|---|---|
-| ONNXim | 多核心、LLM 與 DRAM 頻寬的模擬 | P4 之後；上游只測過 Ubuntu 20.04，macOS 沒試過 |
+| ONNXim（commit `8599bee46b31`，原始碼已下載） | 多核心、LLM 與 HBM2 頻寬的模擬 | P4b；上游只測過 Ubuntu 20.04，macOS 沒試過 |
+| DRAMSys | SystemC/TLM-2.0 的 DRAM 模型，開源版支援到 HBM2 | P4c，未核准 |
+| Ramulator 2.1 | HBM3、HBM4 | 需要探討 HBM3/4 時 |
 
 ## 4. 不採用
 

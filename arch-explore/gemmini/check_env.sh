@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# 環境驗收：兩個陣列大小各跑 positive test（必須 PASS）與 negative test（必須 FAIL，且是 checker 判的 FAIL）。
+# 環境驗收：先檢查標頭檔檢查抓得到錯誤（check_header.sh），再對兩個陣列大小各跑 positive test（必須 PASS）與 negative test（必須 FAIL，且是 checker 判的 FAIL）。
 # 用法：check_env.sh        約 5 分鐘
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 d="$AE_GEMMINI_DIR"; logs="$GW/logs/check_env"; mkdir -p "$logs"; rm -f "$logs"/*.log
 export TIMEOUT_S=900
+"$d/check_header.sh" || { echo "FAIL：標頭檔檢查"; exit 1; }
 pids=(); names=()
 for dim in 16 32; do
   for t in tiled_matmul_ws_full_C smoke_int8_ws_os neg_tiled_matmul_ws_full_C; do

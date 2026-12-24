@@ -8,7 +8,7 @@ Hands-on exploration of open-source NPUs: a survey of what exists, a virtual pla
 |---|---|---|
 | [`docs/survey/`](docs/survey/) | Survey of 157 open-source NPU projects: strengths, weaknesses, licences and use cases. 28 are covered in detail | Done |
 | [`vp/`](vp/) | Virtual platform: Arm Cortex-A53 (QEMU) + Google Coral NPU (instruction-set simulator), connected in SystemC/TLM-2.0 with qbox. Runs ResNet-8 on CIFAR-10 | Done |
-| [`arch-explore/`](arch-explore/) | Gemmini RTL at 16×16 and 32×32 compared with SCALE-Sim estimates | In progress. Estimates are ready; no RTL cycle counts yet |
+| [`arch-explore/`](arch-explore/) | Gemmini RTL at 16×16 and 32×32 compared with SCALE-Sim estimates | Done for 16×16 and 32×32. Memory bandwidth and larger arrays are next |
 
 Most documents in this repository are written in Traditional Chinese.
 
@@ -39,14 +39,20 @@ The A53 firmware loads an image into the NPU, the NPU executes the compiled RISC
 
 ## Architecture study
 
-The question: how far can SCALE-Sim be trusted when comparing array sizes? The estimates were fixed before any RTL measurement:
+The question: how far can SCALE-Sim be trusted when comparing array sizes? The estimates were fixed first; the same matrix multiplications were then measured on Gemmini RTL with Verilator. Every RTL number passed an element-by-element check of the result.
 
-| Matrix (M×K×N), weight-stationary, compute only | 16×16 | 32×32 | Estimated speed-up |
-|---|---|---|---|
-| 128×128×128 | 11,136 cycles | 3,552 cycles | 3.14× |
-| 1×256×256 (similar to one-token LLM decode) | 12,032 cycles | 6,080 cycles | 1.98× |
+| Matrix (M×K×N), weight-stationary, speed-up from 16×16 to 32×32 | RTL | SCALE-Sim |
+|---|---|---|
+| 128×128×128, compute only | 3.81× | 3.14× |
+| 128×128×128, end to end, data in DRAM | 1.24× | 1.77× |
+| 1×256×256 (similar to one-token LLM decode), compute only | 1.94× | 1.98× |
+| 1×256×256, end to end, data in DRAM | 0.85× (slower) | 1.43× |
 
-These are SCALE-Sim estimates, not measurements. See [`arch-explore/scalesim/README.md`](arch-explore/scalesim/README.md) for the method and [`arch-explore/gemmini/README.md`](arch-explore/gemmini/README.md) for the RTL environment.
+- **Raw SCALE-Sim numbers should not be used to compare array sizes.** Of 13 cases, only 5 have a compute speed-up within 10% of RTL. End to end, 3 cases even point in the wrong direction. A matching speed-up does not mean accurate cycles: for 1×256×256 the compute estimate is 2.8–2.9× the RTL value on both arrays, and the errors cancel.
+- **The compute difference can be corrected.** Gemmini loads the next weight block while it computes the current one; SCALE-Sim does not overlap them. A formula with this overlap is within 8 cycles on the 26 main points, and within 4 cycles on 12 further points predicted before they were measured.
+- **End-to-end gains depend on data movement.** The memory bus here carries only 8 bytes/cycle (4 GB/s at 500 MHz), and the 32×32 array is limited mainly by data movement. The 1×256×256 slowdown comes from a Gemmini DMA setting that lets the 32×32 array handle only one load command at a time; with equal settings the two arrays are equally fast.
+
+**Limits.** RTL was measured only at 16×16 and 32×32, so nothing is verified for larger arrays, and the end-to-end numbers do not apply to high-bandwidth designs such as HBM. Full results and causes are in [`arch-explore/README.md`](arch-explore/README.md) (Traditional Chinese).
 
 ## Project documents
 

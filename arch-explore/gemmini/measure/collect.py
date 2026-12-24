@@ -4,7 +4,7 @@
 規則：一個量測點的所有比對（T1、T2 的每一次重複）都 PASS、程式正常結束，才會有 cycle 數；否則留空。
 rep 0 是暖機，只比對、不列入統計。中位數取 median_low，所以每個數字都是實際量到的值。
 """
-import argparse, csv, re, sys
+import argparse, csv, os, re, sys
 from pathlib import Path
 from statistics import median_low
 
@@ -15,7 +15,7 @@ ap.add_argument("--out", type=Path, required=True)
 ap.add_argument("points", nargs="+")
 a = ap.parse_args()
 
-EXPECT = {"T1": 4, "T1N4": 3, "T1N16": 3, "T2C": 9, "T2W": 3, "T2H": 5, "T2A": 3, "T2S": 3}
+EXPECT = {"T1": 4, "T1N4": 3, "T1N16": 3, "LDC": 3, "LDW": 3, "T2C": 9, "T2W": 3, "T2H": 5, "T2A": 3, "T2S": 3}
 SETS = {
     0: "ex_busy ex_active ex_flush haz_pre haz_ovl ctrlq_block rs_active ld_only".split(),
     1: "ld st ex ld_st ld_ex st_ex ld_st_ex ex_active".split(),
@@ -54,9 +54,10 @@ def parse(log, dim, m, k, n, df, inj=0):
 
 
 FIELDS = """case array dataflow T1 T2 checker log
-T1_ex_busy T1_ideal T1_utilization T1_extra_slots T1_issue T1_nop4 T1_nop16 T1_min T1_max
+T1_ex_busy T1_ideal T1_utilization T1_minus_ideal T1_issue T1_nop4 T1_nop16 T1_min T1_max
 T2_min T2_max T2_AB_in_L2 T2_ABC_in_L2 T2_auto T2_setup_only T2_gemmini_idle T2_utilization T2_tile_IxJxK
-T2_ld T2_st T2_ex T2_ld_st T2_ld_ex T2_st_ex T2_ld_st_ex
+T2_ld T2_st T2_ex T2_ld_st T2_ld_ex T2_st_ex T2_ld_st_ex T2_ex_active
+load_bytes load_from_DRAM load_from_L2
 overhead_empty compared_elements gold_recheck runs runs_identical""".split()
 
 rows, problems = [], []
@@ -67,7 +68,7 @@ for p in a.points:
     logs = [a.logs / f"run{r}" / f"{name}.log" for r in range(1, a.runs + 1)]
     res = [parse(l, dim, m, k, n, df) for l in logs]
     verdict = next((v for v, _, _ in res if v != "PASS"), "PASS")
-    row = {"case": f"{m}x{k}x{n}", "array": f"{dim}x{dim}", "dataflow": df, "checker": verdict, "log": logs[0]}
+    row = {"case": f"{m}x{k}x{n}", "array": f"{dim}x{dim}", "dataflow": df, "checker": verdict, "log": os.path.relpath(logs[0], a.out.resolve().parents[2])}
     rows.append(row)
     if verdict != "PASS":
         problems.append(f"{name}：checker={verdict}")
@@ -81,7 +82,6 @@ for p in a.points:
     T1, T2 = med(t1), med(t2)
     main = min(pick("T2C", set=1), key=lambda r: abs(r["cycles"] - T2))
     span, mem = pick("T2C", set=3), pick("T2C", set=2)[0]
-    slots = med(t1, "ex_active") / (dim - 1)
     # 健全性檢查：寫回主記憶體的 bytes 必須等於結果矩陣大小；自動 tile 與事先算好的 tile 讀取量必須相同
     if mem["wdma_bytes"] != m * n * 4:
         problems.append(f"{name}：WDMA bytes {mem['wdma_bytes']} 不等於 {m * n * 4}")
@@ -92,14 +92,15 @@ for p in a.points:
         problems.append(f"{name}：重跑的數字不同")
     row.update(
         T1=T1, T2=T2, T1_ex_busy=med(t1, "ex_busy"), T1_ideal=blocks * dim,
-        T1_utilization=f"{m * k * n / (dim * dim * T1):.4f}", T1_extra_slots=f"{slots - blocks - 1:g}",
+        T1_utilization=f"{m * k * n / (dim * dim * T1):.4f}", T1_minus_ideal=T1 - blocks * dim,
         T1_issue=med(t1, "issue"), T1_nop4=med(pick("T1N4")), T1_nop16=med(pick("T1N16")),
         T1_min=min(r["cycles"] for r in t1), T1_max=max(r["cycles"] for r in t1),
         T2_min=min(r["cycles"] for r in t2), T2_max=max(r["cycles"] for r in t2),
         T2_AB_in_L2=med(pick("T2W")), T2_ABC_in_L2=med(pick("T2H")), T2_auto=med(pick("T2A")),
         T2_setup_only=med(pick("T2S")), T2_gemmini_idle=median_low(r["cycles"] - r["rs_active"] for r in span),
         T2_utilization=f"{m * k * n / (dim * dim * T2):.4f}", T2_tile_IxJxK=info["tile"],
-        **{f"T2_{c}": main[c] for c in "ld st ex ld_st ld_ex st_ex ld_st_ex".split()},
+        **{f"T2_{c}": main[c] for c in "ld st ex ld_st ld_ex st_ex ld_st_ex ex_active".split()},
+        load_bytes=m * k + k * n, load_from_DRAM=med(pick("LDC")), load_from_L2=med(pick("LDW")),
         overhead_empty=median_low(info["empty"]), compared_elements=m * n,
         gold_recheck="PASS" if info["recheck"] == 0 else "not_run", runs=a.runs, runs_identical="yes" if same else "NO")
 
@@ -115,7 +116,7 @@ for r in rows:
 
 # negative test：指定的那一部分每一次重複都必須 FAIL，其他部分仍要 PASS
 print("\nnegative test（植入錯誤，checker 必須抓到）")
-WHAT = {1: ("期望值改錯 1 bit", lambda kd: kd != "T2S"), 2: ("T1 漏發最後一個 block", lambda kd: kd.startswith("T1")),
+WHAT = {1: ("期望值改錯 1 bit", lambda kd: kd != "T2S"), 2: ("T1 漏發最後一個 block", lambda kd: kd[:2] in ("T1", "LD")),
         3: ("T2 的 A 改錯 1 bit", lambda kd: kd in ("T2C", "T2W", "T2H", "T2A"))}
 for dim in (16, 32):
     for df in ("WS", "OS"):

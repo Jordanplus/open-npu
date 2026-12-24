@@ -26,6 +26,7 @@
 | D6 | 2026-12-24 | 任何結果要寫進 `tpu-uarch-spec.yaml` 或 `ais_tpu`，先取得使用者同意 | 那是另一個 repo |
 | D7 | 2026-12-24 | 專案以 MIT 授權公開在 GitHub | 使用者決定 |
 | D8 | 2026-12-24 | A53 平台與開機程式以 qbox 官方範例為基礎（`vp/platform/base.lua`、`vp/fw/host/` 的 `start.S`、`host.ld`、`build.sh`） | 來源單純，授權清楚；不需要經過其他專案的 demo |
+| D9 | 2026-12-24 | P4 改為先探討記憶體頻寬，再看陣列大小；用 ONNXim + HBM2，不先把 HBM 放進 Gemmini RTL | 目前 Gemmini 的記憶體匯流排只有 8 bytes/cycle（500 MHz 時 4 GB/s），只換 DRAM 模型不會變快；RTL 模擬 128×128 也太慢 |
 
 ## 3. 階段
 
@@ -34,8 +35,34 @@
 | P1 盤點 | 開源 NPU 清單、優缺點、適用場景 | HTML 報告，每個論點附來源 |
 | P2 虛擬平台 demo | Cortex-A53 + Coral NPU，ResNet-8 辨識 CIFAR-10 | regression test 全部 PASS，negative test 都抓得到植入的錯誤 |
 | P3 小陣列校正 | Gemmini 16×16、32×32 的 RTL cycle 數，對照 SCALE-Sim | 每個 cycle 數都通過結果比對；差異能歸到具體原因；獨立重跑一致 |
-| P4 大陣列探索 | 64×64、128×128，以及記憶體容量與頻寬 | P3 解釋得通才開始；範圍屆時再定 |
+| P4a 頻寬需求 | 用 P3 對過 RTL 的公式，掃 16×16～128×128、記憶體頻寬與 scratchpad 容量 | P3 驗證通過才開始；公式對 P3 沒用過的案例也要準；每個設定都標明受運算或頻寬限制 |
+| P4b HBM2 模擬 | ONNXim + HBM2：8B LLM（prefill、decode 分開）與 ResNet-50，陣列到 128×128 | 先通過 §3.1 的校正；結論附上頻寬、DMA 寬度、scratchpad 各自的影響 |
+| P4c 虛擬平台接 HBM | 用 DRAMSys（SystemC/TLM-2.0）提供記憶體時間 | 未核准；會動到另一個 repo，做之前先問使用者 |
 | P5 決定 RTL 路線 | 改 Gemmini，或交給自家 RTL 產生器 | 使用者依 P3、P4 的數據決定 |
+
+### 3.1 P4 的設定與通過條件
+
+**基準：** 一個 HBM2 stack，8 個 128-bit channel、2 Gb/s，尖峰 256 GB/s；NPU 時脈 1 GHz（假設值）；INT8。再往上掃 2 與 4 個 stack。
+
+**為什麼用 ONNXim：** 它的 WS 計時把「載入下一塊 weight」和「計算目前這塊」重疊（`src/SystolicWS.cc`），和 Gemmini 的行為相同；SCALE-Sim 沒有重疊。
+它也內附 128×128 WS 的設定與 Llama 3 8B 的模型描述。
+
+**先校正，不通過就不看後面的結果：**
+
+| 檢查 | 條件 |
+|---|---|
+| 只算運算，對照 P3 的 RTL（16×16、32×32） | 運算量 64×64×64 以上的案例，cycle 數誤差 10% 以內；16×16 → 32×32 的加速倍數誤差 5% 以內 |
+| HBM2 頻寬 | 用連續讀取實測，不可超過尖峰；記錄實際可達到的比例 |
+| 物理下限 | 任何結果的時間都不可小於「搬運的 bytes ÷ 尖峰頻寬」與「MAC 數 ÷ 每 cycle MAC 數」 |
+| negative test | 故意設錯頻寬或陣列大小，上面的檢查要抓得到 |
+
+**讀 ONNXim 原始碼時發現、一定要處理的事**（commit `8599bee46b31`）：
+
+- `llama3-8b.json` 預設 `run_single_layer: true`，只模擬 1 層。換算整個模型時，32 層與輸出層要分開計算。
+- `precision` 預設 2 bytes，INT8 要改成 1；它同時套用在權重、activation 與 KV cache。
+- 內附的 HBM2 timing 在原始碼中標註「需要更多來源」，所以 HBM2 的延遲細節可信度有限，結論以頻寬為主。
+- 內建的 `simple` DRAM 在原始碼中標註有 bug，不使用。
+- 官方只測過 Ubuntu 20.04；能不能在 macOS 執行要實測。
 
 ## 4. 專案目錄結構
 
@@ -58,7 +85,11 @@ open-npu/
 │   └── patches/             讓 MPACT 在 macOS 編譯的 patch
 ├── arch-explore/            P3 起：架構探討
 │   ├── scalesim/            SCALE-Sim 預測：腳本與 predictions.csv
-│   └── gemmini/             Gemmini config、環境腳本、量測程式與 measurements.csv
+│   ├── gemmini/             Gemmini config、環境腳本、量測程式與 measurements.csv
+│   │   └── colab/           在 Colab 重跑同一份 RTL 並比對
+│   ├── compare/             預測與量測的對照、找差異原因的加做模擬
+│   ├── bandwidth/           P4a：頻寬需求公式與掃描結果（未開始）
+│   └── onnxim/              P4b：ONNXim 設定、校正與結果（未開始）
 └── .work/                   下載、編譯產物、log；不進版控
 ```
 
@@ -78,11 +109,13 @@ open-npu/
 | 目錄 | 內容 | 可否刪除 |
 |---|---|---|
 | `mpact/` | MPACT 後端的原始碼、編譯產物 | 可；`vp/run_demo.sh` 會重建，要重新下載 |
-| `npu_fw/` | RISC-V 工具鏈、模型、CIFAR-10、影像包、golden | P3 進行中，**先不要刪**：`gemmini/` 用的 RISC-V 編譯器在這裡，而它的 `setup.sh` 不會重裝；要由 `vp/run_demo.sh` 重建 |
+| `npu_fw/` | RISC-V 工具鏈、模型、CIFAR-10、影像包、golden | **P4 校正還會用到，先不要刪**：`gemmini/` 用的 RISC-V 編譯器在這裡，而它的 `setup.sh` 不會重裝；要由 `vp/run_demo.sh` 重建 |
 | `qbox_side/` | `coral_npu` TLM 模組的編譯產物 | 可；會重建 |
 | `integration/` | `vp/run_demo.sh` 用的 A53 韌體 | 可；會重建 |
-| `gemmini/` | Chipyard、兩個 Verilator 模擬器、量測 log | P3 進行中，**先不要刪** |
-| `scalesim/` | SCALE-Sim 原始碼、venv、執行結果 | P3 進行中，**先不要刪** |
+| `gemmini/` | Chipyard、兩個 Verilator 模擬器、量測 log | P4 校正還會用到，**先不要刪** |
+| `scalesim/` | SCALE-Sim 原始碼、venv、執行結果 | P4 校正還會用到，**先不要刪** |
+| `notes/` | 只留本機、不公開的筆記 | **不要刪**，無法重建 |
+| `onnxim/` | ONNXim 原始碼、編譯產物 | P4 會用到 |
 | `logs/` | demo 與 regression 的 log | 可 |
 | `verify_run/` | P2 獨立驗證時的暫存檔，沒有腳本引用 | 可 |
 
@@ -91,6 +124,7 @@ open-npu/
 | 風險 | 影響 | 處理 |
 |---|---|---|
 | SCALE-Sim 的假設和 Gemmini 不同：每塊矩陣不重疊計算、WS 沒有 accumulator | 絕對 cycle 數可能差很多 | 預測在量 RTL 之前就固定；P3 逐項找原因 |
+| P3 的端到端結果受限於很窄的記憶體匯流排 | 不能推論到使用 HBM 的設計 | 報告中標明；由 P4 回答 |
 | Gemmini 的 PE 陣列內累加只有 20 bit，超過會 wrap | OS 在 K 較大時可能算錯 | 每個案例逐元素比對，不通過就不採計 cycle 數；要改 Gemmini 時先檢討位寬 |
 | MPACT 只算指令數，不是 cycle 數 | 不能當 Coral NPU 的效能 | 文件與輸出都標明 |
 | Gemmini 授權沒有明文的專利授權 | 商用前有法律疑慮 | P5 決定前請法務確認 |
