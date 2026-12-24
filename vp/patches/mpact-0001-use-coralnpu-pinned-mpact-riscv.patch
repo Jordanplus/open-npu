@@ -1,0 +1,32 @@
+原因：coralnpu-mpact c78da7a 自己的 WORKSPACE 指向較舊的 mpact-riscv；改用 google-coral/coralnpu 4fbfcb1 指定的版本與 patch，兩邊才一致（Bazel 9 已移除 WORKSPACE，所以用 8.6.0 建置）。
+
+diff --git a/WORKSPACE b/WORKSPACE
+index 11bc326..53af045 100644
+--- a/WORKSPACE
++++ b/WORKSPACE
+@@ -41,16 +41,22 @@ cc_library(
+ )
+ 
+ # MPACT-RiscV repo
++load("@coralnpu_hw//third_party/patches:patches.bzl", "MPACT_RISCV_PATCHES")
++
+ http_archive(
+     name = "com_google_mpact-riscv",
+-    sha256 = "32f97eade82139c78997455a6f916699ebf7c5397ae924897117dd8d94942f8d",
+-    strip_prefix = "mpact-riscv-4262467a57837aa5de0a6283340868dd06d1dfe7",
+-    url = "https://github.com/google/mpact-riscv/archive/4262467a57837aa5de0a6283340868dd06d1dfe7.tar.gz",
++    patch_args = ["-p1"],
++    patches = MPACT_RISCV_PATCHES,
++    sha256 = "52e3850c52439f8aa314265878ab12372416189bb2ce594d4259123efe087f80",
++    strip_prefix = "mpact-riscv-3351913edacf2d1d0255190b00b9902a9552debe",
++    url = "https://github.com/google/mpact-riscv/archive/3351913edacf2d1d0255190b00b9902a9552debe.tar.gz",
+ )
+ 
+ # MPACT-Sim repo
+ http_archive(
+     name = "mpact-sim",
++    patch_args = ["-p1"],
++    patches = ["@coralnpu_hw//third_party/patches:mpact_sim_isa_includes.patch"],
+     sha256 = "ec4485fecba6960c14419c7d2fe9e7b6bf837da5727f3ba57d6e886854c9beb0",
+     strip_prefix = "mpact-sim-11dfe5a8e841358b41e012bab1fc2fe18a229728",
+     url = "https://github.com/google/mpact-sim/archive/11dfe5a8e841358b41e012bab1fc2fe18a229728.tar.gz",

@@ -1,0 +1,31 @@
+原因：上游只有 Linux 的 .so，使用 ld64 不支援的 --version-script；新增 macOS dylib target，只匯出 factory，避免與 qbox/QEMU 行程內的 absl、protobuf 符號衝突。
+
+diff --git a/sim/hw_sim/BUILD b/sim/hw_sim/BUILD
+index 560b6c1..2f63810 100644
+--- a/sim/hw_sim/BUILD
++++ b/sim/hw_sim/BUILD
+@@ -57,3 +57,17 @@ cc_binary(
+         ":simulator.lds",
+     ],
+ )
++
++# macOS: ld64 has no version scripts, so export only the factory by name.
++cc_binary(
++    name = "libcoral_mpact.dylib",
++    additional_linker_inputs = ["simulator.exp"],
++    linkopts = [
++        "-Wl,-exported_symbols_list,$(location :simulator.exp)",
++        "-Wl,-install_name,@rpath/libcoral_mpact.dylib",
++        "-Wl,-dead_strip",
++    ],
++    linkshared = True,
++    visibility = ["//visibility:public"],
++    deps = [":mpact_simulator"],
++)
+diff --git a/sim/hw_sim/simulator.exp b/sim/hw_sim/simulator.exp
+new file mode 100644
+index 0000000..a9a44c8
+--- /dev/null
++++ b/sim/hw_sim/simulator.exp
+@@ -0,0 +1 @@
++_coralnpu_simulator_mpact_create
