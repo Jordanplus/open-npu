@@ -13,24 +13,23 @@
 | P4b HBM2 模擬 | **完成**（端到端與 attention 沒有 RTL 驗證；ResNet-50 對 Gemmini 的結論由 P5a 更正）：校正 9 個案例全部通過；LLM 113 點、ResNet-50 60 點都通過 checker；獨立驗證與複查的意見都已處理。結論見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) |
 | P4c 虛擬平台接 HBM | 延到 P5b 之後（D13），開始前再問使用者 |
 | P5a 64×64 與卷積的 RTL 對照 | **完成**：184 個正式量測都在本機完成，結果比對全部通過；兩位獨立複查者由原始 log 重算並重跑 6 個點，cycle 數完全相同，提出的問題都已處理。§3.2 的條件有兩項判 FAIL：矩陣乘法 5%（16×16、32×32 的 3 個小案例，量測前就知道）與卷積 10%（44 點有 17 點）。矩陣乘法的估算在 64×64、128×128 成立；卷積在大陣列最多低估 61%，已找到原因並更正 P4 的結論。見 [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md) |
-| P4d 架構參數探討 | **進行中，還不可以掃描**：第二次檢驗的預測已固定（24 點），**還沒有量 RTL**。第一次檢驗 FAIL（12 點有 3 點低估 13%～19%），原因已修正；ONNXim 在 attention 造成的三種多餘等待也已拿掉，搜尋切塊已算進指令數上限。校正全部 PASS（沒有新設定時 218 個結果完全相同，卷積 60 點誤差 −2.7%～0%），negative test 58/58、RTL 功能測試 52/52 符合預期。結論與限制見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)，條件見 `project-plan.md` §3.4 |
+| P4d 架構參數探討 | **進行中，可以開始掃描**：第二次檢驗 **PASS**，24 點全部在 5% 以內（−3.1%～−0.2%），預測在量 RTL 之前已公開（commit `9ca92e2`）。掃描還沒有開始。第一次檢驗 FAIL（12 點有 3 點低估 13%～19%），原因已修正；ONNXim 在 attention 造成的三種多餘等待也已拿掉，搜尋切塊已算進指令數上限。校正全部 PASS（沒有新設定時 218 個結果完全相同，卷積 60 點誤差 −2.7%～0%），negative test 58/58、RTL 功能測試 52/52 符合預期。結論與限制見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)，條件見 `project-plan.md` §3.4 |
 | P5b 決定 RTL 路線 | 延到 P4d 的架構規格定案之後（D14） |
 
 ## 卡住的事
 
-**P4d 要等第二次檢驗通過才能掃描。** 預測已固定，但要先 commit 並 push 才能量 RTL。第一次的 12 點量過之後才修正模型，所以只能當校正。
+沒有。P4d 的模型已通過第二次檢驗：12 個沒量過的卷積 × 64×64、128×128，誤差 −3.1%～−0.2%，64 換 128 的加速比誤差最大 +2.2%，每點量兩遍 cycle 數相同，逐元素比對全部 PASS。
 
-- 第一次檢驗沒過的 3 點：`p4d_3x3s2_w10` 在 64×64 是 −16.5%、128×128 是 −19.0%；`p4d_1x1_w40` 在 128×128 是 −13.3%，64 換 128 的加速比也差 +14.8%。
-- 原因：每塊 weight 的最後一個運算指令同時載入下一塊 weight，RTL 固定送滿 D 列才讓出 tag queue 的位置，模型只算它自己的像素數。現在改成 max(像素數, D)。
-- 為什麼之前沒發現：每塊 weight 的指令數是 5 的倍數時最明顯；指令很短而且除以 5 餘 4 時約少算 1%～2%。P5a 的 44 點沒有 5 的倍數，餘 4 的都在門檻內。
-- 修正後沒過的 3 點仍剩 94～222 cycles（不到 2%）沒有解釋。
-- P5a 的 ResNet-50 結論不受影響：用公式重算，最多變 0.1%。
+要記得的限制：
+
+- 檢驗的 24 點都是卷積。attention、多陣列與 HBM2 端到端沒有 RTL 可以對照，通過檢驗不能證明這些部分正確。
+- 模型都略為低估：RTL 比公式多 5～290 cycles，比較大的差距來源還不清楚。
+- 第一次檢驗 FAIL 的原因與修正見 `arch-explore/arch-params/README.md`。P5a 的 ResNet-50 結論不受影響，用公式重算最多變 0.1%。
 
 ## 下一步
 
-1. 把第二次檢驗的預測、模型與文件放在同一個 commit 並 push。之後 `patches/`、`p4d.py`、`holdout.py` 都不可以再改，直到量完。
-2. 照 `arch-explore/arch-params/README.md` 的「量測前要確認」做完 4 項檢查（`measure 2` 不會檢查漏 commit 的模型，也不檢查 push），然後 `holdout.py measure 2` 量 RTL。24 點都要在 5% 以內，有一點沒過就不掃描。
-3. 通過之後才寫 `sweep.py`、`check.py` 並掃描。除了原本的 34 點，再跑 `project-plan.md` §3.4 補的 12 個對照點：Q = 1000 的 LLM（U1～U4），以及不同序列的 attention 不重疊（S1～S8）。
+1. 掃描與判斷程式（`sweep.py`、`check.py`）寫好並經獨立複查後，跑 `project-plan.md` §3.4 的 34 點與 12 個對照點：Q = 1000 的 LLM（U1～U4），以及不同序列的 attention 不重疊（S1～S8）。
+2. 依 §3.4 的規則寫出架構規格，再經獨立複查。
 
 ## 待使用者決定
 
