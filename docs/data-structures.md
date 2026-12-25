@@ -386,7 +386,74 @@ key 都是 `array, M, K, N`。案例是 4.1 的 9 組，輸入資料由 P3 的 `
 | `rtl_basis` | `full`：RTL 量過完整的一層；`cropped`：量過 kernel、輸入 channel、寬度相同，但列數或輸出 channel 不同的一層；`formula_only`：只有公式；`matmul_formula`：fc |
 | `rtl_case` | 對應的案例名稱 |
 
-## 7. 交給 TPU 規格的參數（未定）
+## 7. P4d：架構參數探討（`arch-explore/arch-params/`，待產生）
 
-P3、P4 有結論後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
+條件與每一點的理由見 `project-plan.md` §3.4。log、ONNXim 副本、ELF 在 `.work/p4d/`。
+`cycles` 一律是 ONNXim 的模擬值，`t1_cycles` 一律是 Gemmini RTL 量到的 T1（定義同 6.2）。誤差一律是「模型 ÷ RTL − 1」。
+
+### 7.1 ONNXim 新增的設定與節點屬性
+
+| 名稱 | 位置 | 值 |
+|---|---|---|
+| `tag_queue_entries` | 設定檔的 `core_config.core_<i>` | Q：tag queue 筆數，同時進行的運算指令最多 Q − 1 個。0 或不寫：不限（P4b 的行為） |
+| `merge_rows` | 同上 | 1：一個運算指令可以合併幾列輸出或幾個 query head，總列數不超過陣列邊長。0 或不寫：不合併。有設 `tag_queue_entries` 時，attention 的指令不論合併與否都不超過陣列邊長 |
+| `open_npu_conv_mode` | ONNX 的 Conv、FusedConv 節點，整數 | 1：LoopConv 的指令順序；2：1x1 當成一長列的矩陣乘法。不寫：P4b 的算法 |
+
+設定檔名沿用 5.2，後面加 `_q<Q>`（不限時不加）與 `_merge`（`merge_rows` = 1 時才加），例如 `ws64_c4_hbm2x1_dma64_sp2048_acc256_q6_merge`。`dma`、`sp`、`acc` 都是**每個陣列**的值。
+
+### 7.2 校正與新案例
+
+| 檔案 | 寫 | 內容 |
+|---|---|---|
+| `calibration.csv` | `calibrate.py` | key 是 `source, case, array_dim`。`source` 是 `conv`、`wide`、`matmul`、`holdout`（引用的 RTL 結果檔）。`tag_queue_entries`、`cycles`、`t1_cycles`、`error_pct`、`limit_pct`（這一點的門檻，不適用時留空）、`max_in_flight`（模擬中同時進行指令數的最大值）、`checker`。另有 `offset_cycles`：RTL 的 `loop_to_lastacc_cycles` 減公式，只有卷積有，用來看差距是否隨 weight 塊數增加 |
+| `unchanged.csv` | 同上 | 新欄位都不寫時和既有結果比較。key 是 `source_file, key`；`old_cycles`、`new_cycles`、`checker`（完全相同才是 PASS） |
+| `holdout_predictions.csv`、`.sha256` | `holdout.py predict` | 12 列，key 是 `case, array_dim`。案例形狀同 6.2 的 `conv_predictions.csv`；`cycles`、`speedup_from_64`（64x64 的列留空）、`patch_sha256`。**量測前固定，不會被覆蓋** |
+| `holdout_measurements.csv` | `holdout.py measure` | 12 列，key 同上。`t1_cycles`、`loop_to_lastacc_cycles`、`tagq_full_cycles`、`runs_identical`、`checker`、`log`，定義同 6.2 的 `conv_measurements.csv`。核對 SHA-256 之後才開始量 |
+| `negative_tests.csv` | `run_negative.py` | 欄位同 5.3 的 `negative_tests.csv` |
+
+### 7.3 `sweep.csv`、`sweep_ops.csv`、`array_choice.csv`
+
+寫：`sweep.py`。讀：`check.py`、`README.md` 的表格。`sweep.csv` 一列一個模擬點，key 是 `point`（`R1`～`R13`、`L1`～`L21`、最後才跑的 `O1`～`O4`、補點 `C1` 起）；沒跑的也列出，`checker` 是 `INCOMPLETE`。
+
+| 欄位 | 內容 |
+|---|---|
+| `point`、`question` | 編號、回答 §3.3 的第幾題 |
+| `config`、`workload` | 設定檔名；`resnet50-upstream`（照上游程式的分配）、`resnet50-fastest`（layer2、layer3 的 downsample 也用 LoopConv）、5.1 與 5.4 的 LLM 名稱，或 `lm_head-b1`、`lm_head-b32` |
+| `arrays`、`array_dim`、`tag_queue_entries`、`merge_rows`、`tiling` | 陣列數、邊長、Q（不限時是 0）、0 或 1；切塊與 weight 存放：`builtin`（內建切塊，一列一列）、`searched`（考慮陣列數的搜尋切塊，一列一列，只有 ResNet-50）、`searched_packed`（同上，weight 依切塊連續存放，只有 LLM） |
+| `spad_kib_total`、`acc_kib_total`、`dma_bytes_per_cycle_total`、`stacks` | 整顆晶片的合計，不是每個陣列 |
+| `cycles`、`model_cycles` | 這次模擬、整個模型（換算同 5.4）。輸出層的點 `model_cycles` 留空 |
+| `output_layer_cycles`、`output_layer_source` | 換算時用的輸出層 cycles，以及它來自哪個 `point` 或 `onnxim/results.csv` 的哪一列 |
+| `read_bytes`、`write_bytes` | 這次模擬的 DRAM 讀寫量 |
+| `max_in_flight`、`limit_wait_cycles` | 同時進行指令數的最大值；因上限而等待的 cycles（各陣列合計） |
+| `worst_imbalance`、`worst_imbalance_op` | 各層「最忙陣列的 MAC ÷ 各陣列平均」中最大的值，以及是哪一層；1 個陣列時是 1。超過 1.15 時要在報告標明，不算 FAIL |
+| `checker`、`log` | 同 5.4；沒通過時結果欄位留空 |
+
+`sweep_ops.csv` 一列一個（點、層或 op），key 是 `point, op`：`cycles`、`array_min_cycles`（手算，含上限，多陣列時是最忙的陣列）、`read_bytes`、`write_bytes`、`macs`、`max_array_macs`、`min_array_macs`（各陣列在**這一層**分到的 MAC 數的最大與最小）、`tile`（每塊大小）、`max_rows_per_command`；ResNet-50 另有 `call`（`loopconv`、`matmul`、`matmul_per_row`）。
+
+`array_choice.csv` 是第 3 題的比較，由 `sweep.py` 產生，key 是 `capacity, output_tokens`。`capacity` 是 `large` 或 `start`；`output_tokens` 是 §3.4 的 N（64、256、1024）：
+
+| 欄位 | 內容 |
+|---|---|
+| `cycles_1x128`、`cycles_4x64` | T(N)，算法見 `project-plan.md` §3.4 |
+| `ratio` | `cycles_4x64` ÷ `cycles_1x128` |
+| `prefill_points`、`decode_points` | 兩種硬體各採用的 `point`（A、B 兩種切塊中較快的），以 `;` 分隔 |
+| `breakeven_tokens` | 兩種硬體時間相等的 N；沒有正的解時留空 |
+| `used_for_choice` | `yes`：判斷用的 N；其他是 `no` |
+
+`check.py` 只用標準函式庫，不看 log：重算指令數、讀寫量、MAC、各陣列的分工、物理下限、換算與 T(N)，並檢查兩種切法的合計資源相同、採用的是較快的切塊。結束碼 0 是 PASS。
+
+### 7.4 `arch_spec.csv`
+
+寫：`sweep.py` 依 §3.4 的規則產生；規則說要由使用者決定的欄位，`value` 留空。讀：人，以及之後的 P5b。一列一個欄位，key 是 `field`：
+
+| 欄位 | 內容 |
+|---|---|
+| `field`、`value`、`unit` | 名稱用小寫英文加底線，例如 `arrays`、`array_dim`、`tag_queue_entries`、`rows_per_command`、`spad_kib_per_array`、`pe_accumulator_bits` |
+| `basis` | `rtl`、`model`、`formula`、`assumed` |
+| `evidence` | 依據的 `point`、檔案或規則 |
+| `note` | 限制，例如「需要一併加大指令佇列，沒有驗證」 |
+
+## 8. 交給 TPU 規格的參數（未定）
+
+P4d 的 `arch_spec.csv`（7.4）定案後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
 寫入那個 repo 之前要先取得使用者同意。
