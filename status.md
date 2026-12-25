@@ -11,22 +11,23 @@
 | P3 小陣列校正 | **完成**：RTL 量測 26/26 PASS，加測 90/90 PASS；獨立驗證提出的 8 項問題都已修正。結論見 [`arch-explore/README.md`](arch-explore/README.md) |
 | P4a 頻寬需求 | **完成**（公式估算，64×64、128×128 沒有 RTL 驗證）：checker 11 項、negative test 30 項 PASS。結論見 [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md) |
 | P4b HBM2 模擬 | **完成**（64×64、128×128、卷積與 attention 沒有 RTL 驗證）：校正 9 個案例全部通過；LLM 113 點、ResNet-50 60 點都通過 checker；獨立驗證與複查的意見都已處理。結論見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) |
-| P4c 虛擬平台接 HBM | 未核准 |
-| P5 決定 RTL 路線 | 未開始 |
+| P4c 虛擬平台接 HBM | 延到 P5b 之後（D13），開始前再問使用者 |
+| P5a 64×64 與卷積的 RTL 對照 | **進行中**：64×64 模擬器在本機建得起來（4 分 35 秒、記憶體最高 4.3 GB），128×128 試建中；通過條件已先寫定（§3.2） |
+| P5b 決定 RTL 路線 | 等 P5a 的結果 |
 
 ## 卡住的事
 
 目前沒有。
 
-## 下一步
+## 下一步（P5a，條件見 `project-plan.md` §3.2）
 
-等使用者決定 P4c 與 P5 的方向，見下一節。
+1. 量 64×64、128×128 模擬器的建置時間、記憶體與模擬速度。
+2. 寫定 MatMul 與卷積的預測，再開始量測。
+3. 對照 P4 的公式與 ONNXim，更正不符合的結論，經獨立驗證後公開。
 
 ## 待使用者決定
 
-- **P5：** 依 P3、P4 的數據決定要不要做 RTL，以及要做哪一種。
-- **P4c：** 要不要把 HBM 模型接進虛擬平台（會動到別的 repo，未核准）。
-- **D11 確認：** ResNet-50 的卷積兩種算法都跑，是實作時的選擇（`project-plan.md` §2）。
+目前沒有。P5b（RTL 路線）等 P5a 的結果。
 
 （2026-12-25 使用者決定：本專案的結果驗證後都可以公開。）
 

@@ -28,7 +28,9 @@
 | D8 | 2026-12-24 | A53 平台與開機程式以 qbox 官方範例為基礎（`vp/platform/base.lua`、`vp/fw/host/` 的 `start.S`、`host.ld`、`build.sh`） | 來源單純，授權清楚；不需要經過其他專案的 demo |
 | D9 | 2026-12-24 | P4 改為先探討記憶體頻寬，再看陣列大小；用 ONNXim + HBM2，不先把 HBM 放進 Gemmini RTL | 目前 Gemmini 的記憶體匯流排只有 8 bytes/cycle（500 MHz 時 4 GB/s），只換 DRAM 模型不會變快；RTL 模擬 128×128 也太慢 |
 | D10 | 2026-12-25 | ONNXim 第一次載入 weight 的時間依 RTL 改為 D + 15 cycles（原本 2D − 1）；加速比條件維持從嚴，9 個 WS 案例都要在 5% 以內 | 校正有 2 個小案例沒通過。使用者選擇修正模擬器，不放寬條件。常數由 16×16、32×32 的 RTL 得到，用在 64、128 是假設 |
-| D11 | 2026-12-25 | ResNet-50 的卷積兩種算法都跑：ONNXim 原本的「kernel 每個位置各載入一次 weight」，以及和 P4a 相同的「攤平 kernel」；不改寫成 MatMul | 兩者在 128×128 差兩倍以上，只跑一種會得到不同的結論。改寫成 MatMul 會讓 activation 讀取量變成數倍。這是實作時的選擇，使用者還沒有逐字確認 |
+| D11 | 2026-12-25 | ResNet-50 的卷積兩種算法都跑：ONNXim 原本的「kernel 每個位置各載入一次 weight」，以及和 P4a 相同的「攤平 kernel」；不改寫成 MatMul | 兩者在 128×128 差兩倍以上，只跑一種會得到不同的結論。改寫成 MatMul 會讓 activation 讀取量變成數倍。使用者 2026-12-25 確認 |
+| D12 | 2026-12-25 | P5 先做 P5a：用 Gemmini 產生 64×64 RTL 並加測卷積，確認 P4 的推估，再決定改 Gemmini 或交給自家 RTL 產生器（P5b）。128×128 能建得起來就一起量 | P4 的 64×64、128×128、卷積時間都沒有 RTL 可以對照，直接選 RTL 路線的依據不足 |
+| D13 | 2026-12-25 | P4c 延到 P5 方向確定之後；開始前仍要先問使用者 | 會改到 `arvinsa-virtual-sim`，而且要接什麼規格取決於 P5 |
 
 ## 3. 階段
 
@@ -39,8 +41,9 @@
 | P3 小陣列校正 | Gemmini 16×16、32×32 的 RTL cycle 數，對照 SCALE-Sim | 每個 cycle 數都通過結果比對；差異能歸到具體原因；獨立重跑一致 |
 | P4a 頻寬需求 | 用 P3 對過 RTL 的公式，掃 16×16～128×128、記憶體頻寬與 scratchpad 容量 | P3 驗證通過才開始；公式對 P3 沒用過的案例也要準；每個設定都標明受運算或頻寬限制 |
 | P4b HBM2 模擬 | ONNXim + HBM2：8B LLM（prefill、decode 分開）與 ResNet-50，陣列到 128×128 | 先通過 §3.1 的校正；結論附上頻寬、DMA 寬度、scratchpad 各自的影響 |
-| P4c 虛擬平台接 HBM | 用 DRAMSys（SystemC/TLM-2.0）提供記憶體時間 | 未核准；會動到另一個 repo，做之前先問使用者 |
-| P5 決定 RTL 路線 | 改 Gemmini，或交給自家 RTL 產生器 | 使用者依 P3、P4 的數據決定 |
+| P4c 虛擬平台接 HBM | 用 DRAMSys（SystemC/TLM-2.0）提供記憶體時間 | 延到 P5b 之後（D13）；會動到另一個 repo，做之前先問使用者 |
+| P5a 大陣列與卷積的 RTL 對照 | Gemmini 64×64（可行時加 128×128）的 MatMul；16×16 起各種陣列的卷積 | 預測在量測之前固定；符合 §3.2 的條件，或說明不符合的原因並更正 P4 的結論 |
+| P5b 決定 RTL 路線 | 改 Gemmini，或交給自家 RTL 產生器 | 使用者依 P3、P4、P5a 的數據決定 |
 
 ### 3.1 P4 的設定與通過條件
 
@@ -65,6 +68,27 @@
 - 內附的 HBM2 timing 在原始碼中標註「需要更多來源」，所以 HBM2 的延遲細節可信度有限，結論以頻寬為主。
 - 內建的 `simple` DRAM 在原始碼中標註有 bug，不使用。
 - 官方只測過 Ubuntu 20.04；能不能在 macOS 執行要實測。
+
+### 3.2 P5a 的設定與通過條件
+
+以下在量到任何 64×64、128×128 或卷積的 RTL 結果之前寫定，看到結果後不放寬。
+
+**要回答的問題：** P4 用在大陣列的運算時間（公式與 ONNXim）對不對；ResNet-50 由 64×64 換成 128×128 的好處，實際硬體的卷積做法落在哪裡。
+
+| 檢查 | 條件 |
+|---|---|
+| 功能 | 每次量測都逐元素比對整個結果；比對沒過就沒有 cycle 數 |
+| MatMul 只算運算（T1，WS，P3 的 9 個案例） | P3 的公式 `B×D + r + 2D + 25`：每個案例誤差 5% 以內 |
+| ONNXim 只算運算，同樣 9 個案例 | 運算量 64×64×64 以上的案例誤差 10% 以內；每加大一級陣列的加速比誤差 5% 以內，9 個案例全部（和 §3.1 相同） |
+| 第一次載入 weight 的時間 | 用 RTL monitor 量；和 D + 15 相差 2 cycles 以內 |
+| 卷積只算運算 | P4b 由 Gemmini 原始碼推估的 cycles（`onnxim/resnet.py` 的 `gemmini_estimate`，改成單層）：每個案例誤差 10% 以內 |
+| 可重現 | 同一設定重跑，cycle 數完全相同 |
+| negative test | 改錯期望值、漏發運算、改錯卷積參數，checker 都要抓得到 |
+
+- 預測寫進 CSV 並記下 SHA-256 之後，才開始量測。
+- 為了放得下 128×128 而加大 scratchpad 或 accumulator 時，先用 32×32 或 64×64 確認容量不影響 T1。
+- 端到端時間（T2）受 8 bytes/cycle 的記憶體匯流排限制，不能推論到 HBM，只記錄，不列通過條件。
+- 面積、功耗與時脈仍不在範圍內。
 
 ## 4. 專案目錄結構
 
@@ -118,12 +142,13 @@ open-npu/
 | `npu_fw/` | RISC-V 工具鏈、模型、CIFAR-10、影像包、golden | **P4 校正還會用到，先不要刪**：`gemmini/` 用的 RISC-V 編譯器在這裡，而它的 `setup.sh` 不會重裝；要由 `vp/run_demo.sh` 重建 |
 | `qbox_side/` | `coral_npu` TLM 模組的編譯產物 | 可；會重建 |
 | `integration/` | `vp/run_demo.sh` 用的 A53 韌體 | 可；會重建 |
-| `gemmini/` | Chipyard、兩個 Verilator 模擬器、量測 log | P4 校正還會用到，**先不要刪** |
+| `gemmini/` | Chipyard、Verilator 模擬器、量測 log | P5a 會用到，**先不要刪** |
 | `scalesim/` | SCALE-Sim 原始碼、venv、執行結果 | P4 校正還會用到，**先不要刪** |
 | `notes/` | 只留本機、不公開的筆記 | **不要刪**，無法重建 |
 | `onnxim/` | ONNXim 原始碼、編譯產物、venv、log、RTL monitor 模擬器（`rtl_monitor/`） | 可；`arch-explore/onnxim/setup.sh` 會重建，要重新下載 |
 | `p4_verify/`、`p4_final/` | P4a 獨立驗證與收尾時的暫存檔，沒有腳本引用 | 可 |
 | `p4b_verify/` | P4b 獨立驗證時的暫存檔，含 ONNXim 副本，約 2.8 GB，沒有腳本引用 | 可 |
+| `p5_probe/` | P5a 評估 64×64、128×128 能不能建置的試建腳本與 log | 可 |
 | `logs/` | demo 與 regression 的 log | 可 |
 | `verify_run/` | P2 獨立驗證時的暫存檔，沒有腳本引用 | 可 |
 
