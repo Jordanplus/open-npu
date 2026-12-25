@@ -1,0 +1,35 @@
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -229,6 +229,32 @@
+   //     }
+   //   }
+   // }
++
++  /* open-npu：殘差相加。FusedConv 的第 4 個輸入先讀進 accumulator，之後的乘加結果直接累加上去，和 Gemmini 的 accumulator 相同。
++     原本這段被註解掉，讀取量沒有算進去。分段方式和 MOVOUT 相同；陣列小於 32 時，相鄰兩段可能落在同一個 32-byte 位址，合併成一次讀取 */
++  if (_skip_connection_fused && tile->C == 0 && tile->S == 0 && tile->R == 0) {
++    std::map<addr_type, std::set<addr_type>> skip_addrs;
++    uint32_t q_end = std::min(tout_q_offset + mapping.tile_in_loop.Q, mapping.total_loop.Q);
++    uint32_t p_end = std::min(tout_p_offset + mapping.tile_in_loop.P, mapping.total_loop.P);
++    uint32_t m_end = std::min(tout_m_offset + mapping.tile_in_loop.M, mapping.total_loop.M);
++    for (uint32_t N = tout_n_offset; N < std::min(tout_n_offset + mapping.tile_in_loop.N, mapping.total_loop.N); N++)
++      for (uint32_t Q = tout_q_offset; Q < q_end; Q++)
++        for (uint32_t P = tout_p_offset; P < p_end; P++)
++          for (uint32_t M = tout_m_offset; M < m_end; M++) {
++            addr_type sp_addr = ACCUM_SPAD_BASE + make_activation_address(N - tout_n_offset, (Q - tout_q_offset) / loop_size * loop_size,
++                                                                          (P - tout_p_offset) / loop_size * loop_size, (M - tout_m_offset) / loop_size * loop_size,
++                                                                          std::vector<uint32_t>{mapping.tile_in_loop.N, mapping.tile_in_loop.Q,
++                                                                                                mapping.tile_in_loop.P, mapping.tile_in_loop.M});
++            skip_addrs[_config.align_address(sp_addr)].insert(get_operand_addr(_INPUT_OPERAND + 3) + make_activation_address(N, Q, P, M, output_shape));
++          }
++    for (auto& [sp_addr, dram_addrs] : skip_addrs)
++      tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
++          .opcode = Opcode::MOVIN,
++          .dest_addr = sp_addr,
++          .size = (uint32_t)dram_addrs.size(),
++          .src_addrs = std::vector<addr_type>(dram_addrs.begin(), dram_addrs.end()),
++          .operand_id = _INPUT_OPERAND + 3}));
++  }
+ 
+   /* MOVIN Activation data */
+   std::set<addr_type> act_addr_set;

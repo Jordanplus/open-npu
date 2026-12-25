@@ -1,0 +1,29 @@
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -389,11 +389,12 @@
+         for (int Ns = 0; Ns < mapping.tile_in_loop.N; Ns++)
+           for (int Qs = 0; Qs < q_end; Qs += loop_size)
+             for (int Ps = 0; Ps < p_end; Ps += loop_size) {
+-              uint32_t compute_size = std::min(loop_size, q_end - Qs) * std::min(loop_size, p_end - Ps);
++              uint32_t compute_size = std::min(loop_size, q_end - Qs);  // open-npu 實驗：同下
+               addr_type out_sp_addr = _config.align_address(ACCUM_SPAD_BASE + make_activation_address(Ns, Qs, Ps, Ms,
+                   std::vector<uint32_t>{mapping.tile_in_loop.N, mapping.tile_in_loop.Q, mapping.tile_in_loop.P, mapping.tile_in_loop.M}));
++              for (int p_iter = 0; p_iter < std::min(loop_size, p_end - Ps); p_iter++)
+               tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
+-                  .opcode = Ns == 0 && Qs == 0 && Ps == 0 ? Opcode::GEMM_PRELOAD : Opcode::GEMM,
++                  .opcode = Ns == 0 && Qs == 0 && Ps == 0 && p_iter == 0 ? Opcode::GEMM_PRELOAD : Opcode::GEMM,
+                   .dest_addr = out_sp_addr,
+                   .size = compute_size * _config.precision / _config.dram_req_size,
+                   .compute_size = compute_size,
+@@ -440,8 +441,9 @@
+                             mapping.tile_in_loop.P, mapping.tile_in_loop.M});
+                 out_sp_addr = _config.align_address(out_sp_addr);
+ 
+-                int compute_size = p_loop * q_loop;
+-                if (Ns == 0 && Qs == 0 && Ps == 0) {
++                int compute_size = q_loop;  // open-npu 實驗：每個運算指令只算一列輸出（最多 D 個像素），和 Gemmini 的 LoopConv 相同。切塊切的是 P 方向，所以一列沿 Q 方向，才是完整的一列
++                for (int p_iter = 0; p_iter < p_loop; p_iter++)
++                if (Ns == 0 && Qs == 0 && Ps == 0 && p_iter == 0) {
+                   tile->instructions.push_back(std::make_unique<Instruction>(
+                       Instruction{.opcode = Opcode::GEMM_PRELOAD,
+                                   .dest_addr = out_sp_addr,

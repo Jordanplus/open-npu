@@ -1,0 +1,62 @@
+--- a/src/Mapping.cc
++++ b/src/Mapping.cc
+@@ -210,6 +210,9 @@
+       case 'P':
+         total_loop.P = loop_count;
+         break;
++      case 'X':  // open-npu 實驗：切塊檔可以寫卷積的 stride
++        total_loop.Stride = loop_count;
++        break;
+       default:
+         assert(0);
+     }
+--- a/src/Mapping.h
++++ b/src/Mapping.h
+@@ -83,6 +83,7 @@
+   void gemm_mapping(Mapping::LoopCounts &key);
+   void conv_mapping(Mapping::LoopCounts &key);
+   const Mapping& at(Mapping::LoopCounts &key);
++  bool has(const Mapping::LoopCounts &key) { return _mapping_table.count(key); }  // open-npu 實驗
+   int _calc_conv_mapping(bool acc,
+ 		int stride, int input_dilation, int kernel_dilation,
+ 		bool downsample, bool trans_weight_0132, bool trans_input_3120,
+--- a/src/Model.cc
++++ b/src/Model.cc
+@@ -27,7 +27,8 @@
+ Model::Model(json model_config, SimulationConfig config, std::string name)
+       :_model_config(model_config), _config(config), _name(name) {
+   _id = generate_id(); 
+-  _mapping_table = MappingTable(_config);
++  // open-npu 實驗：語言模型也可以用切塊檔
++  _mapping_table = _model_config.contains("mapping_file") ? MappingTable::parse_mapping_file(_model_config["mapping_file"], _config) : MappingTable(_config);
+ }
+ 
+ Tensor* Model::get_tensor(uint32_t id) {
+--- a/src/operations/Attention.cc
++++ b/src/operations/Attention.cc
+@@ -89,6 +89,16 @@
+     }
+     Mapping mapping;
+     calculate_loops(mapping);
++    // open-npu 實驗：切塊檔有這個 attention（N = query 數，C = 每個 head 的寬度，M = context 長度）時，改用指定的 query 數與 context 長度
++    Mapping::LoopCounts given{.N = _q_len, .C = _dk, .M = _seq};
++    if (mapping_table.has(given)) {
++        const Mapping& g = mapping_table.at(given);
++        mapping.tile_in_loop.N = g.tile_in_loop.N * (_nh / _nkvh);
++        mapping.tile_in_loop.M = g.tile_in_loop.M;
++        mapping.tile_out_loop.N = ceil_div(_q_len, g.tile_in_loop.N) * _nkvh;
++        mapping.tile_out_loop.M = ceil_div(_seq, g.tile_in_loop.M);
++        mapping.total_loop.N = mapping.tile_in_loop.N * mapping.tile_out_loop.N;
++    }
+ 
+     /* Check using fusion */
+     if (!use_fused && onnx) {
+@@ -542,7 +552,7 @@
+             std::set<addr_type> dram_output_addrs;
+             for (int seq_idx = 0; seq_idx < q_len; seq_idx++) {
+                 for (int i = 0; i < _dk; i++) {
+-                    int q_index = tile->M * q_len + seq_idx;
++                    int q_index = q_ffset * q_len + seq_idx;  // open-npu 實驗：原本用 context 的塊號 tile->M，每塊超過一個 query 時會寫錯列
+                     if(q_index >= _q_len) break;
+                     std::vector<uint32_t> output_idx = {(uint32_t)q_index, (uint32_t)(h_idx), (uint32_t)i};
+                     dram_output_addrs.insert(ouput_addr + make_address(output_idx, output_shape)); // Used query_shape intentionally

@@ -1,6 +1,10 @@
 injected,expected,checker,as_expected,reason
 （對照組）16x16、1 個 stack、INT8,PASS,PASS,yes,
 （對照組）DRAM 1 個 stack,PASS,PASS,yes,
+（對照組）加速比條件，16x16x16,PASS,PASS,yes,
+第一次載入 weight 改回 2D - 1 cycles，16x16x16,FAIL,FAIL,yes,加速比誤差 -13.0%
+（對照組）加速比條件，32x32x32,PASS,PASS,yes,
+第一次載入 weight 改回 2D - 1 cycles，32x32x32,FAIL,FAIL,yes,加速比誤差 -12.7%
 頻寬：1 個 stack 設成 16 個 channel（整體模擬）,FAIL,FAIL,yes,DRAM 尖峰 512 GB/s，應為 256
 頻寬：1 個 stack 設成 16 個 channel（只測 DRAM）,FAIL,FAIL,yes,設定檔換算的尖峰 512.0 GB/s，應為 256；實測 449.4 GB/s 超過尖峰 256
 頻寬：dram_freq 設成 2000 MHz,FAIL,FAIL,yes,設定檔換算的尖峰 512.0 GB/s，應為 256；dram_freq 2000 MHz（500 ps）與 timing preset 的 tCK 1000 ps 不一致；實測 449.4 GB/s 超過尖峰 256

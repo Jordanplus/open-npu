@@ -1,0 +1,47 @@
+injected,expected,checker,as_expected,reason
+（對照組）decode batch 1，128x128，基準設定,PASS,PASS,yes,
+（對照組）decode batch 1，DMA 64,PASS,PASS,yes,
+（對照組）prefill 512 tokens，128x128,PASS,PASS,yes,
+（對照組）輸出層,PASS,PASS,yes,
+（對照組）prefill 512 tokens，用搜尋的切塊,PASS,PASS,yes,
+（對照組）weight 與 KV cache 的每個位址都有讀到,PASS,PASS,yes,
+（對照組）同上，scratchpad 256 KiB，weight 依切塊存放、KV 位址修正（兩個實驗用的 patch）,PASS,PASS,yes,
+位址涵蓋：scratchpad 256 KiB，正式的 Simulator（已知問題：context 切塊時每塊都讀同一段 KV）,FAIL,FAIL,yes,weight 涵蓋 218532096 bytes，至少應為 220210176；bias 涵蓋 434176 bytes，至少應為 2112512
+位址涵蓋：context 少 32 個 token,FAIL,FAIL,yes,weight 涵蓋 220177664 bytes，至少應為 220210176；bias 涵蓋 2079744 bytes，至少應為 2112512
+Simulator：attention 最後的乘除用整個 prompt 的長度（上游原版），prefill 512 tokens,FAIL,FAIL,yes,attn.Attention.0 向量單元工作 558048 cycles，應為 532896
+切塊：應為內建規則，用搜尋的切塊跑，prefill 512 tokens,FAIL,FAIL,yes,"log 裡的矩陣形狀、序列數或切塊和工作負載不符；attn.QKVgen 讀寫 {100: 25165824, 101: 50331648, 102: 12288}／3145728 bytes，應為 {100: 50331648, 101: 50331648, 102: 12288}／3145728；attn.proj 讀寫 {100: 16777216, 101: 33554432, 102: 8192}／2097152 bytes，應為 {100: 33554432, 101: 33554432, 102: 8192}／2097152"
+向量單元：加寬成 4 倍，prefill 512 tokens,FAIL,FAIL,yes,attn.Attention.0 向量單元工作 133440 cycles，應為 532896；attn.Attention.0 時間 278375 小於陣列最少需要的 193536 或向量單元的 532896 cycles；ffn.act 向量單元工作 14336 cycles，應為 57344
+precision：INT8 設成 2 bytes,FAIL,FAIL,yes,"log 裡的矩陣形狀、序列數或切塊和工作負載不符；attn.QKVgen 讀寫 {100: 196608, 101: 50331648, 102: 12288}／12288 bytes，應為 {100: 98304, 101: 25165824, 102: 6144}／6144；attn.proj 讀寫 {100: 131072, 101: 33554432, 102: 8192}／8192 bytes，應為 {100: 65536, 101: 16777216, 102: 4096}／4096"
+陣列：應為 128x128，設成 64x64,FAIL,FAIL,yes,陣列尖峰 8192 GFLOPS，應為 32768；log 裡的矩陣形狀、序列數或切塊和工作負載不符
+頻寬：1 個 stack 設成 16 個 channel,FAIL,FAIL,yes,DRAM 尖峰 512 GB/s，應為 256
+DMA：應為 256 bytes/cycle，設成 64,FAIL,FAIL,yes,DMA 寬度 64 bytes/cycle，應為 256
+DMA：應為 256 bytes/cycle，interconnect 時脈設成 500 MHz,FAIL,FAIL,yes,DMA 寬度 128 bytes/cycle，應為 256
+容量：scratchpad 應為 8 MiB，設成 4 MiB,FAIL,FAIL,yes,scratchpad／accumulator 是 4096／1024 KiB，應為 8192／1024；log 裡的矩陣形狀、序列數或切塊和工作負載不符
+容量：accumulator 應為 1 MiB，設成 256 KiB,FAIL,FAIL,yes,"scratchpad／accumulator 是 8192／256 KiB，應為 8192／1024；log 裡的矩陣形狀、序列數或切塊和工作負載不符；attn.QKVgen 讀寫 {100: 196608, 101: 25165824, 102: 6144}／6144 bytes，應為 {100: 98304, 101: 25165824, 102: 6144}／6144"
+request：已有的 context 應為 2048，設成 1024,FAIL,FAIL,yes,"log 裡的矩陣形狀、序列數或切塊和工作負載不符；attn.Attention.0 讀寫 {100: 4096, 101: 1049600, 102: 1049600}／4096 bytes，應為 {100: 4096, 101: 2098176, 102: 2098176}／4096；attn.Attention.0 MAC 數 8396800，應為 16785408"
+request：batch 應為 1，設成 2,FAIL,FAIL,yes,log 裡的矩陣形狀、序列數或切塊和工作負載不符；op 清單不符：多 ['layer0.attn.Attention.1']，少 []
+request：decode 應算 1 個 token，設成 2 個,FAIL,FAIL,yes,"log 裡的矩陣形狀、序列數或切塊和工作負載不符；attn.QKVgen 讀寫 {100: 196608, 101: 25165824, 102: 6144}／12288 bytes，應為 {100: 98304, 101: 25165824, 102: 6144}／6144；attn.QKVgen MAC 數 50331648，應為 25165824"
+模型：KV heads 應為 8，設成 32,FAIL,FAIL,yes,"log 裡的矩陣形狀、序列數或切塊和工作負載不符；attn.QKVgen 讀寫 {100: 196608, 101: 50331648, 102: 12288}／12288 bytes，應為 {100: 98304, 101: 25165824, 102: 6144}／6144；attn.QKVgen MAC 數 50331648，應為 25165824"
+模型：intermediate 應為 14336，設成 11008,FAIL,FAIL,yes,"log 裡的矩陣形狀、序列數或切塊和工作負載不符；ffn.fc1 讀寫 {100: 352256, 101: 90177536}／22016 bytes，應為 {100: 458752, 101: 117440512}／28672；ffn.fc1 MAC 數 90177536，應為 117440512"
+模型：應模擬 1 層，跑成 2 層,FAIL,FAIL,yes,"模擬了 2 層，應為 1；op 清單不符：多 ['layer1.attn.Atccat', 'layer1.attn.Attention.0', 'layer1.attn.KVccat']，少 []"
+輸出層：vocab 應為 128256，設成 32000,FAIL,FAIL,yes,MAC 數 131072000，應為 525336576；運算塊數 8000，應為 32064；讀寫 131584000／32000 bytes，應為 527388672／128256
+輸出層：batch 應為 1，設成 8,FAIL,FAIL,yes,MAC 數 4202692608，應為 525336576；讀寫 541753344／1026048 bytes，應為 527388672／128256
+log：少一個 op（ffn.fc2）,FAIL,FAIL,yes,op 清單不符：多 []，少 ['layer0.ffn.fc2']
+log：fc1 的時間改成比陣列最少需要的少 1 cycle,FAIL,FAIL,yes,ffn.fc1 時間 917503 小於陣列最少需要的 917504 或向量單元的 0 cycles
+log：總時間改成比搬運量 ÷ 尖峰頻寬少 1 cycle,FAIL,FAIL,yes,總時間小於搬運量 ÷ 尖峰頻寬；總時間小於搬運量 ÷ DMA 寬度
+log：DMA 64，總時間改成比搬運量 ÷ DMA 寬度少 1 cycle,FAIL,FAIL,yes,總時間小於搬運量 ÷ DMA 寬度
+log：prefill，總時間改成比 MAC 下限少 1 cycle,FAIL,FAIL,yes,總時間小於 MAC 數 ÷ 每 cycle MAC 數
+（對照組）results.csv 沒有修改,PASS,PASS,yes,
+results.csv：少一列,FAIL,FAIL,yes,"列不完整：少 [('llama3-8b-decode-b1', 'ws128_c1_hbm2x1_dma256_sp8192_acc1024')]，多 []，共 112 列；各 op 的 CSV 有多餘的列：('llama3-8b-decode-b1', 'ws128_c1_hbm2x1_dma256_sp8192_acc1024')"
+results.csv：換算時沒有加輸出層,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：利用率不符；llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：position 不符；llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：各 op 的時間合計和總時間（LLM 是每層）差 -128312 cycles，超過最後寫出需要的時間
+results.csv：把 1 層當成整個模型,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：總時間小於搬運量 ÷ 尖峰頻寬；llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：總時間小於搬運量 ÷ DMA 寬度；llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：利用率不符
+results.csv：陣列欄位和設定檔名不同,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：設定檔名、欄位與 configs/ 的內容不一致；llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：利用率不符；llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：P4a 的預測和公式不符
+results.csv：tokens_per_s 用錯的 batch 算,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：tokens_per_s 不符
+results.csv：P4a 的下限被改過,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：P4a 的預測和公式不符
+results.csv：checker 是 FAIL 卻留著結果,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：checker 不是 PASS，卻留有結果
+results.csv 與 llm_ops.csv：所有搬運量一起變成 2 倍,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：attn.QKVgen 的 read_bytes、write_bytes 和手算不符；llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：attn.proj 的 read_bytes、write_bytes 和手算不符；llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：ffn.fc1 的 read_bytes、write_bytes 和手算不符
+results.csv：閒置比例被改過,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：閒置或只有向量單元工作的比例和各 op 的合計不符
+results.csv：P4a 的限制因素被改過,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：P4a 的預測和公式不符
+results.csv：log 指到別的設定,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：log 的檔名和工作負載、設定不符
+llm_ops.csv：attention 的向量單元 cycles 被改過,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：attn.Attention 的 vector_busy 和手算不符
+llm_ops.csv：P4a 的運算 cycles 被改過,FAIL,FAIL,yes,llama3-8b-decode-b1 ws128_c1_hbm2x1_dma256_sp8192_acc1024：ffn.fc1 的 p4a_compute_cycles 和手算不符

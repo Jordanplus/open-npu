@@ -10,24 +10,25 @@
 | P2 虛擬平台 demo | **完成**：regression test 14/14 PASS（`--full`），100 張影像輸出全部與 golden 逐 byte 相同（答對 88 張） |
 | P3 小陣列校正 | **完成**：RTL 量測 26/26 PASS，加測 90/90 PASS；獨立驗證提出的 8 項問題都已修正。結論見 [`arch-explore/README.md`](arch-explore/README.md) |
 | P4a 頻寬需求 | **完成**（公式估算，64×64、128×128 沒有 RTL 驗證）：checker 11 項、negative test 30 項 PASS。結論見 [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md) |
-| P4b HBM2 模擬 | **停在校正**：ONNXim 可編譯執行，但有一項校正條件沒通過，所以還沒掃描。見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) |
+| P4b HBM2 模擬 | **完成**（64×64、128×128、卷積與 attention 沒有 RTL 驗證）：校正 9 個案例全部通過；LLM 113 點、ResNet-50 60 點都通過 checker；獨立驗證與複查的意見都已處理。結論見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) |
 | P4c 虛擬平台接 HBM | 未核准 |
 | P5 決定 RTL 路線 | 未開始 |
 
 ## 卡住的事
 
-P4b 的加速比條件（5% 以內）：9 個案例中 7 個通過，16×16×16（−13.0%）與 32×32×32（−12.7%）沒通過。
-主因是 ONNXim 第一次載入 weight 比 RTL 多算 D − 16 cycles。已決定依 RTL 修正（`project-plan.md` D10），重跑校正通過前不掃描 HBM2。
+目前沒有。
 
 ## 下一步
 
-1. 正式套用載入時間的 patch，重跑全部校正。
-2. 修正 ONNXim 的 Conv weight 讀取量並驗證，之後才能跑 ResNet-50。
-3. 掃描 HBM2：先 8B LLM，再 ResNet-50。
+等使用者決定 P4c 與 P5 的方向，見下一節。
 
 ## 待使用者決定
 
-- P4b 的 HBM2 模擬結果出來後，要不要公開。
+- **P5：** 依 P3、P4 的數據決定要不要做 RTL，以及要做哪一種。
+- **P4c：** 要不要把 HBM 模型接進虛擬平台（會動到別的 repo，未核准）。
+- **D11 確認：** ResNet-50 的卷積兩種算法都跑，是實作時的選擇（`project-plan.md` §2）。
+
+（2026-12-25 使用者決定：本專案的結果驗證後都可以公開。）
 
 ## 檔案結構
 
@@ -51,4 +52,7 @@ P4b 的加速比條件（5% 以內）：9 個案例中 7 個通過，16×16×16�
 | 2026-12-24 | 建立 git repo，以 MIT 授權公開到 `github.com/Jordanplus/open-npu`；中英文 README |
 | 2026-12-25 | P3 完成：找到 SCALE-Sim 與 RTL 不同的原因，得到誤差 8 cycles 以內的 T1 修正公式（只在 16×16、32×32 驗證過） |
 | 2026-12-25 | P4a 頻寬需求掃描完成；ONNXim 可在 macOS 原生執行 |
+| 2026-12-25 | ONNXim 校正通過；Llama 3 8B 的 HBM2 掃描完成（113 個設定），並和 P4a 的預測逐點比較 |
+| 2026-12-25 | ResNet-50 的 HBM2 掃描完成；修正 ONNXim 卷積的切塊錯誤與殘差相加的讀取量；完成 LLM 與 ResNet-50 的比較 |
+| 2026-12-25 | P4b 完成：獨立驗證找到的錯誤（attention 向量運算、accumulator 與 scratchpad 的結論）修正後重跑，再經一次獨立複查 |
 | 2026-12-24 | 補建專案文件與目錄結構（應該在開頭就建，當時漏了） |

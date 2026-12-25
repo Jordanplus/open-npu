@@ -2,13 +2,16 @@
 
 只有 write_model() 需要 onnx 套件（.work/onnxim/venv）。其餘只用標準函式庫。
 """
-import json, os, re, shutil, subprocess
+import hashlib, json, os, re, shutil, subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 WORK = Path(os.environ.get("AE_ONNXIM_WORK", ROOT / ".work/onnxim"))
-BIN = WORK / "ONNXim/build/bin"
+SRC = WORK / "ONNXim"
+BIN = SRC / "build/bin"
+VARIANTS = WORK / "variants"  # 換掉部分 patch 後編譯的 Simulator，見 build_variant()
 HOME = WORK / "home"        # 給 ONNXim 的 $ONNXIM_HOME：configs/ 與 models/ 都在這裡
 LOGS = WORK / "logs"
 
@@ -22,9 +25,49 @@ def rel(p):
     return str(Path(p).resolve().relative_to(ROOT))
 
 
+@contextmanager
+def patched(patch, reverse=False, repo=SRC, only=None):
+    """暫時套用（reverse：拿掉）patch 並重編 Simulator、bw_test，離開時還原再重編。patch 相對於 patches/；可以給一串，依序處理，還原時順序相反。
+    中途被強制中斷而沒有還原時，重跑 setup.sh 就會恢復正式的原始碼。"""
+    patches = [patch] if isinstance(patch, str) else list(patch)
+
+    def apply(back, order):
+        for p in order:
+            subprocess.run(["git", "-C", str(repo), "apply", *(["-R"] if back else []), *([f"--include={only}"] if only else []), str(HERE / "patches" / p)], check=True)
+        subprocess.run(["cmake", "--build", str(SRC / "build"), "-j", "4", "--target", "Simulator", "bw_test"], check=True, capture_output=True)
+    apply(reverse, patches)
+    try:
+        yield
+    finally:
+        apply(not reverse, patches[::-1])
+
+
+def build_variant(name, patch, reverse=False, only=None):
+    """編出換掉 patch 的 Simulator，留在 .work/onnxim/variants/<name>，可傳給 run_sim(simulator=...)。原始碼與正式的 Simulator 會還原。"""
+    VARIANTS.mkdir(parents=True, exist_ok=True)
+    with patched(patch, reverse, only=only):
+        shutil.copy2(BIN / "Simulator", VARIANTS / name)
+    return VARIANTS / name
+
+
+def before_load_fix():
+    """第一次載入 weight 仍是 2D - 1 cycles 的 Simulator（其他 patch 都有），供敏感度比較。"""
+    return build_variant("load_2d-1", "onnxim-0002-weight-load.patch", reverse=True)
+
+
+def fresh_variant(name, build, extra=()):
+    """正式的 patches（或 extra 這些 patch）有變時才重編 variant。要在開始模擬之前呼叫。"""
+    stamp = VARIANTS / f"{name}.sha"
+    now = (WORK / "patched-ONNXim.sha").read_text() + "".join(hashlib.sha256((HERE / "patches" / p).read_bytes()).hexdigest() for p in ([extra] if isinstance(extra, str) else extra))
+    if not (stamp.exists() and stamp.read_text() == now and (VARIANTS / name).exists()):
+        build(); stamp.write_text(now)
+    return VARIANTS / name
+
+
 def make_config(dim, stacks=1, dma_bytes=256, spad_kib=256, acc_kib=64, cores=1, precision=1, **override):
-    """回傳 ONNXim 設定（dict）。dma_bytes 是每個 core 每個 cycle 最多搬的 bytes，必須是 32 的倍數。"""
-    assert dma_bytes % CH_BYTES == 0, "dma_bytes 必須是 32 的倍數（ONNXim 一個 port 每 cycle 送一個 32-byte 要求）"
+    """回傳 ONNXim 設定（dict）。dma_bytes 是每個 core 每個 cycle 最多搬的 bytes：16，或 32 的倍數。
+    ONNXim 一個 port 每個 interconnect cycle 送一個 32-byte 要求，所以 16 用「一個 port、interconnect 500 MHz」表示。"""
+    assert dma_bytes == 16 or dma_bytes % CH_BYTES == 0, "dma_bytes 必須是 16 或 32 的倍數"
     core = dict(core_type="systolic_ws", core_width=dim, core_height=dim, spad_size=spad_kib, accum_spad_size=acc_kib,
                 sram_width=dim, vector_process_bit=dim * 32, add_latency=1, mul_latency=1, mac_latency=1, exp_latency=1,
                 gelu_latency=1, div_latency=1, add_tree_latency=1, scalar_sqrt_latency=1, scalar_add_latency=1, scalar_mul_latency=1)
@@ -32,12 +75,17 @@ def make_config(dim, stacks=1, dma_bytes=256, spad_kib=256, acc_kib=64, cores=1,
                core_config={f"core_{i}": dict(core) for i in range(cores)},
                dram_type="ramulator2", dram_freq=DRAM_MHZ, dram_channels=CH_PER_STACK * stacks, dram_req_size=CH_BYTES,
                dram_latency=10, dram_size=8 * stacks, dram_nbl=1, dram_print_interval=1000000, dram_config_path=HBM2_YAML,
-               icnt_type="simple", icnt_latency=1, icnt_freq=1000, icnt_injection_ports_per_core=dma_bytes // CH_BYTES,
+               icnt_type="simple", icnt_latency=1, icnt_freq=500 if dma_bytes == 16 else 1000, icnt_injection_ports_per_core=max(1, dma_bytes // CH_BYTES),
                precision=precision, layout="NHWC", scheduler="simple")
     for k, v in override.items():
         assert k in cfg, k
         cfg[k] = v
     return cfg
+
+
+def config_name(dim, stacks=1, dma_bytes=256, spad_kib=256, acc_kib=64, cores=1):
+    """設定檔名（不含副檔名），規則見 docs/data-structures.md §5.2。accumulator 不是 64 KiB 時才寫在檔名裡。"""
+    return f"ws{dim}_c{cores}_hbm2x{stacks}_dma{dma_bytes}_sp{spad_kib}" + ("" if acc_kib == 64 else f"_acc{acc_kib}")
 
 
 def preset_tck_ps(yaml_path):
@@ -96,14 +144,14 @@ def write_model(M, K, N, mapping=None, tag=""):
     return name
 
 
-def run_sim(cfg, model, log, level="info", timeout=3600, simulator=None):
-    """執行 ONNXim，log 開頭附上完整設定。回傳 (log 文字, 錯誤清單)。"""
+def run_sim(cfg, model, log, level="info", timeout=3600, simulator=None, entry=None, args=()):
+    """執行 ONNXim，設定存成 log 旁邊的 .config.json。回傳 (log 文字, 錯誤清單)。entry、args 給語言模型模式用（llm.py）。"""
     log = Path(log)
     log.parent.mkdir(parents=True, exist_ok=True)
     cj, mj = log.with_suffix(".config.json"), log.with_suffix(".models.json")
     cj.write_text(json.dumps(cfg, indent=1))
-    mj.write_text(json.dumps({"models": [{"name": model, "batch_size": 1}]}))
-    r = subprocess.run([str(simulator or BIN / "Simulator"), "--config", str(cj), "--models_list", str(mj), "--log_level", level],
+    mj.write_text(json.dumps({"models": [entry or {"name": model, "batch_size": 1}]}))
+    r = subprocess.run([str(simulator or BIN / "Simulator"), "--config", str(cj), "--models_list", str(mj), "--log_level", level, *args],
                        capture_output=True, text=True, timeout=timeout, env={**os.environ, "ONNXIM_HOME": str(HOME)}, cwd=WORK)
     text = r.stdout + r.stderr
     log.write_text(text)
@@ -116,6 +164,7 @@ def log_errors(text, returncode=0):
     if returncode:
         e.append(f"結束碼 {returncode}")
     for pat, why in ((r"\[error\]", "log 有 [error]"), (r"returned dummy operator", "有不認得的運算，被當成空運算"),
+                     (r"Group convolution", "有 group／depthwise 卷積，ONNXim 沒有實作它的運算"),
                      (r"Assertion failed", "assert 失敗"), (r"not configured operation", "有沒設定延遲的向量運算")):
         if re.search(pat, text):
             e.append(why)
@@ -133,6 +182,17 @@ def parse(text):
     r["cores"] = cores
     m = re.search(r"\[OPENNPU\] DRAM (.*)", text)
     r["dram"] = dict(zip(m[1].split()[::2], map(int, m[1].split()[1::2]))) if m else {}
+    r["operand"] = {}                     # {"act"｜"weight"｜"bias"｜"out": {"bytes", "unique_bytes"}}；unique_bytes 只在 debug 層級的 log 有值
+    for i, b, u in re.findall(r"\[OPENNPU\] OPERAND core \d+ id (\d+) bytes (\d+) unique_bytes (\d+)", text):
+        o = r["operand"].setdefault({"100": "act", "101": "weight", "102": "bias", "200": "out"}.get(i, i), dict(bytes=0, unique_bytes=0))
+        o["bytes"] += int(b); o["unique_bytes"] += int(u)      # 多核心時 unique_bytes 是各核心的和
+    # 依 op 分開的統計（patches/onnxim-0004）：name → tiles、start、finish、macs、gemm、preload、array_busy、vector_only、no_compute、bytes<operand_id>
+    r["ops"], by_id = {}, {}
+    for i, name, x in re.findall(r"\[OPENNPU\] LAYER id (\d+) name (\S+) (.*)", text):
+        by_id[i] = r["ops"][name] = dict(zip(x.split()[::2], map(int, x.split()[1::2])))
+    for i, x in re.findall(r"\[OPENNPU\] OP core \d+ id (\d+) (.*)", text):      # 多核心時相加
+        for k, v in zip(x.split()[::2], map(int, x.split()[1::2])):
+            by_id[i][k] = by_id[i].get(k, 0) + v
     r["gemm"] = [dict(zip(x.split()[::2], map(int, x.split()[1::2]))) for x in re.findall(r"\[OPENNPU\] GEMM (.*)", text)]
     return r
 
@@ -151,6 +211,8 @@ def expected_bytes(M, K, N, tile, dim, precision=1):
     """依切塊推算 ONNXim 該讀、寫多少 bytes。照 GemmWS.cc：每塊讀一次 A 與 B；C 只在最後一段 K 寫出。
     DRAM 要求以 32 bytes 為單位，一個指令最多搬 dim 列；同一個指令內重複的 32 bytes 只搬一次，不同指令之間不合併。"""
     def move(rows, width, c0, c1):        # rows 列、每列第 c0～c1 個元素；width 是整個矩陣的列寬
+        if width * precision % CH_BYTES == 0:      # 每列都從 32-byte 邊界開始，各列不會共用同一個 32 bytes
+            return (rows[1] - rows[0]) * (((c1 * precision - 1) // CH_BYTES) - c0 * precision // CH_BYTES + 1) * CH_BYTES
         total = 0
         for r0 in range(rows[0], rows[1], dim):
             lines = set()
@@ -168,14 +230,9 @@ def expected_bytes(M, K, N, tile, dim, precision=1):
     return rd, wr
 
 
-def check_run(text, errors, *, cfg, dim, M, K, N, tile, spad_kib, acc_kib, dma_bytes, stacks=None, precision=1, cores=1):
-    """單次模擬的檢查。期望值由呼叫端給，不從 cfg 讀，所以設定檔寫錯時抓得到。cfg 是實際送進 ONNXim 的設定。回傳錯誤清單。
-
-    stacks 為 None 表示刻意不用 HBM2 的頻寬（run_calibration.py 的 fast），不檢查 DRAM 與 DMA。
-    """
-    e = list(errors)
-    if e:
-        return e
+def check_setup(text, cfg, dim, stacks, dma_bytes, spad_kib, acc_kib, cores=1):
+    """核對實際執行的設定：容量、陣列、頻寬由 log 讀，DMA 寬度與 tCK 由送進去的設定讀。stacks 為 None 時不檢查 DRAM 與 DMA。"""
+    e = []
     m = re.search(r"Spad size: (\d+) KB, Accumulator size: (\d+) KB", text)
     if (g := tuple(map(int, m.groups()))) != (spad_kib, acc_kib):
         e.append(f"scratchpad／accumulator 是 {g[0]}／{g[1]} KiB，應為 {spad_kib}／{acc_kib}")
@@ -184,13 +241,25 @@ def check_run(text, errors, *, cfg, dim, M, K, N, tile, spad_kib, acc_kib, dma_b
         if (g := cfg["icnt_injection_ports_per_core"] * CH_BYTES * cfg["icnt_freq"] // cfg["core_freq"]) != dma_bytes:
             e.append(f"DMA 寬度 {g} bytes/cycle，應為 {dma_bytes}")
         e += check_tck(cfg)
-    p = parse(text)
     got = lambda pat: float(re.search(pat, text)[1])
     want = 2 * dim * dim * cores          # 1 GHz；一個 MAC 算兩個運算
     if (g := got(r"Systolic Array Throughput: (\S+) GFLOPS")) != want:
         e.append(f"陣列尖峰 {g:g} GFLOPS，應為 {want}")
     if stacks and (g := got(r"DRAM Bandwidth (\S+) GB/s")) != 256 * stacks:
         e.append(f"DRAM 尖峰 {g:g} GB/s，應為 {256 * stacks}")
+    return e
+
+
+def check_run(text, errors, *, cfg, dim, M, K, N, tile, spad_kib, acc_kib, dma_bytes, stacks=None, precision=1, cores=1):
+    """單次模擬的檢查。期望值由呼叫端給，不從 cfg 讀，所以設定檔寫錯時抓得到。cfg 是實際送進 ONNXim 的設定。回傳錯誤清單。
+
+    stacks 為 None 表示刻意不用 HBM2 的頻寬（run_calibration.py 的 fast），不檢查 DRAM 與 DMA。
+    """
+    e = list(errors)
+    if e:
+        return e
+    e += check_setup(text, cfg, dim, stacks, dma_bytes, spad_kib, acc_kib, cores)
+    p = parse(text)
     macs, cnt = sum(c["macs"] for c in p["cores"]), sum(c["gemm_count"] for c in p["cores"])
     if macs != M * K * N:
         e.append(f"MAC 數 {macs}，應為 {M * K * N}")

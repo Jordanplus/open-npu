@@ -8,7 +8,7 @@ Hands-on exploration of open-source NPUs: a survey of what exists, a virtual pla
 |---|---|---|
 | [`docs/survey/`](docs/survey/) | Survey of 157 open-source NPU projects: strengths, weaknesses, licences and use cases. 28 are covered in detail | Done |
 | [`vp/`](vp/) | Virtual platform: Arm Cortex-A53 (QEMU) + Google Coral NPU (instruction-set simulator), connected in SystemC/TLM-2.0 with qbox. Runs ResNet-8 on CIFAR-10 | Done |
-| [`arch-explore/`](arch-explore/) | Gemmini RTL at 16×16 and 32×32 compared with SCALE-Sim estimates | RTL comparison and bandwidth estimates done. HBM2 simulation is in progress |
+| [`arch-explore/`](arch-explore/) | Gemmini RTL at 16×16 and 32×32 compared with SCALE-Sim estimates | RTL comparison, bandwidth estimates and HBM2 simulation done |
 
 Most documents in this repository are written in Traditional Chinese.
 
@@ -54,7 +54,18 @@ The question: how far can SCALE-Sim be trusted when comparing array sizes? The e
 
 **Memory bandwidth (formula estimates, 1 GHz and INT8 assumed).** For Llama 3 8B decode at batch 1, the array needs about as many bytes per cycle as its side length: 16 GB/s at 16×16 and 127 GB/s at 128×128. One HBM2 stack (256 GB/s peak) is therefore enough for one 128×128 array, but loading weights into the array becomes the limit: each step up in array size has 4× the PEs and runs decode only about 2× faster. See [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md) (in Chinese).
 
-**HBM2 simulation.** ONNXim is being calibrated against the same RTL. One condition has not passed yet (the 16×16 → 32×32 speed-up of the two smallest cases is about 13% off), so there are no HBM2 simulation results yet. See [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) (in Chinese).
+**HBM2 simulation.** ONNXim now passes calibration against the same RTL, after two fixes: the time of the first weight load (set from the 16×16 and 32×32 RTL; assumed for larger arrays) and the memory addresses of convolutions. Llama 3 8B and ResNet-50 (INT8, 1 GHz assumed) have now been simulated on HBM2 and compared with the formula estimates.
+
+- Decode runs about 2× faster per step in array size, as estimated: 2.1, 4.2, 8.3 and 16.5 tokens/s at batch 1 from 16×16 to 128×128.
+- One HBM2 stack is enough for one 128×128 array: a second stack plus a DMA twice as wide makes the LLM less than 3% faster and ResNet-50 4–10% faster.
+- A 512 KiB accumulator is enough (within 2.3% of 1 MiB). With 256 KiB and ONNXim's built-in tiling, a 512-token prefill is 17% slower; a different tiling removes that loss, so it is not evidence that a second stack is needed.
+- With a 16-byte/cycle DMA, larger arrays do not speed up decode, as estimated. Prefill still improves up to 64×64.
+- The formulas underestimated prefill: they left out softmax and assumed better reuse of on-chip data than ONNXim's tiling achieves.
+- For ResNet-50, going from 64×64 to 128×128 helps by an amount that depends on how the hardware runs convolutions: 1.5× if weights are loaded once per kernel position, 2.3× if the kernel is flattened to fill the array (the formulas gave 2.4–2.7×).
+- At 128×128, a 256-byte/cycle DMA suits both models: with 128, decode at batch 32 is 14% slower and ResNet-50 up to 12% slower.
+- A 1 MiB scratchpad is enough with ONNXim's built-in tiling, except for a 2048-token prefill, which needs a different tiling. With 256 KiB the built-in tiling is 1.7–2.8× slower, but a different tiling with weights stored contiguously brings that to 1.00–1.11×. So these runs do not show that the hardware needs 1 MiB. They do not show that 256 KiB is enough either, because ONNXim does not model scratchpad bank conflicts.
+
+Results for 64×64 and 128×128 have no RTL to check against. Absolute decode times are optimistic; prefill has errors in both directions. Convolution, attention and softmax timing has not been checked against RTL at any size. See [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) (in Chinese).
 
 **Limits.** RTL was measured only at 16×16 and 32×32, so nothing is verified for larger arrays, and the end-to-end numbers do not apply to high-bandwidth designs such as HBM. Full results and causes are in [`arch-explore/README.md`](arch-explore/README.md) (Traditional Chinese).
 

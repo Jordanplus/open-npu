@@ -1,0 +1,12 @@
+diff --git a/src/operations/ConvWS.cc b/src/operations/ConvWS.cc
+index 55c9a9e..12879e5 100644
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -423,7 +423,6 @@ void ConvWS::initialize_instructions(Tile* tile, Mapping mapping) {
+             if(p_loop <= 0) break;
+             for (int Ms = 0; Ms < mapping.tile_in_loop.M  && Ms + tout_m_offset < mapping.total_loop.M; Ms += loop_size) {
+               int m_loop = std::min(mapping.total_loop.M - tout_m_offset - Ms, static_cast<unsigned int>(loop_size));
+-              m_loop = std::min(static_cast<int>(mapping.tile_in_loop.M) - Ms, m_loop);  // open-npu：原本會寫到下一塊的 channel
+               if(m_loop <= 0) break;
+               addr_type out_sp_addr =
+                   ACCUM_SPAD_BASE +

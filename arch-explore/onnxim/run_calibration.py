@@ -4,7 +4,7 @@
 用法：.work/onnxim/venv/bin/python run_calibration.py
 輸出：calibration.csv（主要結果）、calibration_detail.csv（不同記憶體速度與切塊方式的對照）
 結束碼 0 = project-plan.md §3.1 的兩個運算條件都通過。
-§3.1 的加速比條件沒有寫明是否只看 64x64x64 以上的案例；這裡從嚴，9 個案例都要通過，另外列出只看大案例的結果。
+加速比條件適用 9 個案例全部（project-plan.md §3.1、D10）；另外列出只看 64x64x64 以上案例的結果。
 
 量法：在 ONNXim 的 log 中，從第一個運算指令送進陣列（issue）到最後一筆結果進 accumulator（finish）。
 不含第一塊資料的載入與最後的寫出。
@@ -52,6 +52,12 @@ def window(gemm, dim):
     return max(g["finish"] for g in gemm) - gemm[0]["issue"], gap
 
 
+def speedup(case, cyc16, cyc32):
+    """16x16 -> 32x32 的加速比：(RTL, ONNXim, 誤差 %)。"""
+    rtl, sim = RTL[(16, *case)] / RTL[(32, *case)], cyc16 / cyc32
+    return rtl, sim, 100 * (sim / rtl - 1)
+
+
 def job(a):
     dim, case, memory, tiling = a
     M, K, N = case
@@ -69,7 +75,7 @@ def job(a):
     r = (M - 1) % dim + 1
     return dict(array=f"{dim}x{dim}", M=M, K=K, N=N, memory=memory, tiling=tiling, tiles=up(M, tile[0]) * up(K, tile[1]) * up(N, tile[2]),
                 rtl_t1_cycles=RTL[dim, M, K, N], onnxim_cycles=cyc, error_pct=f"{100 * (cyc / RTL[dim, M, K, N] - 1):.2f}", gap_cycles=gap,
-                formula_cycles=p["cores"][0]["gemm_count"] * dim + max(r, 4) + 3 * dim - 3,
+                formula_cycles=p["cores"][0]["gemm_count"] * dim + max(r, 4) + 2 * dim + 13,
                 sim_cycles=p["sim_cycles"], read_bytes=p["dram"]["read_bytes"], write_bytes=p["dram"]["write_bytes"], checker="PASS", log=rel(log))
 
 
@@ -109,8 +115,7 @@ if __name__ == "__main__":
         a, b = t["16x16", *c], t["32x32", *c]
         if not (a["onnxim_cycles"] and b["onnxim_cycles"]):
             sp_ok = sp_big = False; continue
-        s_rtl, s_sim = a["rtl_t1_cycles"] / b["rtl_t1_cycles"], a["onnxim_cycles"] / b["onnxim_cycles"]
-        e = 100 * (s_sim / s_rtl - 1)
+        s_rtl, s_sim, e = speedup(c, a["onnxim_cycles"], b["onnxim_cycles"])
         sp_ok &= (good := abs(e) <= LIMIT_SPEEDUP)
         sp_big &= good or c[0] * c[1] * c[2] < IN_SCOPE
         print(f"16->32 加速比 {'x'.join(map(str, c))}: RTL {s_rtl:.3f} ONNXim {s_sim:.3f} {e:+.2f}% {'PASS' if good else 'FAIL'}")

@@ -1,0 +1,121 @@
+diff --git a/src/operations/ConvWS.cc b/src/operations/ConvWS.cc
+index 3b74080..55c9a9e 100644
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -124,10 +124,6 @@ void ConvWS::initialize_instructions(Tile* tile, Mapping mapping) {
+                      _dilations[0] * (_kernel_shape[0] - 1) + 1;
+   int input_w_size = (mapping.tile_in_loop.P - 1) * _strides[1] +
+                      _dilations[1] * (_kernel_shape[1] - 1) + 1;
+-  int input_h_offset =
+-      tout_q_offset - _dilations[0] * (_kernel_shape[0] - 1) / 2;
+-  int input_w_offset =
+-      tout_p_offset - _dilations[1] * (_kernel_shape[1] - 1) / 2;
+   addr_type act_sp_base_addr = SPAD_BASE;
+   addr_type weight_sp_base_addr =
+       SPAD_BASE + mapping.tile_in_loop.N * input_h_size * input_w_size *
+@@ -244,18 +240,29 @@ void ConvWS::initialize_instructions(Tile* tile, Mapping mapping) {
+   first_addr = get_operand_addr(_INPUT_OPERAND);
+   second_addr = get_operand_addr(_INPUT_OPERAND+1);
+   output_addr = get_operand_addr(_OUTPUT_OPERAND);
++  /* open-npu：這一塊的輸出實際用到哪些輸入列、行。原本每隔 stride 取一列，stride 與 kernel 都大於 1 時會漏讀；
++     位移也沒有乘 stride，切塊時會讀錯位置 */
++  auto input_index = [](int out_offset, int out_in_tile, int out_total, int k_offset, int k_in_tile, int k_total,
++                        int stride, int dilation, int pad, int in_total) {
++    std::set<int> index;
++    for (int o = out_offset; o < std::min(out_offset + out_in_tile, out_total); o++)
++      for (int k = k_offset; k < std::min(k_offset + k_in_tile, k_total); k++) {
++        int i = o * stride - pad + k * dilation;
++        if (i >= 0 && i < in_total) index.insert(i);
++      }
++    return index;
++  };
++  std::set<int> input_rows = input_index(tout_q_offset, mapping.tile_in_loop.Q, mapping.total_loop.Q, tout_s_offset, mapping.tile_in_loop.S,
++                                         mapping.total_loop.S, _strides[0], _dilations[0], _pads[0], _input_shape[Hdim]);
++  std::set<int> input_cols = input_index(tout_p_offset, mapping.tile_in_loop.P, mapping.total_loop.P, tout_r_offset, mapping.tile_in_loop.R,
++                                         mapping.total_loop.R, _strides[1], _dilations[1], _pads[1], _input_shape[Wdim]);
+   for (int Ns = 0; Ns < mapping.tile_in_loop.N; Ns++) {
+-    for (int Hs = 0; Hs < input_h_size; Hs+=_strides[0]) {
+-      for (int Ws = 0; Ws < input_w_size; Ws+=_strides[1]) {
++    for (int H : input_rows) {
++      for (int W : input_cols) {
+         for (int Cs = 0; Cs < mapping.tile_in_loop.C; Cs++) {
+           int N = tout_n_offset + Ns;
+-          int H = input_h_offset + Hs;
+-          int W = input_w_offset + Ws;
+           int C = tout_c_offset + Cs;
+           if(C  >= mapping.total_loop.C) break;
+-          if (H < 0 || H >= _input_shape[Hdim] || W < 0 ||
+-              W >= _input_shape[Wdim])
+-            continue;
+           act_addr_set.insert(first_addr + make_activation_address(N, H, W, C, _input_shape));
+         }
+       }
+@@ -307,7 +314,7 @@ void ConvWS::initialize_instructions(Tile* tile, Mapping mapping) {
+               int M = m_offset + m_iter;
+               int C = c_offset + c_iter;
+               weight_set.insert( second_addr + \
+-                  make_weight_address(s_offset, r_offset, M, C, _weight_shape));
++                  make_weight_address(s_offset, r_offset, M, C, _weight_shape, m_offset, m_loop));
+             }
+           }
+           tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
+@@ -416,6 +423,7 @@ void ConvWS::initialize_instructions(Tile* tile, Mapping mapping) {
+             if(p_loop <= 0) break;
+             for (int Ms = 0; Ms < mapping.tile_in_loop.M  && Ms + tout_m_offset < mapping.total_loop.M; Ms += loop_size) {
+               int m_loop = std::min(mapping.total_loop.M - tout_m_offset - Ms, static_cast<unsigned int>(loop_size));
++              m_loop = std::min(static_cast<int>(mapping.tile_in_loop.M) - Ms, m_loop);  // open-npu：原本會寫到下一塊的 channel
+               if(m_loop <= 0) break;
+               addr_type out_sp_addr =
+                   ACCUM_SPAD_BASE +
+@@ -591,7 +599,7 @@ void ConvWS::initialize_matmul_instructions(Tile* tile) {
+               weight_addr.insert(make_weight_address(
+                   0, 0, M + m_iter, C + c_iter,
+                   std::vector<uint32_t>{_weight_shape[Mdim], C_dim_size * _group,
+-                                        0, 0}));
++                                        0, 0}, M, m_loop));
+             }
+           }
+           tile->instructions.push_back(std::make_unique<Instruction>(
+@@ -644,23 +652,19 @@ addr_type ConvWS::make_activation_address(uint32_t N, uint32_t H, uint32_t W,
+ 
+ addr_type ConvWS::make_weight_address(uint32_t S, uint32_t R, uint32_t M,
+                                          uint32_t C,
+-                                         std::vector<uint32_t> shape) {
++                                         std::vector<uint32_t> shape,
++                                         uint32_t group_start, uint32_t group_width) {
+   addr_type address;
+-  int padded_C;
+-  if (shape[Cdim_w] % _config.core_config[target_core].core_width)
+-    padded_C = shape[Cdim_w] + (_config.core_config[target_core].core_width - shape[Cdim_w] % _config.core_config[target_core].core_width);
+-  else
+-    padded_C = shape[Cdim_w];
+-
+   if (_config.layout == "NCHW") {
+     address = (M * shape[Cdim_w] * shape[Sdim] * shape[Rdim] +
+                C * shape[Sdim] * shape[Rdim] + S * shape[Rdim] + R) *
+               _config.precision;
+   } else if (_config.layout == "NHWC") {
+-    address = ((M / _config.core_config[target_core].core_width) * shape[Sdim] * shape[Rdim] * padded_C +
+-               S * shape[Rdim] * padded_C + R * padded_C + C) *
++    /* open-npu：陣列一次載入的 group_width 個輸出 channel 是一組，組內依 [S][R][C][M] 緊密排列，所以一次載入的 weight 在 DRAM 中連續。
++       原本只用到組別 M / core_width，沒有乘上每組的寬度，也沒有加組內的位置，同組的 weight 全部落在同一段位址 */
++    address = (group_start * shape[Sdim] * shape[Rdim] * shape[Cdim_w] +
++               ((S * shape[Rdim] + R) * shape[Cdim_w] + C) * group_width + (M - group_start)) *
+               _config.precision;
+-
+   }
+   return _config.align_address(address);
+ }
+diff --git a/src/operations/ConvWS.h b/src/operations/ConvWS.h
+index 8c51a32..532109d 100644
+--- a/src/operations/ConvWS.h
++++ b/src/operations/ConvWS.h
+@@ -13,7 +13,7 @@ class ConvWS : public Conv {
+   virtual void initialize_instructions(Tile* tile, Mapping mapping);
+   virtual void initialize_matmul_instructions(Tile* tile);
+   virtual addr_type make_weight_address(uint32_t S, uint32_t R, uint32_t M, uint32_t C,
+-                                        std::vector<uint32_t> shape);
++                                        std::vector<uint32_t> shape, uint32_t group_start, uint32_t group_width);
+   virtual addr_type make_activation_address(uint32_t N, uint32_t H, uint32_t W,
+                                             uint32_t C, std::vector<uint32_t> shape);
+   void init(SimulationConfig config, Model* model, onnx::NodeProto& node_proto, uint32_t target_core=0);

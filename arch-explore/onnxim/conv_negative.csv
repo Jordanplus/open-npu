@@ -1,0 +1,14 @@
+injected,expected,checker,as_expected,reason
+（對照組）3x3、stride 1,PASS,PASS,yes,
+（對照組）3x3、stride 2，切塊,PASS,PASS,yes,
+上游原版的 ConvWS.cc，3x3、stride 1,FAIL,FAIL,yes,weight 讀取涵蓋 1152 bytes，應為 36864；weight 讀取 1152 bytes，應為 36864
+只把 weight 位址改回上游,FAIL,FAIL,yes,weight 讀取涵蓋 1152 bytes，應為 36864；weight 讀取 1152 bytes，應為 36864
+只把 activation 改回每隔 stride 取一列,FAIL,FAIL,yes,activation 讀取涵蓋 4096 bytes，應為 16384；activation 讀取 4096 bytes，應為 16384
+只把塊的位移改回沒有乘 stride,FAIL,FAIL,yes,activation 讀取涵蓋 258048 bytes，應為 401408
+（對照組）每塊的輸出 channel 不是陣列邊長的倍數,PASS,PASS,yes,
+只拿掉寫出時輸出 channel 的上限,FAIL,FAIL,yes,輸出寫出 75264 bytes，應為 62720
+模型：應為 stride 2，跑成 stride 1,FAIL,FAIL,yes,MAC 數 18874368，應為 4718592；輸出寫出涵蓋 32768 bytes，應為 8192；輸出寫出 32768 bytes，應為 8192
+模型：應為 3x3，跑成 1x1,FAIL,FAIL,yes,MAC 數 1048576，應為 9437184；總時間小於物理下限；weight 讀取涵蓋 4096 bytes，應為 36864；weight 讀取 4096 bytes，應為 36864；activation 讀取 16384 bytes，應為 14400
+模型：輸出 channel 應為 64，跑成 63,FAIL,FAIL,yes,MAC 數 9289728，應為 9437184；weight 讀取涵蓋 36288 bytes，應為 36864；輸出寫出涵蓋 16128 bytes，應為 16384；輸出寫出 32000 bytes，應為 16384
+陣列：要 32x32，設成 64x64,FAIL,FAIL,yes,"陣列或容量不對：Systolic Array Throughput: 8192 GFLOPS, Spad size: 8192 KB, Accumulator size: 1024 KB；總時間小於物理下限"
+depthwise 卷積（ONNXim 沒有實作）,FAIL,FAIL,yes,結束碼 1；log 有 [error]；有 group／depthwise 卷積，ONNXim 沒有實作它的運算；有沒設定延遲的向量運算；沒有正常結束的訊息

@@ -38,6 +38,7 @@
 | boost / nlohmann_json / robin-hood-hashing | 1.79.0 / 3.11.2 / 3.11.5 | 編譯 ONNXim（取代 conan，檢查 SHA-256） | `.work/onnxim/deps/` |
 | spdlog / yaml-cpp / argparse | 1.11.0 / 0.7.0 / 2.9 | 編譯 ONNXim 內含的 ramulator2（檢查 commit） | `.work/onnxim/ONNXim/build/ext/` |
 | Python venv（ONNXim 用） | 3.13.12；套件版本在 `arch-explore/onnxim/requirements.lock.txt` | 寫 ONNX 檔 | `.work/onnxim/venv/` |
+| 公開的 ResNet-50 ONNX 檔 | `onnx-community/resnet-50-ONNX` commit `b6ef686fe842`（檢查 SHA-256） | 核對模型形狀，不執行 | `.work/onnxim/public_model/` |
 
 ## 3. 考慮過、尚未安裝
 

@@ -3,6 +3,8 @@
 同一組矩陣乘法 C(MxN) = A(MxK) x B(KxN) 在兩邊各跑一次：Gemmini RTL（Verilator 模擬，每次都逐元素比對結果）與 SCALE-Sim。
 陣列為 16x16 與 32x32，兩者都是 256 KiB scratchpad、64 KiB accumulator。
 
+後續：頻寬估算見 [`bandwidth/README.md`](bandwidth/README.md)，HBM2 模擬（到 128x128）見 [`onnxim/README.md`](onnxim/README.md)。
+
 - **T1（只算計算）**：A、B 已在 scratchpad，從第一個 preload 指令到最後一筆結果寫入 accumulator。
 - **T2（端到端）**：A、B、C 都在主記憶體，用 Gemmini 自己的 tiled matmul，包含 DMA 與 CPU 設定時間。
 

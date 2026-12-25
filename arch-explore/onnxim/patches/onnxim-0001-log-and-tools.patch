@@ -14,6 +14,67 @@ index 2dc41c2..1a5d7ba 100644
  enable_testing()
  add_subdirectory("${PROJECT_SOURCE_DIR}/tests")
  
+diff --git a/src/Core.cc b/src/Core.cc
+index e624d89..6f7a99c 100644
+--- a/src/Core.cc
++++ b/src/Core.cc
+@@ -215,8 +215,17 @@ bool Core::can_issue_compute(std::unique_ptr<Instruction>& inst) {
+   return result;
+ }
+ 
++void Core::_on_count(const Instruction& inst) {
++  _on_operand_reqs[inst.operand_id] += inst.src_addrs.size();
++  if (spdlog::should_log(spdlog::level::debug))
++    _on_operand_addrs[inst.operand_id].insert(inst.src_addrs.begin(), inst.src_addrs.end());
++}
++
+ void Core::print_stats() {
+   update_stats();
++  for (auto& [id, n] : _on_operand_reqs)
++    spdlog::info("[OPENNPU] OPERAND core {} id {} bytes {} unique_bytes {}", _id, id, n * _config.dram_req_size,
++                 _on_operand_addrs[id].size() * _config.dram_req_size);
+   spdlog::info(
+       "Core [{}] : MatMul active cycle {} Vector active cycle {} ",
+       _id, _stat_tot_matmul_cycle, _stat_tot_vec_compute_cycle);
+@@ -340,6 +349,7 @@ void Core::handle_ld_inst_queue() {
+         spdlog::error("instruction panic opcode: {:x}, addr: {:x}, size: {} B", (int)front->opcode, front->dest_addr, front->size*_config.dram_req_size);
+         std::exit(EXIT_FAILURE);
+       }
++      _on_count(*front);
+       for (addr_type addr : front->src_addrs) {
+         assert(front->base_addr != GARBEGE_ADDR);
+         MemoryAccess *access =
+@@ -375,6 +385,7 @@ void Core::handle_st_inst_queue() {
+         buffer_id = front->spad_id;
+       }
+       if(buffer->check_hit(front->dest_addr, buffer_id)) {
++        _on_count(*front);
+         for (addr_type addr : front->src_addrs) {
+           assert(front->base_addr != GARBEGE_ADDR);
+           MemoryAccess *access =
+diff --git a/src/Core.h b/src/Core.h
+index cc42306..702094f 100644
+--- a/src/Core.h
++++ b/src/Core.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include <robin_hood.h>
+ 
++#include <map>
+ #include <memory>
+ #include <vector>
+ 
+@@ -91,4 +92,9 @@ class Core {
+   uint32_t _current_fused_op_id;
+   Sram _spad;
+   Sram _acc_spad;
++
++  // open-npu：只記錄，不影響計時。依 operand_id 分開記 DRAM 讀寫量；不重複的位址數只在 debug 層級收集（位址以 dram_req_size 為單位）
++  void _on_count(const Instruction& inst);
++  std::map<uint32_t, uint64_t> _on_operand_reqs;
++  std::map<uint32_t, robin_hood::unordered_set<addr_type>> _on_operand_addrs;
+ };
+\ No newline at end of file
 diff --git a/src/Dram.cc b/src/Dram.cc
 index 81d15ca..7eed91e 100644
 --- a/src/Dram.cc

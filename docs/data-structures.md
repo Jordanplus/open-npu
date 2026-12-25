@@ -182,7 +182,8 @@ key 是 `case, array, dataflow`；`case` 寫成 `<M>x<K>x<N>`，和 `predictions
 
 ### 5.2 `arch-explore/onnxim/configs/*.json`
 
-（使用中）ONNXim 原生格式，由腳本產生，不手動改。檔名：`ws<dim>_c<核心數>_hbm2x<stack 數>_dma<bytes>_sp<KiB>.json`。
+（使用中）ONNXim 原生格式，由 `gen_configs.py` 產生，不手動改。檔名：`ws<dim>_c<核心數>_hbm2x<stack 數>_dma<bytes>_sp<KiB>[_acc<KiB>].json`。
+accumulator 不是 64 KiB 時才加 `_acc`。DMA 是 16 或 32 的倍數。
 
 ### 5.3 `arch-explore/onnxim/calibration.csv`（使用中）
 
@@ -199,24 +200,59 @@ key 是 `case, array, dataflow`；`case` 寫成 `<M>x<K>x<N>`，和 `predictions
 | `rtl_monitor.csv` | `rtl_monitor/run_monitor.py` | 在 P3 的 RTL 上直接量「第一個 preload 到最後一次寫 accumulator」，8 個點 |
 | `bandwidth.csv`、`dram_commands.csv` | `run_bandwidth.py` | HBM2 實測頻寬；DRAM 命令數 |
 | `negative_tests.csv` | `run_negative.py` | 植入的錯誤與檢查結果 |
-| `conv_bytes.csv` | `check_conv_bytes.py` | ONNXim 的 Conv 少算 weight 讀取量的證據 |
-| `exp_weight_load.csv`、`exp_command_bus.csv` | `run_experiments.py` | 暫時修改 ONNXim 來找原因的實驗，不是正式結果 |
+| `conv_bytes.csv` | `check_conv_bytes.py` | 一列一個單層 Conv，key 是 `array, H, k, stride, pad, C, M, spad_kib`。`weight_bytes` 是手算值；`*_expected` 是依切塊算的期望值，`*_read`、`out_written` 是模擬值；`upstream_*` 是上游原版（有錯）的值 |
+| `conv_model.csv` | `check_conv_bytes.py` | 整個 ResNet-50 的 weight 是否剛好全部讀到。檢查用，`sim_cycles` 不是正式結果 |
+| `conv_negative.csv` | `check_conv_bytes.py` | Conv 的 negative test，欄位同 `negative_tests.csv` |
+| `exp_weight_load.csv` | `run_experiments.py` | 第一次載入 weight 的時間：`original_*` 是上游的 2D−1，`modified_*` 是正式版的 D+15 |
+| `exp_command_bus.csv` | `run_experiments.py` | 暫時修改 DRAM 模型來找原因的實驗，不是正式結果 |
 
-### 5.4 `arch-explore/onnxim/results.csv`（待產生）
+### 5.4 `arch-explore/onnxim/results.csv`（使用中）
 
-校正還沒通過，所以沒有這個檔案。格式先約定如下：
+一列一個（設定、工作負載），key 是 `config, workload`。欄位順序定義在 `results.py`。
+每個工作負載的腳本只更新自己的列：LLM 是 `run_llm.py`，`workload` 以 `llama3-` 開頭；ResNet-50 是 `run_resnet50.py`，以 `resnet50` 開頭。
+`resnet50` 是 kernel 的每個位置各載入一次 weight（ONNXim 原本的做法），`resnet50-flat` 是把 kernel 攤平填滿陣列（P4a 的假設）；兩者的讀寫量相同，都和 P4a 的 `resnet50` 比較。
 
 | 欄位 | 內容 |
 |---|---|
-| `config`、`workload` | 設定檔名（不含副檔名）、同 5.1 |
-| `sim_cycles` | ONNXim 直接輸出的 cycle 數 |
-| `simulated_layers`、`model_layers` | 實際模擬幾層、整個模型幾層 |
-| `model_cycles` | 換算成整個模型；只有模擬層數不足時才和 `sim_cycles` 不同 |
-| `dram_bytes`、`dram_utilization` | 搬運量、佔尖峰頻寬的比例 |
-| `array_utilization` | 陣列利用率 |
-| `tokens_per_s` | 只有 decode 填寫，batch size 寫在 `workload` 後綴 |
-| `checker` | 違反物理下限時為 FAIL，其他結果欄位留空 |
-| `log` | 原始 log 路徑 |
+| `config`、`workload` | 設定檔名（不含副檔名）、同 5.1。縮短 prompt 的工作負載在名稱裡寫明，例如 `llama3-8b-prefill-p512-b1` |
+| `sim_cycles` | ONNXim 直接輸出的 cycle 數（LLM 是一層） |
+| `simulated_layers`、`model_layers` | 實際模擬幾層、整個模型幾層。ResNet-50 都是 54（53 個卷積加 fc），一次模擬完 |
+| `output_layer_cycles` | 另外模擬的輸出層；沒有分開模擬時填 0 |
+| `model_cycles` | 整個模型：`sim_cycles` × `model_layers` ÷ `simulated_layers` + `output_layer_cycles` |
+| `dram_bytes`、`read_bytes`、`write_bytes` | 整個模型的搬運量，用同樣的方式換算 |
+| `dram_utilization` | 搬運量佔 HBM2 尖峰頻寬的比例（不是佔 DMA 寬度） |
+| `array_utilization` | `mac_ops` ÷（`model_cycles` × 陣列的 PE 數） |
+| `tokens_per_s` | 只有 decode 填寫，所有序列合計，NPU 1 GHz |
+| `no_compute_fraction`、`vector_only_fraction` | 陣列與向量單元都閒置、只有向量單元在工作的時間比例，由 log 計數 |
+| `array_dim`、`stacks`、`dma_bytes_per_cycle`、`spad_kib`、`acc_kib` | 設定，必須和 `config` 一致 |
+| `batch`、`new_tokens`、`context_tokens`、`mac_ops` | 序列數（ResNet-50 是影像數）、每個序列算幾個 token、KV cache 已有幾個 token、手算的總 MAC。ResNet-50 的兩個 token 欄留空 |
+| `p4a_compute_cycles`、`p4a_transfer_bytes`、`p4a_lower_cycles`、`p4a_upper_cycles`、`p4a_limited_by` | 用 `bandwidth/model.py` 在相同條件（含 accumulator 容量）重算的預測 |
+| `position` | `model_cycles` 相對於 P4a 上下限：`inside`、`above_upper`、`below_lower`。`below_lower` 不是檢查失敗：P4a 的運算公式不是物理下限，ResNet-50 有一些點比它快 |
+| `checker` | 單次模擬的檢查或物理下限沒通過時為 `FAIL: 原因`，結果欄位與 `position` 留空 |
+| `log`、`output_layer_log` | 原始 log，相對於 repo 根目錄 |
+
+同目錄的 LLM 結果檔：
+
+| 檔案 | 寫 | 內容 |
+|---|---|---|
+| `llm_ops.csv` | `run_llm.py` | 一列一個 op，key 是 `config, workload, op`。`lm_head` 是整個輸出層，其他是一層的量；attention 是所有序列合計。`array_min_cycles` 是陣列最少需要的 cycles（由切塊算）；`array_busy`、`vector_only`、`no_compute` 由 log 計數，把每個 cycle 分成「陣列在工作、只有向量單元在工作、都閒置」；`vector_busy` 是向量單元工作的 cycles，含陣列同時在工作的 |
+| `llm_scaling.csv` | 同上 | 直接模擬多層，和「1 層 × 層數」比較 |
+| `llm_sensitivity.csv` | 同上 | `variant`：`load_2d-1`（第一次載入 weight 改回 2D−1）、`vector_x4`、`vector_x16`（向量單元加寬 4、16 倍）、`no_mem_limit`（記憶體與 DMA 極快）、`searched_tiling`（容量不變，改用 `tiling.py` 搜尋的切塊）、`searched_bytes`（第一版搜尋：只求搬運量最少，沒有考慮讀取不連續會變慢）、`packed_weights`（切塊不變，MatMul 的 weight 依切塊連續存放）、`searched_packed`（搜尋的切塊加上連續存放）、`kv_addresses`（context 切塊時每塊讀各自的 KV 位址）。2048 tokens 的 prefill 配 scratchpad 1 MiB、accumulator 512 KiB 只跑搜尋的切塊，沒有正式結果可比，`base_model_cycles` 與 `difference_pct` 留空 |
+| `llm_tiling.csv` | 同上 | 實驗用的切塊，key 是 `config, workload, op`。`builtin` 是 ONNXim 內建規則、`searched` 是 `searched_tiling` 用的、`searched_packed` 是 `searched_packed` 與 `searched_bytes` 用的（沒有跑的設定留空），寫成 M x K x N；attention 是 query 數 x context 長度 |
+| `llm_negative.csv` | `run_llm_negative.py` | 欄位同 `negative_tests.csv` |
+
+同目錄的 ResNet-50 結果檔：
+
+| 檔案 | 寫 | 內容 |
+|---|---|---|
+| `resnet50_model.csv` | `check_resnet50_model.py` | 一列一層，key 是 `op`：形狀、輸入與殘差相加接自哪一層、手算的 MAC 與各種 bytes（每個 tensor 搬一次） |
+| `resnet50_ops.csv` | `run_resnet50.py` | 一列一層，key 是 `config, workload, op`。讀取分成 `act_read_bytes`、`weight_read_bytes`、`skip_read_bytes`（殘差相加的另一個輸入）；其他欄位同 `llm_ops.csv` |
+| `resnet50_sensitivity.csv` | 同上 | `variant`：`load_2d-1`、`no_mem_limit` 同 LLM；`row_commands` 是每個運算指令只算一列輸出；`searched_tiling` 同 LLM。scratchpad 512 KiB 沒有正式結果可比，`base_model_cycles` 與 `difference_pct` 留空 |
+| `resnet50_tiling.csv` | 同上 | 同 `llm_tiling.csv`，寫成輸入 channel x 輸出 channel x 輸出兩邊 x kernel 兩邊 |
+| `resnet50_negative.csv` | `run_resnet50_negative.py` | 欄位同 `negative_tests.csv` |
+
+`check_results.py` 只用標準函式庫，不看 log：由矩陣形狀與切塊規則重算每個 op 的讀寫量、MAC、陣列與向量單元的 cycles，再重算換算、下限、利用率、閒置比例與預測；結束碼 0 是 PASS。
+內建切塊規則的重算在 `tiling.py`，每次模擬都和 log 印出的切塊核對。
 
 ## 6. 交給 TPU 規格的參數（未定）
 

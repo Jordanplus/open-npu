@@ -1,0 +1,71 @@
+--- a/src/operations/Conv.cc
++++ b/src/operations/Conv.cc
+@@ -40,6 +40,8 @@
+     } else if (attribute.name() == "group") {
+       spdlog::trace("Group {}", attribute.i());
+       _group = attribute.i();
++    } else if (attribute.name() == "open_npu_flatten_kernel") {  // open-npu
++      _flatten_kernel = attribute.i();
+     } else if (attribute.name() == "pool") {
+       _pool_fused = true;
+       _pool_type = attribute.s();
+--- a/src/operations/Conv.h
++++ b/src/operations/Conv.h
+@@ -52,5 +52,6 @@
+     std::vector<uint32_t> _pool_kernel_shape;
+     std::vector<uint32_t> _pool_strides;
+     std::vector<uint32_t> _pool_pads;  
++    bool _flatten_kernel = false;  // open-npu：見 ConvWS.cc
+ 
+ };
+\ No newline at end of file
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -364,6 +364,47 @@
+     p_loop_size = _pool_kernel_shape[1];
+   }
+   tile_idx=0;
++  /* open-npu：節點有 open_npu_flatten_kernel 時，把 kernel 高 x 寬 x 輸入 channel 攤平成一維，每次載入都填滿陣列的列。
++     這是 bandwidth/ 的公式的假設，硬體要能在同一個 cycle 讀到不同像素的 activation；原本的做法是 kernel 的每個位置各載入一次。
++     只改運算指令，DRAM 讀寫不變。weight 仍是上面載入的那些小塊，每個運算指令等它用到的所有小塊都到齊 */
++  if (_flatten_kernel) {
++    assert(!_pool_fused);
++    int s_end = std::min(mapping.tile_in_loop.S, mapping.total_loop.S - tout_s_offset);
++    int r_end = std::min(mapping.tile_in_loop.R, mapping.total_loop.R - tout_r_offset);
++    int c_end = std::min(mapping.tile_in_loop.C, mapping.total_loop.C - tout_c_offset);
++    int q_end = std::min(mapping.tile_in_loop.Q, mapping.total_loop.Q - tout_q_offset);
++    int p_end = std::min(mapping.tile_in_loop.P, mapping.total_loop.P - tout_p_offset);
++    int m_end = std::min(mapping.tile_in_loop.M, mapping.total_loop.M - tout_m_offset);
++    for (int Ms = 0; Ms < m_end; Ms += loop_size) {
++      std::vector<addr_type> row_block;  // 攤平後第 k 列的 weight 在 scratchpad 的哪一小塊
++      for (int Ss = 0; Ss < s_end; Ss++)
++        for (int Rs = 0; Rs < r_end; Rs++)
++          for (int Cs = 0; Cs < c_end; Cs += loop_size, tile_idx++)
++            row_block.insert(row_block.end(), std::min(loop_size, c_end - Cs), _config.align_address(
++                weight_sp_base_addr + loop_size * loop_size * (tile_idx * (mapping.tile_in_loop.S * mapping.tile_in_loop.R) + Ss * mapping.tile_in_loop.R + Rs)));
++      for (int Ks = 0; Ks < row_block.size(); Ks += loop_size) {
++        int k_loop = std::min(loop_size, (int)row_block.size() - Ks);
++        std::set<addr_type> srcs(row_block.begin() + Ks, row_block.begin() + Ks + k_loop);
++        srcs.insert(act_sp_base_addr);
++        for (int Ns = 0; Ns < mapping.tile_in_loop.N; Ns++)
++          for (int Qs = 0; Qs < q_end; Qs += loop_size)
++            for (int Ps = 0; Ps < p_end; Ps += loop_size) {
++              uint32_t compute_size = std::min(loop_size, q_end - Qs) * std::min(loop_size, p_end - Ps);
++              addr_type out_sp_addr = _config.align_address(ACCUM_SPAD_BASE + make_activation_address(Ns, Qs, Ps, Ms,
++                  std::vector<uint32_t>{mapping.tile_in_loop.N, mapping.tile_in_loop.Q, mapping.tile_in_loop.P, mapping.tile_in_loop.M}));
++              tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
++                  .opcode = Ns == 0 && Qs == 0 && Ps == 0 ? Opcode::GEMM_PRELOAD : Opcode::GEMM,
++                  .dest_addr = out_sp_addr,
++                  .size = compute_size * _config.precision / _config.dram_req_size,
++                  .compute_size = compute_size,
++                  .src_addrs = std::vector<addr_type>(srcs.begin(), srcs.end()),
++                  .tile_m = (uint32_t)std::min(loop_size, m_end - Ms),
++                  .tile_k = (uint32_t)k_loop,
++                  .tile_n = compute_size}));
++            }
++      }
++    }
++  } else
+   for (int Ms = 0; Ms < mapping.tile_in_loop.M && Ms + tout_m_offset < mapping.total_loop.M; Ms += loop_size) {
+     int m_loop = std::min(mapping.total_loop.M - tout_m_offset - Ms, static_cast<unsigned int>(loop_size));
+     m_loop = std::min(static_cast<int>(mapping.tile_in_loop.M) - Ms, m_loop);

@@ -11,6 +11,8 @@
 
 ## 結論
 
+> **後來的 HBM2 模擬（P4b）修正了部分建議：** accumulator 512 KiB 就夠（第 5 點建議 1 MiB），公式也低估了 prefill。以 [`../onnxim/README.md`](../onnxim/README.md) 為準。以下保留模擬之前的估算，不事後修改。
+
 1. **一個 HBM2 stack 夠一個 128x128 陣列使用（公式估算）。**
    掃描過的組合中，只有「128x128、scratchpad 256 KiB、prefill」受頻寬限制，其餘都受運算限制。
    prefill 每加大一級陣列快約 4 倍；ResNet-50 由 64x64 換成 128x128 只快 2.7 倍，因為有些層的矩陣比陣列小。

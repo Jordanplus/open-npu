@@ -1,0 +1,28 @@
+--- a/src/operations/Attention.cc
++++ b/src/operations/Attention.cc
+@@ -548,11 +548,12 @@
+                     dram_output_addrs.insert(ouput_addr + make_address(output_idx, output_shape)); // Used query_shape intentionally
+                 }
+             }
++            // open-npu：這一塊只有 q_len 個 query。原本用整個 prompt 的 _q_len，query 分成幾批時，每一批都重算整個 prompt
+             tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
+                 .opcode = Opcode::DIV,
+                 .dest_addr = sram_l_ofs,
+-                .size = _q_len * _config.precision / _config.dram_req_size,
+-                .compute_size = _q_len  * _config.full_precision,
++                .size = q_len * _config.precision / _config.dram_req_size,
++                .compute_size = q_len  * _config.full_precision,
+                 .src_addrs = std::vector<addr_type>{sram_logits_offset},
+                 .tile_m = q_len,
+                 .src_from_accum = true,
+@@ -560,8 +561,8 @@
+             tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
+                 .opcode = Opcode::MUL,
+                 .dest_addr = sram_l_ofs,
+-                .size = _q_len * _dk * _config.precision / _config.dram_req_size,
+-                .compute_size = _q_len * _dk * _config.full_precision,
++                .size = q_len * _dk * _config.precision / _config.dram_req_size,
++                .compute_size = q_len * _dk * _config.full_precision,
+                 .src_addrs = std::vector<addr_type>{sram_l_ofs, sram_logits_offset},
+                 .tile_m = q_len,
+                 .src_from_accum = true,

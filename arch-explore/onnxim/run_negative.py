@@ -9,7 +9,7 @@ import csv, sys
 import sys; sys.dont_write_bytecode = True  # noqa: E702
 from lib import *
 from run_bandwidth import bw_test, check_dram  # noqa: F401
-from run_calibration import FAST, LIMIT_T1, RTL, window
+from run_calibration import FAST, LIMIT_SPEEDUP, LIMIT_T1, RTL, speedup, window
 
 D = LOGS / "negative"
 CASE = (128, 128, 128)
@@ -44,12 +44,29 @@ def dram(name, stacks=1, **ov):
     return check_dram(cfg, stacks, r["gbs"]) if r else ["DRAM 模型沒有跑完"]
 
 
+def load_time(tag, case, simulator=None):
+    """用加速比條件檢查第一次載入 weight 的時間。"""
+    cyc = []
+    for d in (16, 32):
+        text, err = run_sim(make_config(d), write_model(*case), D / f"load_{tag}_{d}.log", "debug", simulator=simulator)
+        if err: return err
+        cyc.append(window(parse(text)["gemm"], d)[0])
+    e = speedup(case, *cyc)[2]
+    return [f"加速比誤差 {e:+.1f}%"] if abs(e) > LIMIT_SPEEDUP else []
+
+
 if __name__ == "__main__":
     stage()
     write_model(*CASE)
     # 對照組
     record("16x16、1 個 stack、INT8", sim("control"), inject=False)
     record("DRAM 1 個 stack", dram("dram_control"), inject=False)
+    # 第一次載入 weight 的時間
+    old = before_load_fix()
+    for c in ((16, 16, 16), (32, 32, 32)):
+        n = "x".join(map(str, c))
+        record(f"加速比條件，{n}", load_time(n, c), inject=False)
+        record(f"第一次載入 weight 改回 2D - 1 cycles，{n}", load_time(n + "_old", c, old))
     # 頻寬
     record("頻寬：1 個 stack 設成 16 個 channel（整體模擬）", sim("bw_channels", dram_channels=16))
     record("頻寬：1 個 stack 設成 16 個 channel（只測 DRAM）", dram("dram_channels", dram_channels=16))

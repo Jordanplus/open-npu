@@ -1,0 +1,111 @@
+diff --git a/src/Core.cc b/src/Core.cc
+index 6f7a99c..a169bb3 100644
+--- a/src/Core.cc
++++ b/src/Core.cc
+@@ -108,6 +108,7 @@ void Core::cycle() {
+       buffer_id = _tiles[i]->spad_id;
+     }
+     bool issued = false;
++    const Instruction* on_inst = inst.get();  // open-npu
+     if (inst->opcode == Opcode::MOVIN) {
+       /*LD inst queue */
+       if (inst->size == 0) {
+@@ -142,6 +143,14 @@ void Core::cycle() {
+       }
+     }
+     if (issued) {
++      OnOp& op = _on_ops[_tiles[i]->layer_id];  // open-npu：inst 已移進佇列，物件還在，用 on_inst 讀
++      if (on_inst->opcode == Opcode::MOVIN || on_inst->opcode == Opcode::MOVOUT || on_inst->opcode == Opcode::MOVOUT_POOL)
++        op.reqs[on_inst->operand_id] += on_inst->src_addrs.size();
++      if (on_inst->opcode == Opcode::GEMM || on_inst->opcode == Opcode::GEMM_PRELOAD) {
++        op.gemm++;
++        op.preload += on_inst->opcode == Opcode::GEMM_PRELOAD;
++        op.macs += (uint64_t)on_inst->tile_m * on_inst->tile_k * on_inst->tile_n;
++      }
+       _tiles[i]->instructions.pop_front();
+       tile_rr = i;
+       break;
+@@ -163,6 +172,16 @@ void Core::cycle() {
+   }
+ }
+ 
++// open-npu：只記錄，不影響計時
++void Core::on_print_ops() {
++  for (auto& [id, op] : _on_ops) {
++    std::string s;
++    for (auto& [operand, n] : op.reqs) s += fmt::format(" bytes{} {}", operand, n * _config.dram_req_size);
++    spdlog::info("[OPENNPU] OP core {} id {} macs {} gemm {} preload {} array_busy {} vector_busy {} vector_only {} no_compute {}{}", _id, id, op.macs, op.gemm,
++                 op.preload, op.array_busy, op.vector_busy, op.vector_only, op.no_compute, s);
++  }
++}
++
+ bool Core::running() {
+   bool running = false;
+   running = running || _tiles.size() > 0;
+diff --git a/src/Core.h b/src/Core.h
+index 702094f..2fd1d00 100644
+--- a/src/Core.h
++++ b/src/Core.h
+@@ -30,6 +30,7 @@ class Core {
+   virtual void print_current_stats();
+ 
+   virtual cycle_type get_compute_cycles() { return _stat_tot_compute_cycle; }
++  void on_print_ops();  // open-npu
+ 
+  protected:
+   virtual bool can_issue_compute(std::unique_ptr<Instruction>& inst);
+@@ -73,6 +74,12 @@ class Core {
+   double _stat_tot_matmul_cycle = 0;
+ 
+   int _running_layer;
++  // open-npu：只記錄，不影響計時。依 op（layer_id）分開記讀寫量、MAC，以及每個 cycle 陣列與向量單元有沒有在工作
++  struct OnOp {
++    std::map<uint32_t, uint64_t> reqs;  // operand_id → DRAM 要求數
++    uint64_t macs = 0, gemm = 0, preload = 0, array_busy = 0, vector_busy = 0, vector_only = 0, no_compute = 0;
++  };
++  std::map<int, OnOp> _on_ops;
+   uint32_t tile_rr = 0;
+   std::deque<std::unique_ptr<Tile>> _tiles;
+   std::queue<std::unique_ptr<Tile>> _finished_tiles;
+diff --git a/src/Simulator.cc b/src/Simulator.cc
+index de07c77..5ad3e29 100644
+--- a/src/Simulator.cc
++++ b/src/Simulator.cc
+@@ -204,6 +204,7 @@ void Simulator::cycle() {
+   /* Print simulation stats */
+   for (int core_id = 0; core_id < _n_cores; core_id++) {
+     _cores[core_id]->print_stats();
++    _cores[core_id]->on_print_ops();  // open-npu
+   }
+   _icnt->print_stats();
+   _dram->print_stat();
+diff --git a/src/SystolicWS.cc b/src/SystolicWS.cc
+index 8966e29..1b67c7a 100644
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -108,6 +108,12 @@ void SystolicWS::cycle() {
+   if (is_compute_busy || is_vector_busy)
+     _stat_compute_cycle++;
+ 
++  if (is_running) {  // open-npu：只記錄，不影響計時
++    OnOp& op = _on_ops[_running_layer];
++    (is_compute_busy ? op.array_busy : is_vector_busy ? op.vector_only : op.no_compute)++;
++    op.vector_busy += is_vector_busy;  // 向量單元工作的 cycles，含陣列同時在工作的
++  }
++
+   if (_request_queue.empty())
+     _stat_memory_idle_cycle++;
+ 
+diff --git a/src/scheduler/Scheduler.cc b/src/scheduler/Scheduler.cc
+index 152460e..78fb570 100644
+--- a/src/scheduler/Scheduler.cc
++++ b/src/scheduler/Scheduler.cc
+@@ -175,6 +175,8 @@ void Scheduler::finish_tile(uint32_t core_id, int layer_id) {
+                  _active_layers_map[layer_id].name, *_core_cycle);
+     spdlog::info("Total compute time {}",
+                  *_core_cycle - _active_layers_map[layer_id].start_cycle);
++    spdlog::info("[OPENNPU] LAYER id {} name {} tiles {} start {} finish {}", layer_id, _active_layers_map[layer_id].name,
++                 _active_layers_map[layer_id].total_tiles, _active_layers_map[layer_id].start_cycle, *_core_cycle);  // open-npu
+     _request_queue.front().model->set_layer_finish(layer_id);
+     _layer_stat_map[layer_id] = _active_layers_map[layer_id];
+     _active_layers_map.erase(layer_id);

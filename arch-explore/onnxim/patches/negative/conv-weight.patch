@@ -1,0 +1,16 @@
+diff --git a/src/operations/ConvWS.cc b/src/operations/ConvWS.cc
+index 55c9a9e..d7b954e 100644
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -662,9 +662,8 @@ addr_type ConvWS::make_weight_address(uint32_t S, uint32_t R, uint32_t M,
+   } else if (_config.layout == "NHWC") {
+     /* open-npu：陣列一次載入的 group_width 個輸出 channel 是一組，組內依 [S][R][C][M] 緊密排列，所以一次載入的 weight 在 DRAM 中連續。
+        原本只用到組別 M / core_width，沒有乘上每組的寬度，也沒有加組內的位置，同組的 weight 全部落在同一段位址 */
+-    address = (group_start * shape[Sdim] * shape[Rdim] * shape[Cdim_w] +
+-               ((S * shape[Rdim] + R) * shape[Cdim_w] + C) * group_width + (M - group_start)) *
+-              _config.precision;
++    uint32_t dim = _config.core_config[target_core].core_width, padded_C = (shape[Cdim_w] + dim - 1) / dim * dim;  // negative test：上游原本的算式
++    address = ((M / dim) * shape[Sdim] * shape[Rdim] * padded_C + S * shape[Rdim] * padded_C + R * padded_C + C) * _config.precision;
+   }
+   return _config.align_address(address);
+ }

@@ -34,17 +34,27 @@ get json.hpp 665fa14b8af3837966949e8eb0052d583e2ac105d3438baba9951785512cf921 ht
 get robin_hood.h 96d1da494c0cafd7f83d4531ab517b0d043f0fe9328a9a89e6c096f1cf8f23cf https://raw.githubusercontent.com/martinus/robin-hood-hashing/3.11.5/src/include/robin_hood.h
 [ -d "$DEPS/boost_1_79_0/libs/program_options/src" ] ||
   tar xzf "$DEPS/dl/boost.tar.gz" -C "$DEPS" boost_1_79_0/boost boost_1_79_0/libs/program_options/src
-cp "$DEPS/dl/json.hpp" "$DEPS/include/nlohmann/"; cp "$DEPS/dl/robin_hood.h" "$DEPS/include/"
+put() { cmp -s "$1" "$2" || cp "$1" "$2"; }   # 內容相同就不動，避免重新編譯
+put "$DEPS/dl/json.hpp" "$DEPS/include/nlohmann/json.hpp"; put "$DEPS/dl/robin_hood.h" "$DEPS/include/robin_hood.h"
 
 step "3/5 patches"
-apply() { git -C "$1" apply --reverse --check "$2" 2>/dev/null || git -C "$1" apply "$2"; }
-apply "$SRC" "$HERE/patches/onnxim-0001-log-and-tools.patch"
-apply "$SRC/extern/booksim" "$HERE/patches/booksim-0001-clang.patch"
-apply "$SRC/extern/ramulator2" "$HERE/patches/ramulator2-0001-clang.patch"
+# 原始碼只由上游 commit 加上這些 patch 決定。內容和上次套用後不同時（patch 更新過，或實驗中斷沒有還原），還原成上游再依序套用
+apply() { # <repo> <名稱> <patch...>
+  local repo="$1" stamp="$WORK/patched-$2.sha"; shift 2
+  state() { { git -C "$repo" diff --ignore-submodules; cat "$@"; } | shasum -a 256; }
+  if [ "$(state "$@")" != "$(cat "$stamp" 2>/dev/null)" ]; then
+    git -C "$repo" checkout -q -- .
+    for p in "$@"; do git -C "$repo" apply "$p"; done
+    state "$@" >"$stamp"
+  fi
+}
+apply "$SRC" ONNXim "$HERE"/patches/onnxim-000[1-9]-*.patch
+apply "$SRC/extern/booksim" booksim "$HERE/patches/booksim-0001-clang.patch"
+apply "$SRC/extern/ramulator2" ramulator2 "$HERE/patches/ramulator2-0001-clang.patch"
 
 step "4/5 編譯（ONNXim 把 build 目錄寫死為 ONNXim/build）"
 mkdir -p "$SRC/build"
-cp "$HERE/cmake/conanbuildinfo.cmake" "$SRC/build/"
+put "$HERE/cmake/conanbuildinfo.cmake" "$SRC/build/conanbuildinfo.cmake"
 # CMAKE_CXX_FLAGS_RELEASE 不加 -DNDEBUG，保留 ONNXim 的 assert，讓不合理的設定直接停止
 # _LIBCPP_ENABLE_...：boost 1.79 用到 C++17 移除的 std::unary_function；FMT_CONSTEVAL=：spdlog 1.11 內附的 fmt 與新版 clang 不合
 cmake -S "$SRC" -B "$SRC/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE=-O3 \

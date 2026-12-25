@@ -38,12 +38,14 @@ nbig, ncase = sum(g for _, g in sp), len(sp)
 fail = [e for e, _ in sp if abs(e) > 5]
 base_bw = [r for r in B if r["variant"] == "base"]
 NEG = rd("negative_tests.csv")
+ALLNEG = NEG + rd("conv_negative.csv")
 table("conditions", ["條件", "結果"], [
     ["只算運算，64x64x64 以上的案例 cycle 數誤差 10% 以內", ok(max(big) <= 10)],
     [f"加速比誤差 5% 以內，{ncase} 個案例全部", ok(not fail) + (f"（{len(fail)} 個案例超過）" if fail else "")],
     [f"同上，只看 64x64x64 以上的 {nbig} 個案例", ok(all(abs(e) <= 5 for e, g in sp if g))],
     ["HBM2 連續讀取不超過尖峰（1、2、4 個 stack）", ok(all(r["checker"] == "PASS" for r in base_bw))],
-    [f"negative test：{sum(r['expected'] == 'FAIL' for r in NEG)} 個植入的錯誤都抓得到，{sum(r['expected'] == 'PASS' for r in NEG)} 個對照組都 PASS", ok(all(r["as_expected"] == "yes" for r in NEG))]])
+    [f"單層 Conv 的讀寫量、涵蓋範圍與 MAC 數（{len(rd('conv_bytes.csv'))} 個設定）", ok(all(r["checker"] == "PASS" for r in rd("conv_bytes.csv") + rd("conv_model.csv")))],
+    [f"negative test：{sum(r['expected'] == 'FAIL' for r in ALLNEG)} 個植入的錯誤都抓得到，{sum(r['expected'] == 'PASS' for r in ALLNEG)} 個對照組都 PASS", ok(all(r["as_expected"] == "yes" for r in ALLNEG))]])
 
 body = []
 for _, M, K, N in [k for k in R if k[0] == "16x16"]:
@@ -56,13 +58,13 @@ MON = rd("rtl_monitor.csv")
 T["monitor"] = f"RTL monitor 直接量了 {len(MON)} 個點（{'、'.join(dict.fromkeys(r['case'] for r in MON))}，兩種陣列），{sum(r['checker'] == 'PASS' for r in MON)} 個 PASS：結果比對正確，而且 T1 與 P3 完全相同。"
 
 E = rd("exp_weight_load.csv")
-table("expload", ["案例 MxKxN", "校正用的 9 個案例", "16x16 RTL T1", "原版", "修改後", "32x32 RTL T1", "原版", "修改後", "加速比誤差（原版）", "加速比誤差（修改後）"],
+table("expload", ["案例 MxKxN", "校正用的 9 個案例", "16x16 RTL T1", "修改前", "修改後", "32x32 RTL T1", "修改前", "修改後", "加速比誤差（修改前）", "加速比誤差（修改後）"],
       [[f"{a['M']}x{a['K']}x{a['N']}", "否" if a["held_out"] == "yes" else "是"] + [r[k] for r in (a, b) for k in ("rtl_t1_cycles", "original_cycles", "modified_cycles")]
        + [f"{float(a[k]):+.1f}%" for k in ("original_speedup_error_pct", "modified_speedup_error_pct")]
        for a, b in zip([r for r in E if r["array"] == "16x16"], [r for r in E if r["array"] == "32x32"])])
 mx = lambda k, h: max(abs(float(r[k])) for r in E if r["held_out"] == h)
 T["exploadsum"] = (f"修改後，校正用的 {len({(r['M'], r['K'], r['N']) for r in E if r['held_out'] == 'no'})} 個案例加速比誤差最大 {mx('modified_speedup_error_pct', 'no'):.1f}%、T1 誤差最大 {mx('modified_error_pct', 'no'):.1f}%；"
-                   f"定常數時沒有看過的 {len({(r['M'], r['K'], r['N']) for r in E if r['held_out'] == 'yes'})} 個 P3 加測案例，加速比誤差最大 {mx('modified_speedup_error_pct', 'yes'):.1f}%（原版是 {mx('original_speedup_error_pct', 'yes'):.1f}%）。")
+                   f"另外 {len({(r['M'], r['K'], r['N']) for r in E if r['held_out'] == 'yes'})} 個 P3 加測案例，加速比誤差最大由 {mx('original_speedup_error_pct', 'yes'):.1f}% 變成 {mx('modified_speedup_error_pct', 'yes'):.1f}%，本來就準。")
 table("expbus", ["1 個 stack、連續讀", "實測 GB/s", "佔尖峰", "一個 channel 讀 16 MiB 的 cycles", "RD", "ACT", "PRE"],
       [[{"base": "原版：每個 cycle 一個命令", "row_column_bus": "修改：同一個 cycle 可再多發一個 row 命令"}[r["variant"]], r["measured_gbs"], f"{100 * float(r['fraction_of_peak']):.1f}%", r["cycles_16mib_one_channel"], r["RD"], r["ACT"], r["PRE"]] for r in rd("exp_command_bus.csv")])
 groups = {}
@@ -90,7 +92,28 @@ T["commands"] = (f"- 一個 channel 連續讀 16 MiB 共 {c['dram_cycles']} cycl
                  f"- 每個 ACT 只讀 {c['bytes_per_ACT']} bytes。\n"
                  f"- refresh 是 {c['REFab'] + c['REFsb']} 次；照 preset 的 `nREFI` 3900 cycles，應該有 {c['dram_cycles'] // 3900} 次。")
 table("negative", ["植入的錯誤", "預期", "檢查結果", "檢查回報的原因"], [[r["injected"], r["expected"], r["checker"], r["reason"] or "—"] for r in NEG])
-table("conv", ["陣列", "應讀 weight bytes", "實際讀", "比例"], [[r["array"], r["weight_bytes"], r["weight_bytes_read"], r["weight_fraction"]] for r in rd("conv_bytes.csv")])
+V, VM, VN = rd("conv_bytes.csv"), rd("conv_model.csv"), rd("conv_negative.csv")
+A = [f"{d}x{d}" for d in (16, 32, 64, 128)]
+hand = [r for r in V if r["group"] == "basic" and r["spad_kib"] == "8192"]
+shape = lambda r: f"{r['H']}x{r['H']}，{r['k']}x{r['k']}，stride {r['stride']}，{r['C']} → {r['M']}"
+table("convhand", ["輸入、kernel、channel", "手算的 weight bytes"] + [f"{a} 讀取" for a in A] + [f"{a} 上游原版" for a in A],
+      [[k, next(r["weight_bytes"] for r in hand if shape(r) == k)] + [next(r[c] for r in hand if shape(r) == k and r["array"] == a) for c in ("weight_read", "upstream_weight_read") for a in A]
+       for k in dict.fromkeys(map(shape, hand))])
+tot = lambda a, c: sum(int(r[c]) for r in V if r["group"] == "resnet50" and r["array"] == a)
+pct = lambda a, c, e: f"{100 * tot(a, c) / tot(a, e):.1f}%"
+table("convr50", ["陣列", "weight 讀取", "activation 讀取", "輸出寫出"], [[a, pct(a, "upstream_weight_read", "weight_expected"), pct(a, "upstream_act_read", "act_expected"), pct(a, "upstream_out_written", "out_expected")] for a in A])
+T["convsum"] = (f"單層卷積 {len(V)} 個設定，{sum(r['checker'] == 'PASS' for r in V)} 個 PASS：{len(hand) // 4} 種手算的卷積（四種陣列、兩種容量），"
+                f"加上 ResNet-50 的 {sum(r['group'] == 'resnet50' for r in V) // 4} 種不重複的卷積層（四種陣列）。weight bytes 與 MAC 數另外和 P4a 的 `workloads.csv` 核對。\n"
+                f"negative test：{sum(r['expected'] == 'FAIL' for r in VN)} 個植入的錯誤{'都' if all(r['as_expected'] == 'yes' for r in VN) else '**沒有全部**'}抓得到，{sum(r['expected'] == 'PASS' for r in VN)} 個對照組{'都' if all(r['as_expected'] == 'yes' for r in VN) else '**沒有全部**'} PASS。")
+table("convneg", ["植入的錯誤", "預期", "檢查結果", "檢查回報的原因"], [[r["injected"], r["expected"], r["checker"], r["reason"] or "—"] for r in VN])
+table("convmodel", ["陣列", "MAC 數", "模型的 weight bytes", "讀到的不重複 weight", "weight 總讀取量", "檢查", "ONNXim 的算法：運算 cycles", "P4a 預測的運算 cycles", "倍數"],
+      [[r["array"], r["macs"], r["weight_bytes"], r["weight_unique"], r["weight_read"], r["checker"], r["compute_cycles_per_kernel_position"], r["p4a_compute_cycles"],
+        f"{int(r['compute_cycles_per_kernel_position']) / int(r['p4a_compute_cycles']):.2f}"] for r in VM])
+
+import report_llm  # noqa: E402
+T.update(report_llm.T)
+import report_resnet50  # noqa: E402
+T.update(report_resnet50.T)
 
 path = HERE / "README.md"
 old = path.read_text()

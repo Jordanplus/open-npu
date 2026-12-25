@@ -1,0 +1,52 @@
+--- a/src/Mapping.h
++++ b/src/Mapping.h
+@@ -49,12 +49,12 @@
+         return true;
+       else if (Q > other.Q)
+         return false;
+-      else if (Padding > other.Padding)
++      if (P < other.P)
++        return true;
++      else if (P > other.P)
+         return false;
+-      else if (Stride > other.Stride)
+-        return false;
+-      if (P < other.P) return true;
+-      return false;
++      // open-npu：stride 不同要分開切塊。原本只有 stride 不同的兩層會共用第一層的切塊
++      return Stride < other.Stride;
+     }
+     uint32_t get_loop(LoopName name);
+   };
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -279,6 +279,7 @@
+   sram_allocation += act_addr_set.size();
+   act_allocation += act_addr_set.size();
+   /* MOVIN Weight data */
++  /* open-npu：kernel 的高、寬也要有上限。原本沒有，kernel 被切塊而且除不盡時，最後一塊會多讀 weight、多算 MAC */
+   int tile_idx=0;
+   std::set<addr_type> sp_addr_set;
+   for (int Ms = 0; Ms < mapping.tile_in_loop.M && Ms + tout_m_offset < mapping.total_loop.M; Ms += loop_size) {
+@@ -286,8 +287,8 @@
+     int m_loop = std::min(mapping.total_loop.M - tout_m_offset - Ms, static_cast<unsigned int>(loop_size));
+     m_loop = std::min(static_cast<int>(mapping.tile_in_loop.M) - Ms, m_loop);
+     if(m_loop <= 0) break;
+-    for (int Ss = 0; Ss < mapping.tile_in_loop.S; Ss++) {
+-      for (int Rs = 0; Rs < mapping.tile_in_loop.R; Rs++) {
++    for (int Ss = 0; Ss < mapping.tile_in_loop.S && Ss + tout_s_offset < mapping.total_loop.S; Ss++) {
++      for (int Rs = 0; Rs < mapping.tile_in_loop.R && Rs + tout_r_offset < mapping.total_loop.R; Rs++) {
+         for (int Cs = 0; Cs < mapping.tile_in_loop.C && Cs + tout_c_offset < mapping.total_loop.C; Cs += loop_size, tile_idx++) {
+           /* Boundary check */
+           int c_loop = std::min(mapping.total_loop.C - tout_c_offset - Cs, static_cast<unsigned int>(loop_size));
+@@ -341,8 +342,8 @@
+     int m_loop = std::min(mapping.total_loop.M - tout_m_offset - Ms, static_cast<unsigned int>(loop_size));
+     m_loop = std::min(static_cast<int>(mapping.tile_in_loop.M) - Ms, m_loop);
+     if(m_loop <= 0) break;
+-    for (int Ss = 0; Ss < mapping.tile_in_loop.S; Ss++) {
+-      for (int Rs = 0; Rs < mapping.tile_in_loop.R; Rs++) {
++    for (int Ss = 0; Ss < mapping.tile_in_loop.S && Ss + tout_s_offset < mapping.total_loop.S; Ss++) {
++      for (int Rs = 0; Rs < mapping.tile_in_loop.R && Rs + tout_r_offset < mapping.total_loop.R; Rs++) {
+         for (int Cs = 0; Cs < mapping.tile_in_loop.C && Cs + tout_c_offset < mapping.total_loop.C; Cs += loop_size, tile_idx++) {
+           int c_loop = std::min(mapping.total_loop.C - tout_c_offset - Cs, static_cast<unsigned int>(loop_size));
+           c_loop = std::min(static_cast<int>(mapping.tile_in_loop.C) - Cs, c_loop);

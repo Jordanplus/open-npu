@@ -1,0 +1,12 @@
+config,workload,layers,sim_cycles,one_layer_cycles,predicted_cycles,error_pct,checker,log
+ws128_c1_hbm2x1_dma256_sp8192_acc1024,llama3-8b-decode-b1,1,1761549,1761549,1761549,0.000,PASS,.work/onnxim/logs/llm/llama3-8b-decode-b1/ws128_c1_hbm2x1_dma256_sp8192_acc1024_n1.log
+ws128_c1_hbm2x1_dma256_sp8192_acc1024,llama3-8b-decode-b1,2,3523273,1761549,3523098,-0.005,PASS,.work/onnxim/logs/llm/llama3-8b-decode-b1/ws128_c1_hbm2x1_dma256_sp8192_acc1024_n2.log
+ws128_c1_hbm2x1_dma256_sp8192_acc1024,llama3-8b-decode-b1,4,7046570,1761549,7046196,-0.005,PASS,.work/onnxim/logs/llm/llama3-8b-decode-b1/ws128_c1_hbm2x1_dma256_sp8192_acc1024_n4.log
+ws128_c1_hbm2x1_dma256_sp8192_acc1024,llama3-8b-decode-b1,32,56372018,1761549,56369568,-0.004,PASS,.work/onnxim/logs/llm/llama3-8b-decode-b1/ws128_c1_hbm2x1_dma256_sp8192_acc1024_n32.log
+ws16_c1_hbm2x1_dma256_sp8192_acc1024,llama3-8b-decode-b1,2,28212292,14106167,28212334,0.000,PASS,.work/onnxim/logs/llm/llama3-8b-decode-b1/ws16_c1_hbm2x1_dma256_sp8192_acc1024_n2.log
+ws128_c1_hbm2x1_dma64_sp8192_acc1024,llama3-8b-decode-b1,2,7029971,3514991,7029982,0.000,PASS,.work/onnxim/logs/llm/llama3-8b-decode-b1/ws128_c1_hbm2x1_dma64_sp8192_acc1024_n2.log
+ws128_c1_hbm2x1_dma256_sp8192_acc1024,llama3-8b-decode-b32,2,6289672,3144774,6289548,-0.002,PASS,.work/onnxim/logs/llm/llama3-8b-decode-b32/ws128_c1_hbm2x1_dma256_sp8192_acc1024_n2.log
+ws128_c1_hbm2x1_dma256_sp8192_acc1024,llama3-8b-prefill-p512-b1,2,15155345,7578160,15156320,0.006,PASS,.work/onnxim/logs/llm/llama3-8b-prefill-p512-b1/ws128_c1_hbm2x1_dma256_sp8192_acc1024_n2.log
+ws128_c1_hbm2x1_dma256_sp8192_acc1024,llama3-8b-prefill-p512-b1,4,30311074,7578160,30312640,0.005,PASS,.work/onnxim/logs/llm/llama3-8b-prefill-p512-b1/ws128_c1_hbm2x1_dma256_sp8192_acc1024_n4.log
+ws128_c1_hbm2x1_dma256_sp8192_acc256,llama3-8b-prefill-p512-b1,2,17768639,8887104,17774208,0.031,PASS,.work/onnxim/logs/llm/llama3-8b-prefill-p512-b1/ws128_c1_hbm2x1_dma256_sp8192_acc256_n2.log
+ws128_c1_hbm2x1_dma16_sp8192_acc1024,llama3-8b-prefill-p512-b1,2,118581685,59290847,118581694,0.000,PASS,.work/onnxim/logs/llm/llama3-8b-prefill-p512-b1/ws128_c1_hbm2x1_dma16_sp8192_acc1024_n2.log

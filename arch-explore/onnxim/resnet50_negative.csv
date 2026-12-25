@@ -1,0 +1,51 @@
+injected,expected,checker,as_expected,reason
+（對照組）128x128，基準設定,PASS,PASS,yes,
+（對照組）128x128，攤平 kernel,PASS,PASS,yes,
+（對照組）scratchpad 1 MiB（kernel 有切塊）,PASS,PASS,yes,
+（對照組）16x16,PASS,PASS,yes,
+（對照組）每個 tensor 的每個位址都有讀寫到,PASS,PASS,yes,
+（對照組）同上，攤平 kernel,PASS,PASS,yes,
+（對照組）模型形狀和公開的 ONNX 檔相同,PASS,PASS,yes,
+（對照組）scratchpad 256 KiB，用搜尋的切塊,PASS,PASS,yes,
+切塊：應為內建規則，用搜尋的切塊跑,FAIL,FAIL,yes,"log 裡的卷積切塊和 ResNet-50 的各層對不起來；conv1 讀寫 {100: 314944, 101: 978432}／802816 bytes，應為 {100: 3190496, 101: 1053696}／802816；conv1 運算指令數 5096，應為 5488"
+scratchpad 512 KiB，內建切塊（ONNXim 停在 assert，不是植入的錯誤）,FAIL,FAIL,yes,結束碼 -6；assert 失敗；沒有正常結束的訊息
+Simulator：Conv 的 weight 位址是上游原版,FAIL,FAIL,yes,"conv1 讀寫 {100: 272384, 101: 20384}／802816 bytes，應為 {100: 272384, 101: 122304}／802816；layer1.0.downsample 讀寫 {100: 401408, 101: 512}／802816 bytes，應為 {100: 401408, 101: 65536}／802816；layer1.0.conv1 讀寫 {100: 200704, 101: 256}／200704 bytes，應為 {100: 200704, 101: 16384}／200704"
+同上，只用涵蓋範圍檢查,FAIL,FAIL,yes,weight 涵蓋 2233888 bytes，應為 25502912
+Simulator：沒有讀殘差相加的輸入（上游原版）,FAIL,FAIL,yes,"layer1.0.conv3 讀寫 {100: 401408, 101: 65536}／802816 bytes，應為 {100: 401408, 101: 65536, 103: 802816}／802816；layer1.1.conv3 讀寫 {100: 401408, 101: 65536}／802816 bytes，應為 {100: 401408, 101: 65536, 103: 802816}／802816；layer1.2.conv3 讀寫 {100: 401408, 101: 65536}／802816 bytes，應為 {100: 401408, 101: 65536, 103: 802816}／802816"
+Simulator：kernel 切塊沒有上限（上游原版），scratchpad 1 MiB,FAIL,FAIL,yes,"conv1 讀寫 {100: 525280, 101: 306432}／802816 bytes，應為 {100: 525280, 101: 178752}／802816；conv1 MAC 數 202309632，應為 118013952；conv1 運算指令數 1596，應為 931"
+Simulator：stride 不同的兩層共用切塊（上游原版）,FAIL,FAIL,yes,log 裡的卷積切塊和 ResNet-50 的各層對不起來
+模型：殘差相加寫成獨立的 Add，ONNXim 不認得,FAIL,FAIL,yes,有不認得的運算，被當成空運算
+模型：留著 BatchNormalization，ONNXim 不認得,FAIL,FAIL,yes,有不認得的運算，被當成空運算
+模型：有一層少了殘差相加,FAIL,FAIL,yes,"layer3.2.conv3 讀寫 {100: 100352, 101: 262144}／200704 bytes，應為 {100: 100352, 101: 262144, 103: 200704}／200704；DRAM 讀寫合計 56001984 bytes，應為 56202688"
+同上，和公開的 ONNX 檔比較,FAIL,FAIL,yes,卷積或殘差相加和公開檔不同（1 層）
+模型：stride 放在 1x1（v1）,FAIL,FAIL,yes,"log 裡的卷積切塊和 ResNet-50 的各層對不起來；layer2.0.conv1 讀寫 {100: 200704, 101: 32768}／100352 bytes，應為 {100: 802816, 101: 131072}／401408；layer2.0.conv1 MAC 數 25690112，應為 102760448"
+同上，和公開的 ONNX 檔比較,FAIL,FAIL,yes,卷積或殘差相加和公開檔不同（41 層）
+模型：少一個 block,FAIL,FAIL,yes,"層的清單不符：多 []，少 ['layer3.5.conv1', 'layer3.5.conv2', 'layer3.5.conv3']"
+模型：應為原本的做法，跑成攤平 kernel,FAIL,FAIL,yes,conv1 運算指令數 26，應為 637；conv1 時間 25666 小於陣列最少需要的 614656 cycles；layer1.0.conv2 運算指令數 20，應為 36
+模型：應為攤平 kernel，跑成原本的做法,FAIL,FAIL,yes,conv1 運算指令數 637，應為 26；layer1.0.conv2 運算指令數 36，應為 20；layer1.1.conv2 運算指令數 36，應為 20
+precision：INT8 設成 2 bytes,FAIL,FAIL,yes,"log 裡的卷積切塊和 ResNet-50 的各層對不起來；conv1 讀寫 {100: 465920, 101: 244608}／1605632 bytes，應為 {100: 272384, 101: 122304}／802816；layer1.0.downsample 讀寫 {100: 802816, 101: 131072}／1605632 bytes，應為 {100: 401408, 101: 65536}／802816"
+陣列：應為 128x128，設成 64x64,FAIL,FAIL,yes,"陣列尖峰 8192 GFLOPS，應為 32768；log 裡的卷積切塊和 ResNet-50 的各層對不起來；conv1 讀寫 {100: 197856, 101: 75264}／802816 bytes，應為 {100: 272384, 101: 122304}／802816"
+頻寬：1 個 stack 設成 16 個 channel,FAIL,FAIL,yes,DRAM 尖峰 512 GB/s，應為 256
+DMA：應為 256 bytes/cycle，設成 64,FAIL,FAIL,yes,DMA 寬度 64 bytes/cycle，應為 256
+容量：scratchpad 應為 8 MiB，設成 4 MiB,FAIL,FAIL,yes,"scratchpad／accumulator 是 4096／1024 KiB，應為 8192／1024；log 裡的卷積切塊和 ResNet-50 的各層對不起來；layer4.0.downsample 讀寫 {100: 100352, 101: 2097152}／100352 bytes，應為 {100: 50176, 101: 2097152}／100352"
+容量：accumulator 應為 1 MiB，設成 256 KiB,FAIL,FAIL,yes,"scratchpad／accumulator 是 8192／256 KiB，應為 8192／1024；log 裡的卷積切塊和 ResNet-50 的各層對不起來；conv1 讀寫 {100: 738304, 101: 526848}／802816 bytes，應為 {100: 272384, 101: 122304}／802816"
+log：少一層（layer2.1.conv2）,FAIL,FAIL,yes,層的清單不符：多 []，少 ['layer2.1.conv2']
+log：conv1 的時間改成比陣列最少需要的少 1 cycle,FAIL,FAIL,yes,conv1 時間 614655 小於陣列最少需要的 614656 cycles
+log：總時間改成比搬運量 ÷ 尖峰頻寬少 1 cycle,FAIL,FAIL,yes,總時間小於 MAC 數 ÷ 每 cycle MAC 數；總時間小於搬運量 ÷ 尖峰頻寬；總時間小於搬運量 ÷ DMA 寬度
+log：DMA 64，總時間改成比搬運量 ÷ DMA 寬度少 1 cycle,FAIL,FAIL,yes,總時間小於搬運量 ÷ DMA 寬度
+log：16x16，總時間改成比 MAC 下限少 1 cycle,FAIL,FAIL,yes,總時間小於 MAC 數 ÷ 每 cycle MAC 數
+（對照組）results.csv 與 resnet50_ops.csv 沒有修改,PASS,PASS,yes,
+results.csv：少一列,FAIL,FAIL,yes,"列不完整：少 [('resnet50', 'ws128_c1_hbm2x1_dma256_sp8192_acc1024')]，多 []，共 59 列；各 op 的 CSV 有多餘的列：('resnet50', 'ws128_c1_hbm2x1_dma256_sp8192_acc1024')"
+results.csv：model_cycles 被改過,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：利用率不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：各 op 的時間合計和總時間（LLM 是每層）差 -991 cycles，超過最後寫出需要的時間；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：陣列工作、只有向量單元工作、全部閒置的 cycles 合計不等於總時間
+results.csv：陣列欄位和設定檔名不同,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：設定檔名、欄位與 configs/ 的內容不一致；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：利用率不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：P4a 的預測和公式不符
+results.csv：P4a 的下限被改過,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：P4a 的預測和公式不符
+results.csv：checker 是 FAIL 卻留著結果,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：checker 不是 PASS，卻留有結果
+兩個 CSV、兩種算法：activation 讀取量一起少一半,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：conv1 的 act_read_bytes 和手算不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：layer1.0.downsample 的 act_read_bytes 和手算不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：layer1.0.conv1 的 act_read_bytes 和手算不符
+兩個 CSV、兩種算法：沒有讀 activation,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：conv1 的 act_read_bytes 和手算不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：layer1.0.downsample 的 act_read_bytes 和手算不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：layer1.0.conv1 的 act_read_bytes 和手算不符
+兩個 CSV、兩種算法：所有搬運量一起變成 2 倍,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：conv1 的 act_read_bytes、weight_read_bytes、write_bytes 和手算不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：layer1.0.downsample 的 act_read_bytes、weight_read_bytes、write_bytes 和手算不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：layer1.0.conv1 的 act_read_bytes、weight_read_bytes、write_bytes 和手算不符
+results.csv：閒置比例被改過,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：閒置或只有向量單元工作的比例和各 op 的合計不符
+results.csv：P4a 的限制因素被改過,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：P4a 的預測和公式不符
+results.csv：填了每秒 token 數,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：ResNet-50 不該有 token 數、每秒 token 數或輸出層 log
+results.csv：log 指到別的檔案,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：log 的檔名和工作負載、設定不符
+resnet50_ops.csv：P4a 的運算 cycles 被改過,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：conv1 的 p4a_compute_cycles 和手算不符
+resnet50_ops.csv：conv1 的 weight 讀取量少一半,FAIL,FAIL,yes,resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：conv1 的 weight_read_bytes 和手算不符；resnet50 ws128_c1_hbm2x1_dma256_sp8192_acc1024：各 op 的搬運量合計不等於總量

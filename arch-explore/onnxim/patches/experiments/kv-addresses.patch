@@ -1,0 +1,12 @@
+--- a/src/operations/Attention.cc
++++ b/src/operations/Attention.cc
+@@ -364,7 +364,8 @@
+         int kv_seq_index = tile->M * seq_len + seq_idx;
+         if(kv_seq_index >= _seq) break;
+         for(int i = 0; i <_dk; i++) {
+-            std::vector<uint32_t> idx = {(uint32_t)(kv_head_idx), (uint32_t)seq_idx, (uint32_t)i};
++            // open-npu 實驗：原本用塊內的 seq_idx，context 切塊時每一塊都讀同一段 KV
++            std::vector<uint32_t> idx = {(uint32_t)(kv_head_idx), (uint32_t)kv_seq_index, (uint32_t)i};
+             dram_kv_addrs.insert(make_address(idx, _key_shape));
+         }
+     }

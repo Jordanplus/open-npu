@@ -1,0 +1,13 @@
+diff --git a/src/operations/ConvWS.cc b/src/operations/ConvWS.cc
+index 55c9a9e..93fa110 100644
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -247,7 +247,7 @@ void ConvWS::initialize_instructions(Tile* tile, Mapping mapping) {
+     std::set<int> index;
+     for (int o = out_offset; o < std::min(out_offset + out_in_tile, out_total); o++)
+       for (int k = k_offset; k < std::min(k_offset + k_in_tile, k_total); k++) {
+-        int i = o * stride - pad + k * dilation;
++        int i = o * stride - pad + k * dilation - out_offset * (stride - 1);  // negative test：塊的位移沒有乘 stride
+         if (i >= 0 && i < in_total) index.insert(i);
+       }
+     return index;

@@ -1,0 +1,14 @@
+--- a/src/operations/GemmWS.cc
++++ b/src/operations/GemmWS.cc
+@@ -152,8 +152,9 @@
+           weight_shape_2d[0] = _weight_shape[Mdim]; 
+           index[1] = C;
+           index[0] = M;
+-          weight_set.insert(
+-              second_addr + make_address(index, weight_shape_2d));
++          // open-npu 實驗：weight 依切塊存放。每 loop_size 列為一段，段內同一次載入的 m_loop x c_in_loop 個元素連續；原本是整列（全部 C）連續
++          uint32_t offset = (uint32_t)(M_offset * mapping.total_loop.C + C_offset * m_loop + iter_m * c_in_loop + iter_c) * _config.precision;
++          weight_set.insert(second_addr + _config.align_address(offset));
+         }
+       }
+       tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
