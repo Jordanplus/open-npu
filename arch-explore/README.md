@@ -11,6 +11,7 @@
 | P4a [`bandwidth/`](bandwidth/README.md) | 陣列加大時需要多少頻寬 | decode 卡在把 weight 載入陣列的速度，一個 HBM2 stack 夠一個 128x128 |
 | P4b [`onnxim/`](onnxim/README.md) | 加上 HBM2 之後還對不對 | LLM 大致相同；ResNet-50 取決於硬體怎麼算卷積 |
 | P5a [`rtl-scale/`](rtl-scale/README.md) | 64x64、128x128 與卷積的推估對不對 | 64x64、128x128 的矩陣乘法都符合條件，16x16、32x32 有 3 個小案例誤差超過 5%；卷積 44 點有 17 點不符，時間在大陣列被嚴重低估，已更正 |
+| P4d [`arch-params/`](arch-params/README.md) | 指令數上限、每個指令的列數、陣列切法與容量怎麼選 | 還沒有結論：模型第一次檢驗沒過，修正後要再檢驗才能掃描 |
 
 - **T1（只算計算）**：A、B 已在 scratchpad，從第一個 preload 指令到最後一筆結果寫入 accumulator。
 - **T2（端到端）**：A、B、C 都在主記憶體，用 Gemmini 自己的 tiled matmul，包含 DMA 與 CPU 設定時間。

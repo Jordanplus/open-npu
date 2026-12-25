@@ -34,7 +34,7 @@
 | JDK / sbt / Scala | 20.0.2 / 1.8.2 / 2.13.16 | 編譯 Chisel | `.work/gemmini/`（conda env `cy`） |
 | SCALE-Sim | commit `5d56644a6170` | systolic array cycle 估算 | `.work/scalesim/SCALE-Sim/` |
 | Python venv（SCALE-Sim 用） | 3.13.12；套件版本在 `arch-explore/scalesim/requirements.lock.txt` | 執行 SCALE-Sim | `.work/scalesim/venv/` |
-| ONNXim | commit `8599bee46b31`，加上 `arch-explore/onnxim/patches/`；macOS arm64 用 Apple clang 原生編譯與執行，不需要 VM 或 conan（上游只測過 Ubuntu 20.04） | NPU 與 HBM2 的 cycle 等級模擬 | `.work/onnxim/ONNXim/` |
+| ONNXim | commit `8599bee46b31`，加上 `arch-explore/onnxim/patches/`；macOS arm64 用 Apple clang 原生編譯與執行，不需要 VM 或 conan（上游只測過 Ubuntu 20.04）。DRAM 最多 64 個 channel（HBM2 8 個 stack），再多會停止 | NPU 與 HBM2 的 cycle 等級模擬 | `.work/onnxim/ONNXim/`；P4d 另有一份加了 `arch-explore/arch-params/patches/` 的副本，在 `.work/p4d/onnxim/` |
 | boost / nlohmann_json / robin-hood-hashing | 1.79.0 / 3.11.2 / 3.11.5 | 編譯 ONNXim（取代 conan，檢查 SHA-256） | `.work/onnxim/deps/` |
 | spdlog / yaml-cpp / argparse | 1.11.0 / 0.7.0 / 2.9 | 編譯 ONNXim 內含的 ramulator2（檢查 commit） | `.work/onnxim/ONNXim/build/ext/` |
 | Python venv（ONNXim 用） | 3.13.12；套件版本在 `arch-explore/onnxim/requirements.lock.txt` | 寫 ONNX 檔；P5a 的卷積資料與結果比對用其中的 numpy | `.work/onnxim/venv/` |

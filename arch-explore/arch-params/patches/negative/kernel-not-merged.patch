@@ -1,0 +1,11 @@
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -434,7 +434,7 @@
+       for (int P = 0; P < p_end; P++)
+         for (int Q = 0; Q < q_end; Q += loop_size) add(P * q_end + Q, std::min(loop_size, q_end - Q));
+     }
+-    int merged = c_end > loop_size ? 1 : std::min(s_end, loop_size / c_end);
++    int merged = 1;  // negative test：kernel 同一列的像素不合併
+     int c_blocks = (c_end + loop_size - 1) / loop_size;
+     for (int Ms = 0; Ms < m_end; Ms += loop_size)
+       for (int Rs = 0; Rs < r_end; Rs++)

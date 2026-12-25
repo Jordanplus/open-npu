@@ -1,0 +1,11 @@
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -86,7 +86,7 @@
+       if (entries && _on_release.size() >= entries - 1) {
+         const cycle_type free_at = _on_release[_on_release.size() - (entries - 1)];
+         _on_limit_wait += free_at - front->start_cycle;
+-        front->start_cycle = free_at;
++        // negative test：算出要等，但沒有等
+         drop_released();
+       }
+       _on_release.push_back(front->start_cycle + 2 * _config.core_config[_id].core_height + 1 + MAX(front->compute_size, 4));

@@ -386,9 +386,11 @@ key 都是 `array, M, K, N`。案例是 4.1 的 9 組，輸入資料由 P3 的 `
 | `rtl_basis` | `full`：RTL 量過完整的一層；`cropped`：量過 kernel、輸入 channel、寬度相同，但列數或輸出 channel 不同的一層；`formula_only`：只有公式；`matmul_formula`：fc |
 | `rtl_case` | 對應的案例名稱 |
 
-## 7. P4d：架構參數探討（`arch-explore/arch-params/`，待產生）
+## 7. P4d：架構參數探討（`arch-explore/arch-params/`）
 
-條件與每一點的理由見 `project-plan.md` §3.4。log、ONNXim 副本、ELF 在 `.work/p4d/`。
+校正、negative test 與新案例的檔案**使用中**；掃描與規格的檔案**待產生**。
+
+條件與每一點的理由見 `project-plan.md` §3.4。ONNXim 副本與它的 log 在 `.work/p4d/onnxim/`，新案例的 RTL log、ELF 與輸入資料在 `.work/p4d/rtl/`（格式同 6.0、6.2，標籤是 `functional`、`run1`、`run2`）。
 `cycles` 一律是 ONNXim 的模擬值，`t1_cycles` 一律是 Gemmini RTL 量到的 T1（定義同 6.2）。誤差一律是「模型 ÷ RTL − 1」。
 
 ### 7.1 ONNXim 新增的設定與節點屬性
@@ -401,17 +403,37 @@ key 都是 `array, M, K, N`。案例是 4.1 的 9 組，輸入資料由 P3 的 `
 
 設定檔名沿用 5.2，後面加 `_q<Q>`（不限時不加）與 `_merge`（`merge_rows` = 1 時才加），例如 `ws64_c4_hbm2x1_dma64_sp2048_acc256_q6_merge`。`dma`、`sp`、`acc` 都是**每個陣列**的值。
 
+ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記錄、不影響計時）：
+
+| 行 | 內容 |
+|---|---|
+| `LIMIT core <i> …` | `tag_queue_entries`、`merge_rows`：實際生效的值；`max_in_flight`：同時進行的運算指令最多幾個；`limit_wait`：因上限而等待的 cycles 合計 |
+| `OP core <i> id <op> …` | P4b 原有的欄位之外，加上 `max_rows`：這個陣列在這一層，一個運算指令最多算幾列 |
+
 ### 7.2 校正與新案例
 
-| 檔案 | 寫 | 內容 |
-|---|---|---|
-| `calibration.csv` | `calibrate.py` | key 是 `source, case, array_dim`。`source` 是 `conv`、`wide`、`matmul`、`holdout`（引用的 RTL 結果檔）。`tag_queue_entries`、`cycles`、`t1_cycles`、`error_pct`、`limit_pct`（這一點的門檻，不適用時留空）、`max_in_flight`（模擬中同時進行指令數的最大值）、`checker`。另有 `offset_cycles`：RTL 的 `loop_to_lastacc_cycles` 減公式，只有卷積有，用來看差距是否隨 weight 塊數增加 |
-| `unchanged.csv` | 同上 | 新欄位都不寫時和既有結果比較。key 是 `source_file, key`；`old_cycles`、`new_cycles`、`checker`（完全相同才是 PASS） |
-| `holdout_predictions.csv`、`.sha256` | `holdout.py predict` | 12 列，key 是 `case, array_dim`。案例形狀同 6.2 的 `conv_predictions.csv`；`cycles`、`speedup_from_64`（64x64 的列留空）、`patch_sha256`。**量測前固定，不會被覆蓋** |
-| `holdout_measurements.csv` | `holdout.py measure` | 12 列，key 同上。`t1_cycles`、`loop_to_lastacc_cycles`、`tagq_full_cycles`、`runs_identical`、`checker`、`log`，定義同 6.2 的 `conv_measurements.csv`。核對 SHA-256 之後才開始量 |
-| `negative_tests.csv` | `run_negative.py` | 欄位同 5.3 的 `negative_tests.csv` |
+| 檔案 | 狀態 | 寫 | 內容 |
+|---|---|---|---|
+| `calibration.csv` | 使用中 | `calibrate.py` | 108 列，欄位見下 |
+| `unchanged.csv` | 使用中 | 同上 | 新欄位都不寫時和既有結果比較，218 列。key 是 `source_file, key`；`old_cycles`、`new_cycles`、`checker`（完全相同才是 PASS） |
+| `negative_tests.csv` | 使用中 | `run_negative.py` | 欄位同 5.3 的 `negative_tests.csv` |
+| `holdout_predictions.csv`、`.sha256` | 使用中 | `holdout.py predict` | 12 列，key 是 `case, array_dim`。案例形狀同 6.2 的 `conv_predictions.csv`；`tag_queue_entries`、`cycles`、`max_in_flight`、`speedup_from_64`（64x64 的列留空）、`patch_sha256`（產生 Simulator 的 patch）。**量測前固定，不會被覆蓋**。這是第一次檢驗（FAIL），由修正前的模型產生，所以 `patch_sha256` 和現在的 patch 不同；判斷由 `holdout.py report` 重現 |
+| `holdout_measurements.csv` | 使用中 | `holdout.py measure` | 12 列，key 同上。`t1_cycles`、`loop_to_lastacc_cycles`、`tagq_full_cycles`、`runs_identical`、`checker`、`log`，定義同 6.2 的 `conv_measurements.csv`。核對 SHA-256 之後才開始量 |
 
-### 7.3 `sweep.csv`、`sweep_ops.csv`、`array_choice.csv`
+`calibration.csv` 的 key 是 `source, case, array_dim`：
+
+| 欄位 | 內容 |
+|---|---|
+| `source` | `conv`、`wide`、`matmul`：P5a 的 RTL 結果；`seen`：第一次檢驗的 12 點，用目前的模型重算，已經看過，只能當校正；`arrays`：4 個 64x64 各算一個 `conv` 的卷積，每個陣列都要等於 1 個 64x64 的公式，不是 RTL，`case` 前面加 `4x `，`t1_cycles` 與誤差留空，`cycles` 是最慢的陣列；`p4b`：§3.4 的 L4，和 P4b 沒有上限的結果比較，不是 RTL，`t1_cycles` 留空 |
+| `tag_queue_entries`、`merge_rows` | 模型的設定 |
+| `cycles`、`t1_cycles`、`error_pct` | 模型、RTL、誤差。`p4b` 的誤差是對 `onnxim/results.csv` 的 `sim_cycles` |
+| `limit_pct` | 這一點的門檻，不適用時留空 |
+| `speedup_error_pct` | 由小一級陣列換到這個陣列的加速比，模型 ÷ RTL − 1；沒有小一級的點時留空。卷積只有 64 換 128 是通過條件，MatMul 每一級都是 |
+| `max_in_flight` | 同時進行的指令數最大值。`p4b` 以外都由 log 的每個指令重算過；`arrays` 取各陣列的最大值 |
+| `offset_cycles` | RTL 的 `loop_to_lastacc_cycles` 減公式；只有 `conv` 與 `seen` 有。用來看差距是否隨 weight 塊數增加 |
+| `checker`、`log` | 模擬的檢查、門檻都通過才是 PASS；log 相對於 repo 根目錄 |
+
+### 7.3 `sweep.csv`、`sweep_ops.csv`、`array_choice.csv`（待產生）
 
 寫：`sweep.py`。讀：`check.py`、`README.md` 的表格。`sweep.csv` 一列一個模擬點，key 是 `point`（`R1`～`R13`、`L1`～`L21`、最後才跑的 `O1`～`O4`、補點 `C1` 起）；沒跑的也列出，`checker` 是 `INCOMPLETE`。
 
@@ -442,7 +464,7 @@ key 都是 `array, M, K, N`。案例是 4.1 的 9 組，輸入資料由 P3 的 `
 
 `check.py` 只用標準函式庫，不看 log：重算指令數、讀寫量、MAC、各陣列的分工、物理下限、換算與 T(N)，並檢查兩種切法的合計資源相同、採用的是較快的切塊。結束碼 0 是 PASS。
 
-### 7.4 `arch_spec.csv`
+### 7.4 `arch_spec.csv`（待產生）
 
 寫：`sweep.py` 依 §3.4 的規則產生；規則說要由使用者決定的欄位，`value` 留空。讀：人，以及之後的 P5b。一列一個欄位，key 是 `field`：
 

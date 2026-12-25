@@ -1,0 +1,11 @@
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -431,7 +431,7 @@
+       int rows = loop_size / q_end;
+       for (int P = 0; P < p_end; P += rows) add(P * q_end, std::min(rows, p_end - P) * q_end);
+     } else {  // 一個指令算一列輸出中的最多 D 個像素
+-      for (int P = 0; P < p_end; P++)
++      for (int P = 0; P < p_end - 1; P++)  // negative test：少算一列輸出
+         for (int Q = 0; Q < q_end; Q += loop_size) add(P * q_end + Q, std::min(loop_size, q_end - Q));
+     }
+     int merged = c_end > loop_size ? 1 : std::min(s_end, loop_size / c_end);

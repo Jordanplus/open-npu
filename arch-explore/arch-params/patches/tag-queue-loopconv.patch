@@ -1,0 +1,328 @@
+--- a/src/Common.cc
++++ b/src/Common.cc
+@@ -86,6 +86,14 @@
+     parsed_config.core_config[i].sram_width = core_config["sram_width"];
+     parsed_config.core_config[i].spad_size = core_config["spad_size"];
+     parsed_config.core_config[i].accum_spad_size = core_config["accum_spad_size"];
++
++    /* open-npu：不寫就是原本的行為 */
++    if (core_config.contains("tag_queue_entries"))
++      parsed_config.core_config[i].tag_queue_entries = core_config["tag_queue_entries"];
++    if (core_config.contains("merge_rows"))
++      parsed_config.core_config[i].merge_rows = core_config["merge_rows"].get<uint32_t>() != 0;
++    if (parsed_config.core_config[i].tag_queue_entries == 1)
++      throw std::runtime_error("tag_queue_entries 1 would allow no compute instruction");
+   }
+ 
+   /* DRAM config */
+--- a/src/Common.h
++++ b/src/Common.h
+@@ -92,6 +92,7 @@
+   bool zero_init = false;
+   bool last_inst = false;
+   Tile* my_tile;
++  std::vector<addr_type> more_dests;  // open-npu：運算指令除了 dest_addr 還寫到 accumulator 的哪幾段
+   std::string to_string();
+ } Instruction;
+ 
+--- a/src/Core.cc
++++ b/src/Core.cc
+@@ -149,6 +149,7 @@
+       if (on_inst->opcode == Opcode::GEMM || on_inst->opcode == Opcode::GEMM_PRELOAD) {
+         op.gemm++;
+         op.preload += on_inst->opcode == Opcode::GEMM_PRELOAD;
++        op.max_rows = std::max<uint64_t>(op.max_rows, on_inst->compute_size);
+         op.macs += (uint64_t)on_inst->tile_m * on_inst->tile_k * on_inst->tile_n;
+       }
+       _tiles[i]->instructions.pop_front();
+@@ -177,8 +178,8 @@
+   for (auto& [id, op] : _on_ops) {
+     std::string s;
+     for (auto& [operand, n] : op.reqs) s += fmt::format(" bytes{} {}", operand, n * _config.dram_req_size);
+-    spdlog::info("[OPENNPU] OP core {} id {} macs {} gemm {} preload {} array_busy {} vector_busy {} vector_only {} no_compute {}{}", _id, id, op.macs, op.gemm,
+-                 op.preload, op.array_busy, op.vector_busy, op.vector_only, op.no_compute, s);
++    spdlog::info("[OPENNPU] OP core {} id {} macs {} gemm {} preload {} array_busy {} vector_busy {} vector_only {} no_compute {} max_rows {}{}", _id, id, op.macs, op.gemm,
++                 op.preload, op.array_busy, op.vector_busy, op.vector_only, op.no_compute, op.max_rows, s);
+   }
+ }
+ 
+@@ -307,6 +308,7 @@
+       _acc_spad.fill(inst->dest_addr, inst->accum_spad_id);
+     else
+       _spad.fill(inst->dest_addr, inst->spad_id);
++    for (addr_type addr : inst->more_dests) _acc_spad.fill(addr, inst->accum_spad_id);  // open-npu
+     if(inst->last_inst) {
+       spdlog::trace("Finished last GEMM {}", inst->spad_id);
+       inst->my_tile->inst_finished = true;
+--- a/src/Core.h
++++ b/src/Core.h
+@@ -77,7 +77,7 @@
+   // open-npu：只記錄，不影響計時。依 op（layer_id）分開記讀寫量、MAC，以及每個 cycle 陣列與向量單元有沒有在工作
+   struct OnOp {
+     std::map<uint32_t, uint64_t> reqs;  // operand_id → DRAM 要求數
+-    uint64_t macs = 0, gemm = 0, preload = 0, array_busy = 0, vector_busy = 0, vector_only = 0, no_compute = 0;
++    uint64_t macs = 0, gemm = 0, preload = 0, array_busy = 0, vector_busy = 0, vector_only = 0, no_compute = 0, max_rows = 0;
+   };
+   std::map<int, OnOp> _on_ops;
+   uint32_t tile_rr = 0;
+--- a/src/SimulationConfig.h
++++ b/src/SimulationConfig.h
+@@ -35,6 +35,10 @@
+   uint32_t sram_width;
+   uint32_t spad_size;
+   uint32_t accum_spad_size;
++
++  /* open-npu：見 SystolicWS::cycle() 與 ConvWS、Attention 的 initialize_instructions() */
++  uint32_t tag_queue_entries = 0;  // Q：同時進行的運算指令最多 Q - 1 個；0 是不限
++  bool merge_rows = false;         // 一個運算指令可以合併幾列輸出或幾個 query head，總列數不超過陣列邊長
+ };
+ 
+ struct SimulationConfig {
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -40,6 +40,12 @@
+         }
+       }
+     }
++    for (addr_type addr : front->more_dests) {  // open-npu
++      if (_acc_spad.check_allocated(addr, front->accum_spad_id))
++        _acc_spad.count_up(addr, front->accum_spad_id);
++      else if (!_acc_spad.prefetch(addr, front->accum_spad_id, front->size, 1))
++        std::exit(EXIT_FAILURE);
++    }
+     if (front->opcode == Opcode::GEMM || front->opcode == Opcode::GEMM_PRELOAD) {
+       if (!_compute_pipeline.empty()) {
+         /* Preload can be hided */
+@@ -66,6 +72,25 @@
+           _stat_systolic_preload_issue_count++;
+         }
+       }
++      // open-npu：Gemmini 的 tag queue 有 Q 筆，同時最多 Q - 1 個運算指令。往前數第 Q - 1 個還沒讓出位置時，要等它。
++      // 一個指令從開始到讓出位置是 2D + 1 + max(像素數, 4) cycles；多的 1 cycle 由 Gemmini RTL 的 44 個卷積得到（arch-explore/rtl-scale/README.md）
++      const uint32_t entries = _config.core_config[_id].tag_queue_entries;
++      // 換 weight 時，下一塊 weight 和前一個指令一起送進陣列，固定送滿 D 列（ExecuteController.scala 的 total_rows），最後一列離開陣列才讓出位置，
++      // 所以前一個指令改用 max(像素數, D) 計算。前一個已經算完時（陣列閒置過）不必改
++      if (front->opcode == Opcode::GEMM_PRELOAD && !_compute_pipeline.empty()) {
++        const uint32_t rows = _compute_pipeline.back()->compute_size;
++        _on_release.back() += MAX(rows, _config.core_config[_id].core_height) - MAX(rows, 4);
++      }
++      auto drop_released = [&] { while (!_on_release.empty() && _on_release.front() <= front->start_cycle) _on_release.pop_front(); };
++      drop_released();
++      if (entries && _on_release.size() >= entries - 1) {
++        const cycle_type free_at = _on_release[_on_release.size() - (entries - 1)];
++        _on_limit_wait += free_at - front->start_cycle;
++        front->start_cycle = free_at;
++        drop_released();
++      }
++      _on_release.push_back(front->start_cycle + 2 * _config.core_config[_id].core_height + 1 + MAX(front->compute_size, 4));
++      _on_max_in_flight = MAX(_on_max_in_flight, _on_release.size());
+       front->finish_cycle = front->start_cycle + get_inst_compute_cycles(front);
+       // open-npu：只記錄，不影響計時
+       if (_on_gemm_count == 0) _on_first_issue = _core_cycle;
+@@ -190,4 +215,6 @@
+                _stat_systolic_preload_issue_count);
+   spdlog::info("[OPENNPU] CORE {} gemm_count {} macs {} first_issue {} last_finish {} core_cycles {}", _id,
+                _on_gemm_count, _on_macs, _on_first_issue, _on_last_finish, _core_cycle);
++  spdlog::info("[OPENNPU] LIMIT core {} tag_queue_entries {} merge_rows {} max_in_flight {} limit_wait {}", _id,
++               _config.core_config[_id].tag_queue_entries, (int)_config.core_config[_id].merge_rows, _on_max_in_flight, _on_limit_wait);
+ }
+\ No newline at end of file
+--- a/src/SystolicWS.h
++++ b/src/SystolicWS.h
+@@ -14,5 +14,8 @@
+   // open-npu：只記錄，不影響計時
+   uint64_t _on_gemm_count = 0, _on_macs = 0;
+   cycle_type _on_first_issue = 0, _on_last_finish = 0;
++  // open-npu：還沒讓出 tag queue 的運算指令，各在哪個 cycle 讓出
++  std::deque<cycle_type> _on_release;
++  uint64_t _on_max_in_flight = 0, _on_limit_wait = 0;
+   cycle_type get_vector_compute_cycles(std::unique_ptr<Instruction>& inst);
+ };
+\ No newline at end of file
+--- a/src/operations/Attention.cc
++++ b/src/operations/Attention.cc
+@@ -415,26 +415,51 @@
+         .operand_id = _INPUT_OPERAND + 2,  // value
+     }));
+      // -- compute -- //     
++    /* open-npu：同一塊 weight 要算的運算指令。原本是每個 query head 一個指令，列數不限。
++       merge_rows：幾個 head 接成一長串，每 D 列一個指令。只設 tag_queue_entries：每個 head 各自每 D 列一個指令，因為 Gemmini 一個指令最多 D 列。
++       heads 是這個指令算到的 head；first_use 是這塊 weight 中第一次用到的 head。運算指令依序送出，同一個 head 的後幾段不必再檢查來源是否就緒，
++       否則 l*v 的結果寫回同一個位址，後一段會等前一段算完 */
++    struct Command { uint32_t rows; std::vector<int> heads, first_use; };
++    std::vector<Command> commands;
++    const uint32_t dim = _config.core_config[target_core].core_height;
++    const bool merge = _config.core_config[target_core].merge_rows;
++    const uint32_t string_rows = merge ? num_heads * q_len : q_len;  // 接在一起的列數
++    const uint32_t max_rows = merge || _config.core_config[target_core].tag_queue_entries ? dim : q_len;
++    int used_heads = 0;
++    for (int first_head = 0; first_head < num_heads; first_head += string_rows / q_len)
++      for (uint32_t row = 0; row < string_rows; row += max_rows) {
++        Command c{.rows = std::min(max_rows, string_rows - row)};
++        for (int h = first_head + row / q_len; h <= first_head + (row + c.rows - 1) / q_len; h++) {
++          c.heads.push_back(h);
++          if (h >= used_heads) { c.first_use.push_back(h); used_heads = h + 1; }
++        }
++        commands.push_back(c);
++      }
++    auto logit_addr = [&](int h) { return (addr_type)(sram_logit_base + h * (q_len * seq_len) * _config.precision); };
++    auto other_dests = [&](const Command& c) {
++      std::vector<addr_type> dests;
++      for (size_t i = 1; i < c.heads.size(); i++) dests.push_back(logit_addr(c.heads[i]));
++      return dests;
++    };
+     // GEMM (q*k -> l)
+     for(int sitr = 0; sitr < seq_len; sitr+=_config.core_config[target_core].core_height) {
+         int s_loop = std::min(seq_len - sitr, _config.core_config[target_core].core_height);
+         for(int kitr = 0; kitr < _dk; kitr+=_config.core_config[target_core].core_height) {
+             int k_loop = std::min(_dk - kitr, _config.core_config[target_core].core_height);
+-                for (int h_ofs = 0; h_ofs < num_heads; h_ofs++) {
+-                Opcode op = h_ofs == 0 ? Opcode::GEMM_PRELOAD : Opcode::GEMM;
+-                int h_idx = head_idx + h_ofs;
+-                addr_type sram_q_ofs = sram_query_base + h_ofs * (q_len * _dk) * _config.precision;
+-                addr_type sram_l_ofs = sram_logit_base + h_ofs * (q_len * seq_len) * _config.precision;
+-                addr_type sram_logits_offset = sram_l_ofs + num_heads * (q_len * seq_len) * _config.precision;
++            for (const Command& c : commands) {
++                std::vector<addr_type> srcs;
++                for (int h : c.heads) srcs.push_back(sram_query_base + h * (q_len * _dk) * _config.precision);
++                srcs.push_back(sram_k_ofs);
+                 tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
+-                    .opcode = op,
+-                    .dest_addr = sram_l_ofs,
++                    .opcode = &c == &commands.front() ? Opcode::GEMM_PRELOAD : Opcode::GEMM,
++                    .dest_addr = logit_addr(c.heads.front()),
+                     .size =  q_len * _config.precision / _config.dram_req_size,
+-                    .compute_size = q_len,
+-                    .src_addrs = std::vector<addr_type>{sram_q_ofs, sram_k_ofs},
++                    .compute_size = c.rows,
++                    .src_addrs = srcs,
+                     .tile_m = static_cast<unsigned int>(s_loop),
+                     .tile_k = static_cast<unsigned int>(k_loop),
+-                    .tile_n = static_cast<unsigned int>(q_len)
++                    .tile_n = c.rows,
++                    .more_dests = other_dests(c)
+                 }));
+             }
+         }
+@@ -516,19 +541,21 @@
+         int k_loop = std::min(_dk - kitr, _config.core_config[target_core].core_height);
+         for(int sitr = 0; sitr < seq_len; sitr+=_config.core_config[target_core].core_height) {
+             int s_loop = std::min(seq_len - sitr, _config.core_config[target_core].core_height);
+-            for (int h_ofs = 0; h_ofs < num_heads; h_ofs++) {
+-                Opcode op = h_ofs == 0 ? Opcode::GEMM_PRELOAD : Opcode::GEMM;
+-                addr_type sram_l_ofs = sram_logit_base + h_ofs * (q_len * seq_len) * _config.precision;
++            for (const Command& c : commands) {
++                std::vector<addr_type> srcs;
++                for (int h : c.first_use) srcs.push_back(logit_addr(h));
++                srcs.push_back(sram_v_ofs);
+                 tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
+-                    .opcode = op,
+-                    .dest_addr = sram_l_ofs,
++                    .opcode = &c == &commands.front() ? Opcode::GEMM_PRELOAD : Opcode::GEMM,
++                    .dest_addr = logit_addr(c.heads.front()),
+                     .size = q_len * _config.precision / _config.dram_req_size,
+-                    .compute_size = q_len,
+-                    .src_addrs = std::vector<addr_type>{sram_l_ofs, sram_v_ofs},
++                    .compute_size = c.rows,
++                    .src_addrs = srcs,
+                     .tile_m = static_cast<unsigned int>(k_loop),
+                     .tile_k = static_cast<unsigned int>(s_loop),
+-                    .tile_n = static_cast<unsigned int>(q_len),
+-                    .src_from_accum = true
++                    .tile_n = c.rows,
++                    .src_from_accum = true,
++                    .more_dests = other_dests(c)
+                 }));
+             }
+         }
+--- a/src/operations/Conv.cc
++++ b/src/operations/Conv.cc
+@@ -42,6 +42,8 @@
+       _group = attribute.i();
+     } else if (attribute.name() == "open_npu_flatten_kernel") {  // open-npu
+       _flatten_kernel = attribute.i();
++    } else if (attribute.name() == "open_npu_conv_mode") {  // open-npu
++      _conv_mode = attribute.i();
+     } else if (attribute.name() == "pool") {
+       _pool_fused = true;
+       _pool_type = attribute.s();
+--- a/src/operations/Conv.h
++++ b/src/operations/Conv.h
+@@ -53,5 +53,6 @@
+     std::vector<uint32_t> _pool_strides;
+     std::vector<uint32_t> _pool_pads;  
+     bool _flatten_kernel = false;  // open-npu：見 ConvWS.cc
++    int _conv_mode = 0;            // open-npu：1 是 LoopConv 的指令順序，2 是 1x1 當成一長列的矩陣乘法；見 ConvWS.cc
+ 
+ };
+\ No newline at end of file
+--- a/src/operations/ConvWS.cc
++++ b/src/operations/ConvWS.cc
+@@ -404,6 +404,67 @@
+             }
+       }
+     }
++  } else if (_conv_mode) {
++    /* open-npu：Gemmini 的指令產生方式。只改運算指令，DRAM 讀寫不變。
++       迴圈順序照 LoopConv.scala 的 LoopConvExecute：輸出 channel、kernel 列、kernel 行、輸入 channel、輸出列、輸出行。
++       切塊切的是 P 方向，所以一列輸出沿 Q 方向（kernel 的 S），列數是 P 方向（kernel 的 R）。
++       kernel 同一列可以一起填進陣列的像素數同 gemmini.h 的 max_pixels_per_row，用這一塊的輸入 channel 數計算 */
++    assert(!_pool_fused && mapping.tile_in_loop.N == 1);
++    int s_end = std::min(mapping.tile_in_loop.S, mapping.total_loop.S - tout_s_offset);
++    int r_end = std::min(mapping.tile_in_loop.R, mapping.total_loop.R - tout_r_offset);
++    int c_end = std::min(mapping.tile_in_loop.C, mapping.total_loop.C - tout_c_offset);
++    int q_end = std::min(mapping.tile_in_loop.Q, mapping.total_loop.Q - tout_q_offset);
++    int p_end = std::min(mapping.tile_in_loop.P, mapping.total_loop.P - tout_p_offset);
++    int m_end = std::min(mapping.tile_in_loop.M, mapping.total_loop.M - tout_m_offset);
++    /* 同一塊 weight 要算的運算指令：各算幾個像素、寫到 accumulator 的哪幾段（分段和 MOVOUT 相同） */
++    struct Command { int pixels; std::set<std::pair<int, int>> parts; };
++    std::vector<Command> commands;
++    auto add = [&](int first, int pixels) {
++      Command c{pixels};
++      for (int i = first; i < first + pixels; i++) c.parts.insert({i % q_end / loop_size * loop_size, i / q_end / loop_size * loop_size});
++      commands.push_back(c);
++    };
++    if (_conv_mode == 2) {  // 1x1：所有像素接成一長列，每 D 個一個指令
++      assert(mapping.total_loop.S == 1 && mapping.total_loop.R == 1);
++      for (int i = 0; i < p_end * q_end; i += loop_size) add(i, std::min(loop_size, p_end * q_end - i));
++    } else if (_config.core_config[target_core].merge_rows && q_end < loop_size) {  // 合併連續的整列，總數不超過 D
++      int rows = loop_size / q_end;
++      for (int P = 0; P < p_end; P += rows) add(P * q_end, std::min(rows, p_end - P) * q_end);
++    } else {  // 一個指令算一列輸出中的最多 D 個像素
++      for (int P = 0; P < p_end; P++)
++        for (int Q = 0; Q < q_end; Q += loop_size) add(P * q_end + Q, std::min(loop_size, q_end - Q));
++    }
++    int merged = c_end > loop_size ? 1 : std::min(s_end, loop_size / c_end);
++    int c_blocks = (c_end + loop_size - 1) / loop_size;
++    for (int Ms = 0; Ms < m_end; Ms += loop_size)
++      for (int Rs = 0; Rs < r_end; Rs++)
++        for (int Ss = 0; Ss < s_end; Ss += merged)
++          for (int Cs = 0; Cs < c_end; Cs += loop_size) {
++            int kernel_pixels = std::min(merged, s_end - Ss);
++            std::vector<addr_type> srcs{act_sp_base_addr};
++            for (int s = Ss; s < Ss + kernel_pixels; s++) {  // weight 在 scratchpad 的位置，和上面載入時相同
++              int idx = ((Ms / loop_size * s_end + s) * r_end + Rs) * c_blocks + Cs / loop_size;
++              srcs.push_back(_config.align_address(weight_sp_base_addr + loop_size * loop_size *
++                  (idx * (mapping.tile_in_loop.S * mapping.tile_in_loop.R) + s * mapping.tile_in_loop.R + Rs)));
++            }
++            for (size_t i = 0; i < commands.size(); i++) {
++              std::set<addr_type> dests;
++              for (auto [Qs, Ps] : commands[i].parts)
++                dests.insert(_config.align_address(ACCUM_SPAD_BASE + make_activation_address(0, Qs, Ps, Ms,
++                    std::vector<uint32_t>{mapping.tile_in_loop.N, mapping.tile_in_loop.Q, mapping.tile_in_loop.P, mapping.tile_in_loop.M})));
++              uint32_t pixels = commands[i].pixels;
++              tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
++                  .opcode = i == 0 ? Opcode::GEMM_PRELOAD : Opcode::GEMM,
++                  .dest_addr = *dests.begin(),
++                  .size = pixels * _config.precision / _config.dram_req_size,
++                  .compute_size = pixels,
++                  .src_addrs = srcs,
++                  .tile_m = (uint32_t)std::min(loop_size, m_end - Ms),
++                  .tile_k = (uint32_t)(std::min(loop_size, c_end - Cs) * kernel_pixels),
++                  .tile_n = pixels,
++                  .more_dests = std::vector<addr_type>(std::next(dests.begin()), dests.end())}));
++            }
++          }
+   } else
+   for (int Ms = 0; Ms < mapping.tile_in_loop.M && Ms + tout_m_offset < mapping.total_loop.M; Ms += loop_size) {
+     int m_loop = std::min(mapping.total_loop.M - tout_m_offset - Ms, static_cast<unsigned int>(loop_size));

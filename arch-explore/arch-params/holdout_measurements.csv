@@ -1,0 +1,13 @@
+case,array_dim,t1_cycles,loop_to_lastacc_cycles,tagq_full_cycles,runs_identical,checker,log
+p4d_3x3_w20,64,37018,36958,29717,yes,PASS,.work/p4d/rtl/logs/run1/scale64_p4d_3x3_w20_host.log
+p4d_3x3_w20,128,17616,17556,14327,yes,PASS,.work/p4d/rtl/logs/run1/scale128_p4d_3x3_w20_host.log
+p4d_3x3s2_w10,64,24122,24060,17352,yes,PASS,.work/p4d/rtl/logs/run1/scale64_p4d_3x3s2_w10_host.log
+p4d_3x3s2_w10,128,12081,12020,8946,yes,PASS,.work/p4d/rtl/logs/run1/scale128_p4d_3x3s2_w10_host.log
+p4d_5x5_w40,64,25462,25402,3600,yes,PASS,.work/p4d/rtl/logs/run1/scale64_p4d_5x5_w40_host.log
+p4d_5x5_w40,128,11884,11824,9306,yes,PASS,.work/p4d/rtl/logs/run1/scale128_p4d_5x5_w40_host.log
+p4d_3x3_w65,64,18428,18363,12096,yes,PASS,.work/p4d/rtl/logs/run1/scale64_p4d_3x3_w65_host.log
+p4d_3x3_w65,128,6302,6241,4026,yes,PASS,.work/p4d/rtl/logs/run1/scale128_p4d_3x3_w65_host.log
+p4d_1x1_4x1,64,15336,15281,14613,yes,PASS,.work/p4d/rtl/logs/run1/scale64_p4d_1x1_4x1_host.log
+p4d_1x1_4x1,128,7735,7680,7268,yes,PASS,.work/p4d/rtl/logs/run1/scale128_p4d_1x1_4x1_host.log
+p4d_1x1_w40,64,13809,13754,1792,yes,PASS,.work/p4d/rtl/logs/run1/scale64_p4d_1x1_w40_host.log
+p4d_1x1_w40,128,5825,5770,3736,yes,PASS,.work/p4d/rtl/logs/run1/scale128_p4d_1x1_w40_host.log
