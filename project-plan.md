@@ -373,7 +373,7 @@ open-npu/
 │   │   ├── rtl_monitor/     接在 P3 RTL 上的 monitor
 │   │   └── tools/  cmake/   頻寬測試程式、取代 conan 的設定
 │   ├── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
-│   └── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次已固定預測、還沒有量）、掃描（待建立）、架構規格（待建立）；結論與限制見它的 README.md
+│   └── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查程式（sweep.py、check.py；還沒有掃描）、架構規格（待產生）；結論與限制見它的 README.md
 │       └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待；negative/ 給 negative test 用
 └── .work/                   下載、編譯產物、log；不進版控
 ```
