@@ -8,7 +8,7 @@ Hands-on exploration of open-source NPUs: a survey of what exists, a virtual pla
 |---|---|---|
 | [`docs/survey/`](docs/survey/) | Survey of 157 open-source NPU projects: strengths, weaknesses, licences and use cases. 28 are covered in detail | Done |
 | [`vp/`](vp/) | Virtual platform: Arm Cortex-A53 (QEMU) + Google Coral NPU (instruction-set simulator), connected in SystemC/TLM-2.0 with qbox. Runs ResNet-8 on CIFAR-10 | Done |
-| [`arch-explore/`](arch-explore/) | Gemmini RTL at 16×16 and 32×32 compared with SCALE-Sim estimates | RTL comparison, bandwidth estimates and HBM2 simulation done |
+| [`arch-explore/`](arch-explore/) | Gemmini RTL from 16×16 to 128×128, used to check cycle estimates from SCALE-Sim, formulas and ONNXim | RTL comparison, bandwidth estimates, HBM2 simulation and large-array RTL check done; architecture parameters next |
 
 Most documents in this repository are written in Traditional Chinese.
 
@@ -54,20 +54,29 @@ The question: how far can SCALE-Sim be trusted when comparing array sizes? The e
 
 **Memory bandwidth (formula estimates, 1 GHz and INT8 assumed).** For Llama 3 8B decode at batch 1, the array needs about as many bytes per cycle as its side length: 16 GB/s at 16×16 and 127 GB/s at 128×128. One HBM2 stack (256 GB/s peak) is therefore enough for one 128×128 array, but loading weights into the array becomes the limit: each step up in array size has 4× the PEs and runs decode only about 2× faster. See [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md) (in Chinese).
 
-**HBM2 simulation.** ONNXim now passes calibration against the same RTL, after two fixes: the time of the first weight load (set from the 16×16 and 32×32 RTL; assumed for larger arrays) and the memory addresses of convolutions. Llama 3 8B and ResNet-50 (INT8, 1 GHz assumed) have now been simulated on HBM2 and compared with the formula estimates.
+**HBM2 simulation.** ONNXim now passes calibration against the same RTL, after two fixes: the time of the first weight load (set from the 16×16 and 32×32 RTL, later confirmed at 64×64 and 128×128) and the memory addresses of convolutions. Llama 3 8B and ResNet-50 (INT8, 1 GHz assumed) have now been simulated on HBM2 and compared with the formula estimates.
 
 - Decode runs about 2× faster per step in array size, as estimated: 2.1, 4.2, 8.3 and 16.5 tokens/s at batch 1 from 16×16 to 128×128.
 - One HBM2 stack is enough for one 128×128 array: a second stack plus a DMA twice as wide makes the LLM less than 3% faster and ResNet-50 4–10% faster.
 - A 512 KiB accumulator is enough (within 2.3% of 1 MiB). With 256 KiB and ONNXim's built-in tiling, a 512-token prefill is 17% slower; a different tiling removes that loss, so it is not evidence that a second stack is needed.
 - With a 16-byte/cycle DMA, larger arrays do not speed up decode, as estimated. Prefill still improves up to 64×64.
 - The formulas underestimated prefill: they left out softmax and assumed better reuse of on-chip data than ONNXim's tiling achieves.
-- For ResNet-50, going from 64×64 to 128×128 helps by an amount that depends on how the hardware runs convolutions: 1.5× if weights are loaded once per kernel position, 2.3× if the kernel is flattened to fill the array (the formulas gave 2.4–2.7×).
+- For ResNet-50, going from 64×64 to 128×128 helps by an amount that depends on how the hardware runs convolutions: 1.5× if weights are loaded once per kernel position, 2.3× if the kernel is flattened to fill the array (the formulas gave 2.4–2.7×). Neither figure applies to Gemmini's own convolution unit; see the RTL check below.
 - At 128×128, a 256-byte/cycle DMA suits both models: with 128, decode at batch 32 is 14% slower and ResNet-50 up to 12% slower.
 - A 1 MiB scratchpad is enough with ONNXim's built-in tiling, except for a 2048-token prefill, which needs a different tiling. With 256 KiB the built-in tiling is 1.7–2.8× slower, but a different tiling with weights stored contiguously brings that to 1.00–1.11×. So these runs do not show that the hardware needs 1 MiB. They do not show that 256 KiB is enough either, because ONNXim does not model scratchpad bank conflicts.
 
-Results for 64×64 and 128×128 have no RTL to check against. Absolute decode times are optimistic; prefill has errors in both directions. Convolution, attention and softmax timing has not been checked against RTL at any size. See [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) (in Chinese).
+Absolute decode times are optimistic; prefill has errors in both directions. See [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) (in Chinese).
 
-**Limits.** RTL was measured only at 16×16 and 32×32, so nothing is verified for larger arrays, and the end-to-end numbers do not apply to high-bandwidth designs such as HBM. Full results and causes are in [`arch-explore/README.md`](arch-explore/README.md) (Traditional Chinese).
+**RTL check at 64×64 and 128×128 (compute time only).** Unmodified Gemmini RTL was measured from 16×16 to 128×128. The predictions and pass limits were fixed beforehand.
+
+- **Matrix multiplication: the estimates hold.** At 64×64 and 128×128 the formula is within 3.6% and ONNXim within 1.9%, so the compute side of the LLM results stands. Three very small cases at 16×16 and 32×32 miss the 5% limit by a constant 8 cycles, as was known in advance.
+- **Convolution: the earlier Gemmini estimate was wrong for large arrays.** 17 of 44 points miss the 10% limit, by up to 61%. Gemmini's array holds only about 5 compute commands at a time, and its convolution unit issues one command per output row, so narrow images leave a large array idle. A formula with this limit, also fixed before the measurement, is within 2% on all 44 points.
+- **ResNet-50 on Gemmini, compute only:** 128×128 needs about 0.88 ms per image at 1 GHz, not 0.57 ms, and is about 2.09× faster than 64×64, not 2.44×. This follows Gemmini's own ResNet-50 program, which runs stride-1 1×1 layers as matrix multiplication, so the limit does not affect them. If every convolution used the convolution unit, it would be 1.06 ms and 1.96×. These are per-layer formulas checked against RTL; the whole network was not run on RTL.
+- **This is a limit of the current Gemmini design, not of 128×128 arrays.** For two 1×1 layers, passing the image as one long row, which has the same effect as running them as matrix multiplication, made the same RTL 2.8–3.0× faster at 128×128. The 3×3 layers and one stride-2 1×1 layer still hit the limit. The next stage compares ways to remove the limit; until then the case for 128×128 is supported for LLMs but open for ResNet-50.
+
+See [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md) (in Chinese).
+
+**Limits.** Above 32×32, only compute time has been measured on RTL. End-to-end time with HBM, attention and softmax have not been checked against RTL at any size, and the end-to-end RTL numbers do not apply to high-bandwidth designs such as HBM. Full results and causes are in [`arch-explore/README.md`](arch-explore/README.md) (Traditional Chinese).
 
 ## Project documents
 

@@ -12,7 +12,7 @@ def blocks(D, M, K, N): return up(M, D) * up(K, D) * up(N, D)
 
 
 def t1(D, M, K, N):
-    """P3 的 WS 修正公式。只在 D=16、32 對過 RTL；64、128 是假設。"""
+    """P3 的 WS 修正公式。矩陣乘法在 D=16～128 都對過 RTL（P3、P5a）；卷積沒有。"""
     last = max(M - (up(M, D) - 1) * D, 4)
     return blocks(D, M, K, N) * D + last + 2 * D + 25
 

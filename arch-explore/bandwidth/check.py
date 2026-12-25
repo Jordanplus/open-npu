@@ -171,7 +171,7 @@ def chk_reference(rows):
     for r in rows:
         w, D, s = r['workload'], int(r['array_dim']), int(r['spad_kib']); k = tuple(r[c] for c in KEY); bank = int(r['one_bank_cycles'])
         if int(r['compute_cycles']) != ref_compute(w, D): bad.append(f"{k} compute_cycles {r['compute_cycles']}，獨立算式 {ref_compute(w, D)}")
-        if r['rtl_verified_array'] != ('yes' if D <= 32 else 'no'): bad.append(f'{k} rtl_verified_array 不對')
+        if r['rtl_verified_array'] != ('no' if w == 'resnet50' else 'yes'): bad.append(f'{k} rtl_verified_array 不對')
         for side in ('lower', 'upper'):
             want = f"{int(w.rsplit('-b', 1)[1]) * 1e9 / int(r['total_cycles_' + side]):.3f}" if '-decode' in w else ''
             if r['tokens_per_s_at_' + side] != want: bad.append(f"{k} tokens_per_s_at_{side} {r['tokens_per_s_at_' + side]}，獨立算式 {want}")

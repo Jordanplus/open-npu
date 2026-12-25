@@ -16,6 +16,10 @@ cd arch-explore/gemmini
 TIMEOUT_S=1800 ./run_test.sh 16 <ELF> [log 檔]     # 結束碼 0 = 程式以 exit(0) 結束
 ```
 
+環境變數 `AE_SET` 選擇哪一組 RTL，`build_sim.sh`、`build_test.sh`、`run_test.sh`、`check_header.sh` 都適用：
+不設（或 `p3`）是本檔說明的 16x16、32x32；`AE_SET=scale` 是 P5a 的 16x16～128x128（scratchpad 1 MiB、accumulator 512 KiB），
+在 chipyard 的副本 `.work/gemmini/chipyard-big` 裡建置，不動 P3 的模擬器，說明見 [`../rtl-scale/README.md`](../rtl-scale/README.md)。
+
 ## 檔案
 
 | 檔案 | 用途 |

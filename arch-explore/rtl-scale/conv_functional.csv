@@ -1,0 +1,189 @@
+case,array_dim,rtl,compared_by,injected_error,result,checker,log
+fn_7x7s2,16,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_7x7s2_cpu.log
+fn_3x3,16,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_cpu.log
+fn_3x3s2,16,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3s2_cpu.log
+fn_1x1,16,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1_cpu.log
+fn_1x1s2,16,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1s2_cpu.log
+fn_5x5,16,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_5x5_cpu.log
+fn_tiny,16,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_tiny_cpu.log
+fn_3x3,16,p3,cpu,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_cpu_inj1.log
+fn_1x1,16,p3,cpu,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1_cpu_inj1.log
+fn_3x3s2,16,p3,cpu,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3s2_cpu_inj2.log
+fn_3x3,16,p3,cpu,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_cpu_inj2.log
+fn_1x1s2,16,p3,cpu,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1s2_cpu_inj2.log
+fn_7x7s2,16,p3,cpu,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_7x7s2_cpu_inj3.log
+fn_3x3,16,p3,cpu,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_cpu_inj3.log
+fn_7x7s2,16,p3,cpu,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_7x7s2_cpu_inj4.log
+fn_3x3,16,p3,cpu,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_cpu_inj4.log
+fn_3x3s2,16,p3,cpu,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3s2_cpu_inj4.log
+fn_3x3,16,p3,cpu,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_cpu_inj5.log
+fn_1x1,16,p3,cpu,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1_cpu_inj5.log
+fn_7x7s2,16,p3,cpu,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_7x7s2_cpu_inj6.log
+fn_3x3,16,p3,cpu,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_cpu_inj6.log
+fn_3x3s2,16,p3,cpu,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3s2_cpu_inj6.log
+fn_7x7s2,16,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_7x7s2_host.log
+fn_3x3,16,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_host.log
+fn_3x3s2,16,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3s2_host.log
+fn_1x1,16,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1_host.log
+fn_1x1s2,16,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1s2_host.log
+fn_5x5,16,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_5x5_host.log
+fn_tiny,16,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_tiny_host.log
+fn_3x3,16,p3,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_host_inj1.log
+fn_1x1,16,p3,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1_host_inj1.log
+fn_3x3s2,16,p3,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3s2_host_inj2.log
+fn_3x3,16,p3,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_host_inj2.log
+fn_1x1s2,16,p3,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1s2_host_inj2.log
+fn_7x7s2,16,p3,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_7x7s2_host_inj3.log
+fn_3x3,16,p3,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_host_inj3.log
+fn_7x7s2,16,p3,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_7x7s2_host_inj4.log
+fn_3x3,16,p3,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_host_inj4.log
+fn_3x3s2,16,p3,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3s2_host_inj4.log
+fn_3x3,16,p3,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_host_inj5.log
+fn_1x1,16,p3,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1_host_inj5.log
+fn_7x7s2,16,p3,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_7x7s2_host_inj6.log
+fn_3x3,16,p3,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_host_inj6.log
+fn_3x3s2,16,p3,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3s2_host_inj6.log
+fn_3x3,16,p3,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_3x3_host_inj7.log
+fn_1x1,16,p3,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/p316_fn_1x1_host_inj7.log
+fn_7x7s2,32,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_7x7s2_cpu.log
+fn_3x3,32,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_cpu.log
+fn_3x3s2,32,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3s2_cpu.log
+fn_1x1,32,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1_cpu.log
+fn_1x1s2,32,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1s2_cpu.log
+fn_5x5,32,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_5x5_cpu.log
+fn_tiny,32,p3,cpu,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_tiny_cpu.log
+fn_3x3,32,p3,cpu,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_cpu_inj1.log
+fn_1x1,32,p3,cpu,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1_cpu_inj1.log
+fn_3x3s2,32,p3,cpu,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3s2_cpu_inj2.log
+fn_3x3,32,p3,cpu,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_cpu_inj2.log
+fn_1x1s2,32,p3,cpu,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1s2_cpu_inj2.log
+fn_7x7s2,32,p3,cpu,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_7x7s2_cpu_inj3.log
+fn_3x3,32,p3,cpu,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_cpu_inj3.log
+fn_7x7s2,32,p3,cpu,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_7x7s2_cpu_inj4.log
+fn_3x3,32,p3,cpu,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_cpu_inj4.log
+fn_3x3s2,32,p3,cpu,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3s2_cpu_inj4.log
+fn_3x3,32,p3,cpu,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_cpu_inj5.log
+fn_1x1,32,p3,cpu,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1_cpu_inj5.log
+fn_7x7s2,32,p3,cpu,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_7x7s2_cpu_inj6.log
+fn_3x3,32,p3,cpu,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_cpu_inj6.log
+fn_3x3s2,32,p3,cpu,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3s2_cpu_inj6.log
+fn_7x7s2,32,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_7x7s2_host.log
+fn_3x3,32,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_host.log
+fn_3x3s2,32,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3s2_host.log
+fn_1x1,32,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1_host.log
+fn_1x1s2,32,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1s2_host.log
+fn_5x5,32,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_5x5_host.log
+fn_tiny,32,p3,host,,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_tiny_host.log
+fn_3x3,32,p3,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_host_inj1.log
+fn_1x1,32,p3,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1_host_inj1.log
+fn_3x3s2,32,p3,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3s2_host_inj2.log
+fn_3x3,32,p3,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_host_inj2.log
+fn_1x1s2,32,p3,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1s2_host_inj2.log
+fn_7x7s2,32,p3,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_7x7s2_host_inj3.log
+fn_3x3,32,p3,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_host_inj3.log
+fn_7x7s2,32,p3,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_7x7s2_host_inj4.log
+fn_3x3,32,p3,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_host_inj4.log
+fn_3x3s2,32,p3,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3s2_host_inj4.log
+fn_3x3,32,p3,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_host_inj5.log
+fn_1x1,32,p3,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1_host_inj5.log
+fn_7x7s2,32,p3,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_7x7s2_host_inj6.log
+fn_3x3,32,p3,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_host_inj6.log
+fn_3x3s2,32,p3,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3s2_host_inj6.log
+fn_3x3,32,p3,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_3x3_host_inj7.log
+fn_1x1,32,p3,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/p332_fn_1x1_host_inj7.log
+fn_7x7s2,16,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_7x7s2_host.log
+fn_3x3,16,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3_host.log
+fn_3x3s2,16,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3s2_host.log
+fn_1x1,16,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_1x1_host.log
+fn_1x1s2,16,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_1x1s2_host.log
+fn_5x5,16,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_5x5_host.log
+fn_tiny,16,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_tiny_host.log
+fn_3x3,16,scale,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3_host_inj1.log
+fn_1x1,16,scale,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_1x1_host_inj1.log
+fn_3x3s2,16,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3s2_host_inj2.log
+fn_3x3,16,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3_host_inj2.log
+fn_1x1s2,16,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_1x1s2_host_inj2.log
+fn_7x7s2,16,scale,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_7x7s2_host_inj3.log
+fn_3x3,16,scale,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3_host_inj3.log
+fn_7x7s2,16,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_7x7s2_host_inj4.log
+fn_3x3,16,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3_host_inj4.log
+fn_3x3s2,16,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3s2_host_inj4.log
+fn_3x3,16,scale,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3_host_inj5.log
+fn_1x1,16,scale,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_1x1_host_inj5.log
+fn_7x7s2,16,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_7x7s2_host_inj6.log
+fn_3x3,16,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3_host_inj6.log
+fn_3x3s2,16,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3s2_host_inj6.log
+fn_3x3,16,scale,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_3x3_host_inj7.log
+fn_1x1,16,scale,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/scale16_fn_1x1_host_inj7.log
+fn_7x7s2,32,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_7x7s2_host.log
+fn_3x3,32,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3_host.log
+fn_3x3s2,32,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3s2_host.log
+fn_1x1,32,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_1x1_host.log
+fn_1x1s2,32,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_1x1s2_host.log
+fn_5x5,32,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_5x5_host.log
+fn_tiny,32,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_tiny_host.log
+fn_3x3,32,scale,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3_host_inj1.log
+fn_1x1,32,scale,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_1x1_host_inj1.log
+fn_3x3s2,32,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3s2_host_inj2.log
+fn_3x3,32,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3_host_inj2.log
+fn_1x1s2,32,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_1x1s2_host_inj2.log
+fn_7x7s2,32,scale,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_7x7s2_host_inj3.log
+fn_3x3,32,scale,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3_host_inj3.log
+fn_7x7s2,32,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_7x7s2_host_inj4.log
+fn_3x3,32,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3_host_inj4.log
+fn_3x3s2,32,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3s2_host_inj4.log
+fn_3x3,32,scale,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3_host_inj5.log
+fn_1x1,32,scale,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_1x1_host_inj5.log
+fn_7x7s2,32,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_7x7s2_host_inj6.log
+fn_3x3,32,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3_host_inj6.log
+fn_3x3s2,32,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3s2_host_inj6.log
+fn_3x3,32,scale,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_3x3_host_inj7.log
+fn_1x1,32,scale,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/scale32_fn_1x1_host_inj7.log
+fn_7x7s2,64,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_7x7s2_host.log
+fn_3x3,64,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3_host.log
+fn_3x3s2,64,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3s2_host.log
+fn_1x1,64,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_1x1_host.log
+fn_1x1s2,64,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_1x1s2_host.log
+fn_5x5,64,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_5x5_host.log
+fn_tiny,64,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_tiny_host.log
+fn_3x3,64,scale,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3_host_inj1.log
+fn_1x1,64,scale,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_1x1_host_inj1.log
+fn_3x3s2,64,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3s2_host_inj2.log
+fn_3x3,64,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3_host_inj2.log
+fn_1x1s2,64,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_1x1s2_host_inj2.log
+fn_7x7s2,64,scale,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_7x7s2_host_inj3.log
+fn_3x3,64,scale,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3_host_inj3.log
+fn_7x7s2,64,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_7x7s2_host_inj4.log
+fn_3x3,64,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3_host_inj4.log
+fn_3x3s2,64,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3s2_host_inj4.log
+fn_3x3,64,scale,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3_host_inj5.log
+fn_1x1,64,scale,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_1x1_host_inj5.log
+fn_7x7s2,64,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_7x7s2_host_inj6.log
+fn_3x3,64,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3_host_inj6.log
+fn_3x3s2,64,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3s2_host_inj6.log
+fn_3x3,64,scale,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_3x3_host_inj7.log
+fn_1x1,64,scale,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/scale64_fn_1x1_host_inj7.log
+fn_7x7s2,128,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_7x7s2_host.log
+fn_3x3,128,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3_host.log
+fn_3x3s2,128,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3s2_host.log
+fn_1x1,128,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_1x1_host.log
+fn_1x1s2,128,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_1x1s2_host.log
+fn_5x5,128,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_5x5_host.log
+fn_tiny,128,scale,host,,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_tiny_host.log
+fn_3x3,128,scale,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3_host_inj1.log
+fn_1x1,128,scale,host,期望值改錯 1 bit,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_1x1_host_inj1.log
+fn_3x3s2,128,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3s2_host_inj2.log
+fn_3x3,128,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3_host_inj2.log
+fn_1x1s2,128,scale,host,stride 給錯,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_1x1s2_host_inj2.log
+fn_7x7s2,128,scale,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_7x7s2_host_inj3.log
+fn_3x3,128,scale,host,padding 給錯，影像偏一行,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3_host_inj3.log
+fn_7x7s2,128,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_7x7s2_host_inj4.log
+fn_3x3,128,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3_host_inj4.log
+fn_3x3s2,128,scale,host,漏算 kernel 的最後一個位置,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3s2_host_inj4.log
+fn_3x3,128,scale,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3_host_inj5.log
+fn_1x1,128,scale,host,量測時漏發運算,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_1x1_host_inj5.log
+fn_7x7s2,128,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_7x7s2_host_inj6.log
+fn_3x3,128,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3_host_inj6.log
+fn_3x3s2,128,scale,host,對照組：同樣分兩次算，但沒有漏,PASS,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3s2_host_inj6.log
+fn_3x3,128,scale,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_3x3_host_inj7.log
+fn_1x1,128,scale,host,量測時夾帶一筆和運算重疊的寫回,caught,PASS,.work/p5a/conv/logs/functional/scale128_fn_1x1_host_inj7.log

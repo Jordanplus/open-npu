@@ -9,13 +9,13 @@
 
 | 工具 | 版本 | 用途 | 階段 |
 |---|---|---|---|
-| Apple clang | 21.0.0 | 編譯 TLM 模組、MPACT、Verilator 模擬器、ONNXim | P2、P3、P4 |
+| Apple clang | 21.0.0 | 編譯 TLM 模組、MPACT、Verilator 模擬器、ONNXim | P2～P5 |
 | CMake / Ninja | 4.2.3 / 1.13.2 | 編譯 `coral_npu` TLM 模組、ONNXim | P2、P4 |
 | aarch64-elf-gcc | 16.1.0 | A53 裸機韌體 | P2 |
 | riscv64-elf-gcc | 16.1.0 | 只用在 `run_regression.sh --full` 的後端測試 | P2 |
-| Python | 3.15.2 | checker、影像包、量測資料、頻寬掃描（只用標準函式庫） | P2、P3、P4 |
+| Python | 3.15.2 | checker、影像包、量測資料、頻寬掃描（只用標準函式庫） | P2～P5 |
 | uv | 0.11.21 | 建立 ONNXim 的 venv | P4 |
-| Verilator | 5.054 | Gemmini RTL 模擬；Chipyard 指定的是 5.022，差異見 gemmini 的 README | P3、P4 |
+| Verilator | 5.054 | Gemmini RTL 模擬；Chipyard 指定的是 5.022，差異見 gemmini 的 README。128×128 的模擬器建置最多用約 9 GB 記憶體、55 分鐘（P5a） | P3～P5 |
 | dtc（Homebrew） | 1.8.1 | Chipyard 產生 device tree | P3 |
 | qbox | `v7.3.0-2-gdcd3471`，含本機修改（`~/claude_prjs/qbox`，只讀） | QEMU + SystemC 平台 | P2 |
 
@@ -37,7 +37,7 @@
 | ONNXim | commit `8599bee46b31`，加上 `arch-explore/onnxim/patches/`；macOS arm64 用 Apple clang 原生編譯與執行，不需要 VM 或 conan（上游只測過 Ubuntu 20.04） | NPU 與 HBM2 的 cycle 等級模擬 | `.work/onnxim/ONNXim/` |
 | boost / nlohmann_json / robin-hood-hashing | 1.79.0 / 3.11.2 / 3.11.5 | 編譯 ONNXim（取代 conan，檢查 SHA-256） | `.work/onnxim/deps/` |
 | spdlog / yaml-cpp / argparse | 1.11.0 / 0.7.0 / 2.9 | 編譯 ONNXim 內含的 ramulator2（檢查 commit） | `.work/onnxim/ONNXim/build/ext/` |
-| Python venv（ONNXim 用） | 3.13.12；套件版本在 `arch-explore/onnxim/requirements.lock.txt` | 寫 ONNX 檔 | `.work/onnxim/venv/` |
+| Python venv（ONNXim 用） | 3.13.12；套件版本在 `arch-explore/onnxim/requirements.lock.txt` | 寫 ONNX 檔；P5a 的卷積資料與結果比對用其中的 numpy | `.work/onnxim/venv/` |
 | 公開的 ResNet-50 ONNX 檔 | `onnx-community/resnet-50-ONNX` commit `b6ef686fe842`（檢查 SHA-256） | 核對模型形狀，不執行 | `.work/onnxim/public_model/` |
 
 ## 3. 考慮過、尚未安裝
@@ -63,4 +63,5 @@
 | `VP_NPU_CLK_NS` | 10 | NPU clock period，是平台的假設值，不是 Coral NPU 規格 |
 | `AE_ONNXIM_WORK` | `.work/onnxim` | ONNXim 與執行結果的位置 |
 | `AE_GEMMINI_WORK` | `.work/gemmini` | Chipyard 與模擬器的位置 |
+| `AE_SET` | `p3` | 選擇 Gemmini 的 RTL：`p3` 是 16×16、32×32；`scale` 是 P5a 的 16×16～128×128 |
 | `JOBS`、`RUNS`、`TIMEOUT_S` | 見 `run_measurements.sh` 檔頭 | RTL 量測的平行數、重跑次數、時間上限 |

@@ -1,0 +1,9 @@
+array,M,K,N,injected,failed_reps,mismatches,checker,log
+16x16,32,32,32,期望值改錯 1 bit,4,1,PASS,.work/p5a/logs/neg/scale16_32x32x32_inj1.log
+16x16,32,32,32,漏發最後一個 block,4,256,PASS,.work/p5a/logs/neg/scale16_32x32x32_inj2.log
+32x32,32,32,32,期望值改錯 1 bit,4,1,PASS,.work/p5a/logs/neg/scale32_32x32x32_inj1.log
+32x32,32,32,32,漏發最後一個 block,4,1024,PASS,.work/p5a/logs/neg/scale32_32x32x32_inj2.log
+64x64,32,32,32,期望值改錯 1 bit,4,1,PASS,.work/p5a/logs/neg/scale64_32x32x32_inj1.log
+64x64,32,32,32,漏發最後一個 block,4,1024,PASS,.work/p5a/logs/neg/scale64_32x32x32_inj2.log
+128x128,32,32,32,期望值改錯 1 bit,4,1,PASS,.work/p5a/logs/neg/scale128_32x32x32_inj1.log
+128x128,32,32,32,漏發最後一個 block,4,1024,PASS,.work/p5a/logs/neg/scale128_32x32x32_inj2.log

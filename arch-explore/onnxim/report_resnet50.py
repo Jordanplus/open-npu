@@ -4,7 +4,7 @@ from lib import HERE
 from llm import name_of, pt
 from report_llm import st as llm_st
 from report_llm import D1, D32, DIMS, P512, P2048, at, cyc, kib, more, ms, pct, sp, versus, x_
-from resnet import FLAT, LAYERS, MACS, NATIVE, N_LAYERS, RESNETS, gemmini_estimate
+from resnet import FLAT, LAYERS, MACS, NATIVE, N_LAYERS, RESNETS
 
 rd = lambda n: results.load(HERE / n)
 R = {(r["workload"], r["config"]): r for r in results.load() if r["workload"].startswith("resnet50")}
@@ -62,9 +62,12 @@ for w in RESNETS:
         body.append([TITLE[w], kib(p["spad"]), kib(p["acc"]), ms2(r["model_cycles"]), x_(int(r["model_cycles"]), rc(w)), ms2(amin), mb(r["dram_bytes"]), mb(r["p4a_transfer_bytes"]), where(r)])
 table("resspad", ["128x128", "scratchpad", "accumulator", "時間（ms）", "是基準的幾倍", "陣列最少需要（ms）", "搬運量（MB）", "P4a 的搬運量（MB）", "和 P4a 相比"], body)
 
-# 卷積的算法
+# 卷積的算法。Gemmini 的三列由 ../rtl-scale/resnet50_compute.py 逐層算好（P5a）
+P5 = rd("../rtl-scale/resnet50_compute.csv")
+gemmini = lambda k: lambda d: sum(int(r[k]) for r in P5 if int(r["array_dim"]) == d)
+estimate, limited, upstream = gemmini("gemmini_estimate_cycles"), gemmini("tag_queue_limited_cycles"), gemmini("upstream_cycles")
 tot = lambda w, d, k: sum(int(o[k]) for o in O[w, name_of(pt(d))].values())
-ways = {"ONNXim，逐一載入 kernel 位置": lambda d: tot(NATIVE, d, "array_min_cycles"), "Gemmini 的 LoopConv（由原始碼推估，沒有模擬）": gemmini_estimate,
+ways = {"ONNXim，逐一載入 kernel 位置": lambda d: tot(NATIVE, d, "array_min_cycles"), "Gemmini，照上游 ResNet-50 程式的做法（P5a 用 RTL 校正過的公式）": upstream, "Gemmini，卷積全部用 LoopConv（同樣校正過）": limited, "同上，沒有算同時進行的指令數上限（原本的推估，**已由 RTL 推翻**）": estimate,
         "ONNXim，攤平 kernel": lambda d: tot(FLAT, d, "array_min_cycles"), "P4a 的公式": lambda d: int(ra(NATIVE, dim=d)["p4a_compute_cycles"])}
 table("resways", ["運算 cycles（千），不含等資料"] + [f"{d}x{d}" for d in DIMS] + ["64x64 到 128x128 快幾倍"], [[n] + [f"{f(d) / 1e3:,.0f}" for d in DIMS] + [f"{f(64) / f(128):.2f}"] for n, f in ways.items()])
 
@@ -141,7 +144,8 @@ b = ra(FLAT)
 way = lambda w: f"{tot(w, 64, 'array_min_cycles') / tot(w, 128, 'array_min_cycles'):.2f}"
 T["resconclusion"] = "\n".join([
     f"1. **128x128 對 ResNet-50 有沒有用，取決於硬體怎麼算卷積。** kernel 的每個位置各載入一次 weight 時，64x64 換成 128x128 只快 {u(NATIVE, 64, 128)} 倍，因為第一層（7x7、只有 3 個輸入 channel）就佔 {pct(int(c1['cycles']) / rc(NATIVE))} 的時間，而且 64x64 以上不再變快。"
-    f"能把 kernel 攤平填滿陣列時是 {u(FLAT, 64, 128)} 倍，一張 {ms2(rc(FLAT))} ms，不攤平要 {ms2(rc(NATIVE))} ms。Gemmini 的做法在兩者之間：只算運算時，不攤平、Gemmini（由原始碼推估，沒有模擬）、攤平依序是 {way(NATIVE)}、{gemmini_estimate(64) / gemmini_estimate(128):.2f}、{way(FLAT)} 倍。"
+    f"能把 kernel 攤平填滿陣列時是 {u(FLAT, 64, 128)} 倍，一張 {ms2(rc(FLAT))} ms，不攤平要 {ms2(rc(NATIVE))} ms。**這兩個時間都假設陣列能同時進行足夠多的運算指令，Gemmini 目前不行**：照上游 ResNet-50 程式的做法（stride 1 的 1x1 用矩陣乘法，3x3 與 7x7 用 LoopConv），只算運算在 128x128 約 {upstream(128) / 1e6:.2f} ms，在兩種算法（{tot(NATIVE, 128, 'array_min_cycles') / 1e6:.2f}、{tot(FLAT, 128, 'array_min_cycles') / 1e6:.2f} ms）之間；64x64 約 {upstream(64) / 1e6:.2f} ms，比兩種（{tot(NATIVE, 64, 'array_min_cycles') / 1e6:.2f}、{tot(FLAT, 64, 'array_min_cycles') / 1e6:.2f} ms）都慢。64x64 換成 128x128 約快 {upstream(64) / upstream(128):.2f} 倍，不攤平與攤平是 {way(NATIVE)}、{way(FLAT)} 倍；卷積全部交給 LoopConv 時是 {limited(128) / 1e6:.2f} ms、{limited(64) / limited(128):.2f} 倍。Gemmini 的數字都是用 RTL 校正過的公式，沒有用 RTL 跑過整個模型。"
+    f"這裡原本低估了 Gemmini 在 128x128 的運算時間（{estimate(128) / 1e6:.2f} ms），所以高估了加速比（{estimate(64) / estimate(128):.2f} 倍），由 P5a 的 RTL 更正（`../rtl-scale/README.md`）。"
     f"16x16 與 32x32 時兩種算法只差 {100 * (rc(NATIVE, dim=16) / rc(FLAT, dim=16) - 1):.0f}% 與 {100 * (rc(NATIVE, dim=32) / rc(FLAT, dim=32) - 1):.0f}%。",
     f"2. **P4a 說 64x64 換成 128x128 只快 2.7 倍（上限算 2.39 倍）：攤平 kernel 時大致正確**，模擬是 {u(FLAT, 64, 128)} 倍；不攤平時高估，只有 {u(NATIVE, 64, 128)} 倍。",
     f"3. **一個 HBM2 stack 夠一個 128x128：對，但 ResNet-50 比 LLM 更能利用多的頻寬。** 攤平 kernel 時平均只用尖峰的 {pct(b['dram_utilization'])}，加到 2 個 stack、DMA 512 仍快 {100 * (rc(FLAT) / rc(FLAT, stacks=2, dma=512) - 1):.0f}%（不攤平是 {100 * (rc(NATIVE) / rc(NATIVE, stacks=2, dma=512) - 1):.0f}%），"
@@ -152,7 +156,7 @@ T["resconclusion"] = "\n".join([
     f"容量不變、只換成搜尋出來的切塊，是 {x_(st(FLAT, spad=256), rc(FLAT))} 與 {x_(st(NATIVE, spad=256), rc(NATIVE))} 倍（基準也換切塊時是 {x_(st(FLAT, spad=256), st(FLAT))} 與 {x_(st(NATIVE, spad=256), st(NATIVE))} 倍）。"
     f"所以 P4a 說 256 KiB 的下限不受影響，**這裡沒有推翻它**。4 MiB 以上再加大沒有好處，這點也和 P4a 相同，但 ONNXim 看不到把 activation 留在 scratchpad 的好處。",
     f"6. **P4a 的「下限」對卷積不是真正的下限**：攤平 kernel 時有 {cnt(FLAT, 'below_lower')} 點比它快，最多快 {max(100 * (1 - int(r['model_cycles']) / int(r['p4a_lower_cycles'])) for r in rows if r['position'] == 'below_lower'):.1f}%。P4a 把輸出像素數補成陣列邊長的倍數，ONNXim 的卷積沒有補。所有點都通過物理下限的檢查。",
-    f"7. **絕對時間的可信度比 LLM 低。** 卷積的運算時間沒有對照過 RTL；改成 Gemmini 那樣每個運算指令只算一列輸出，會慢 {min(rowmax):.0f}%～{max(rowmax):.0f}%，64x64 到 128x128 的加速比變成 {row_[FLAT, 64] / row_[FLAT, 128]:.2f}（攤平）與 {row_[NATIVE, 64] / row_[NATIVE, 128]:.2f}（不攤平），結論不變。"
+    f"7. **絕對時間的可信度比 LLM 低。** 兩種卷積算法都沒有對應的 RTL；P5a 量的是 Gemmini 的 LoopConv，算法不同（第 1 點）。在 ONNXim 裡改成每個運算指令只算一列輸出，會慢 {min(rowmax):.0f}%～{max(rowmax):.0f}%，64x64 到 128x128 的加速比變成 {row_[FLAT, 64] / row_[FLAT, 128]:.2f}（攤平）與 {row_[NATIVE, 64] / row_[NATIVE, 128]:.2f}（不攤平），但**這個實驗沒有算同時進行的指令數上限**，所以不能代表 Gemmini。"
     f"第一次載入 weight 改回 2D - 1 最多差 {max(load(w) for w in RESNETS):.1f}%，比 LLM 大，因為層數多、常重新開始。",
 ])
 
@@ -163,12 +167,12 @@ combo = [x(f, spad=1024, acc=512) for f in fs[:5]]
 old256, new256 = [x(f, spad=256) for f in fs[:5]], [best256[n] / f() for n, f, _ in lines]
 T["crossconclusion"] = "\n".join([
     f"- **陣列大小：差很多。** 64x64 換成 128x128，prefill 快 {x(pf, dim=64):.1f} 倍，ResNet-50 快 {u(NATIVE, 64, 128)}～{u(FLAT, 64, 128)} 倍，decode 快約 {x(d1, dim=64):.1f} 倍；PE 增加 4 倍，只有 prefill 接近用滿。"
-    f"原因不同：decode 卡在陣列每個 cycle 只能收一列 weight，ResNet-50 卡在有些層的矩陣比陣列小，以及卷積的算法。",
+    f"原因不同：decode 卡在陣列每個 cycle 只能收一列 weight，ResNet-50 卡在有些層的矩陣比陣列小，以及卷積的算法。LLM 的倍數來自矩陣乘法，P5a 的 RTL 已確認它的運算時間；ResNet-50 的倍數不適用於現有的 Gemmini（只算運算約 {upstream(64) / upstream(128):.2f} 倍，P5a）。",
     f"- **DMA：結論相同。** 128x128 用 DMA 64 時，LLM 慢約 {100 * (x(pf, dma=64) - 1):.0f}%，ResNet-50 慢 {100 * (rc(NATIVE, dma=64) / rc(NATIVE) - 1):.0f}%～{100 * (x(fl, dma=64) - 1):.0f}%。DMA 128 時 decode batch 32 慢 {100 * (x(d32, dma=128) - 1):.0f}%、ResNet-50（攤平）慢 {100 * (x(fl, dma=128) - 1):.0f}%，所以 128x128 建議 256。",
     f"- **scratchpad：1 MiB 用 ONNXim 內建的做法就夠；256 KiB 要靠軟體。** 256 KiB 用內建的切塊，時間是基準的 {min(old256):.1f}～{max(old256):.1f} 倍；容量不變，換切塊並把 weight 依切塊連續存放，是 {min(new256):.2f}～{max(new256):.2f} 倍。所以這裡**不能證明硬體至少需要 1 MiB**。"
     f"2048 tokens 的 prefill 也一樣：1 MiB 用內建的切塊是 {x_(cyc(P2048, spad=1024), cyc(P2048))} 倍，換切塊後是 {x_(llm_st(P2048, spad=1024), cyc(P2048))} 倍。"
     f"但 ONNXim 沒有模擬 scratchpad bank 衝突（同一個 bank 不能同時讀寫），所以**也不能證明 256 KiB 在真實硬體上夠用**。",
     f"- **accumulator：512 KiB 就夠。** 512 KiB 和 1 MiB 相差 {max(abs(100 * (x(f, acc=512) - 1)) for f in fs):.1f}% 以內；256 KiB 時 prefill 慢 {100 * (x(pf, acc=256) - 1):.0f}%，ResNet-50（攤平）慢 {100 * (x(fl, acc=256) - 1):.0f}%，decode 幾乎不變。換切塊後，prefill 是基準的 {llm_st(P512, acc=256) / pf():.2f} 倍，不再變慢；ResNet-50（攤平）仍慢 {100 * (st(FLAT, acc=256) / fl() - 1):.0f}%。",
     f"- **HBM2 stack：都是一個就夠。** 加到 2 個並加寬 DMA，LLM 快不到 {100 * (1 / min(x(f, stacks=2, dma=512) for f in (d1, d32, pf)) - 1):.0f}%，ResNet-50 快 {100 * (rc(NATIVE) / rc(NATIVE, stacks=2, dma=512) - 1):.0f}%～{100 * (1 / x(fl, stacks=2, dma=512) - 1):.0f}%，因為層多而短，每層開頭都在等資料。",
-    f"- **如果硬體同時要跑兩者：** 只看這份模擬，128x128 配 DMA 256、scratchpad 1 MiB、accumulator 512 KiB、一個 HBM2 stack 是合理的起點：這個組合的時間是表中基準的 {min(combo):.2f}～{max(combo):.2f} 倍；2048 tokens 的 prefill 要換切塊，是 {x_(llm_st(P2048, spad=1024, acc=512), cyc(P2048))} 倍。卷積要能攤平 kernel（或像 Gemmini 合併同列像素），否則 128x128 對 ResNet-50 沒有太大好處。這些數字沒有算 scratchpad bank 衝突，weight 要分散放在多個 bank（P4a 結論 6）。面積、功耗與時脈都沒有評估。",
+    f"- **如果硬體同時要跑兩者：** 只看這份模擬，128x128 配 DMA 256、scratchpad 1 MiB、accumulator 512 KiB、一個 HBM2 stack 是合理的起點：這個組合的時間是表中基準的 {min(combo):.2f}～{max(combo):.2f} 倍；2048 tokens 的 prefill 要換切塊，是 {x_(llm_st(P2048, spad=1024, acc=512), cyc(P2048))} 倍。**對 LLM 這個起點仍成立；對 ResNet-50 還不能確定**：卷積除了要能攤平 kernel，還要讓陣列同時進行足夠多的運算指令，或一個指令多算幾列，否則輸出寬 14 以下的 3x3 層在 128x128 大部分時間空著（P5a）。怎麼做由 P4d 比較。DMA、stack 與容量的建議不受影響，因為 Gemmini 的運算比攤平 kernel 時慢，所需頻寬不會更高（推論，沒有模擬）。這些數字沒有算 scratchpad bank 衝突，weight 要分散放在多個 bank（P4a 結論 6）。面積、功耗與時脈都沒有評估。",
 ])

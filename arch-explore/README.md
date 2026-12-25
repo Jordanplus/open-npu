@@ -3,7 +3,14 @@
 同一組矩陣乘法 C(MxN) = A(MxK) x B(KxN) 在兩邊各跑一次：Gemmini RTL（Verilator 模擬，每次都逐元素比對結果）與 SCALE-Sim。
 陣列為 16x16 與 32x32，兩者都是 256 KiB scratchpad、64 KiB accumulator。
 
-後續：頻寬估算見 [`bandwidth/README.md`](bandwidth/README.md)，HBM2 模擬（到 128x128）見 [`onnxim/README.md`](onnxim/README.md)。
+這個目錄的其他部分：
+
+| 階段 | 問題 | 主要結論 |
+|---|---|---|
+| P3（本檔） | SCALE-Sim 能不能用來比較陣列大小 | 不能直接用；只算運算的差異可以用公式修正 |
+| P4a [`bandwidth/`](bandwidth/README.md) | 陣列加大時需要多少頻寬 | decode 卡在把 weight 載入陣列的速度，一個 HBM2 stack 夠一個 128x128 |
+| P4b [`onnxim/`](onnxim/README.md) | 加上 HBM2 之後還對不對 | LLM 大致相同；ResNet-50 取決於硬體怎麼算卷積 |
+| P5a [`rtl-scale/`](rtl-scale/README.md) | 64x64、128x128 與卷積的推估對不對 | 64x64、128x128 的矩陣乘法都符合條件，16x16、32x32 有 3 個小案例誤差超過 5%；卷積 44 點有 17 點不符，時間在大陣列被嚴重低估，已更正 |
 
 - **T1（只算計算）**：A、B 已在 scratchpad，從第一個 preload 指令到最後一筆結果寫入 accumulator。
 - **T2（端到端）**：A、B、C 都在主記憶體，用 Gemmini 自己的 tiled matmul，包含 DMA 與 CPU 設定時間。
@@ -31,7 +38,7 @@
 
    第二種的 1.60 倍來自較寬的 bank，不是較多的 PE：把 B 分散到三個 bank 後，兩個陣列又幾乎一樣快。Weight 留在 scratchpad 時才看得到陣列本身的好處。
 5. **能不能用 SCALE-Sim 繼續做 64x64 與 128x128：**
-   - T1：不要用 SCALE-Sim 的 compute cycles。可以用下面的修正公式先估，但它在 64 與 128 **還只是假設**，每個大小至少要有一個 RTL 點確認，而且只代表沒有 bank 衝突的情況。
+   - T1：不要用 SCALE-Sim 的 compute cycles。用下面的修正公式；P5a 已用 RTL 確認它在 64x64、128x128 也對，誤差最大 3.6%（[`rtl-scale/`](rtl-scale/README.md)）。它只代表沒有 bank 衝突的矩陣乘法，**不能用在 Gemmini 的卷積**。
    - SCALE-Sim 的 T1 誤差從 16 到 32 在 13 個 case 中有 9 個變大、4 個變小，不能直接外推到更大的陣列。
    - T2：**不行。** 需要 RTL，或另外寫一個把 DMA、bank 衝突、CPU 時間都算進去的模型。
    - 而且 64 KiB accumulator 撐不到 128x128，記憶體容量必須先改（見「往 64x64、128x128 之前」）。
@@ -446,7 +453,7 @@ RTL 這一欄的 C 改成 int8 輸出，資料量才與 SCALE-Sim 相同。「�
 
 ## 往 64x64、128x128 之前
 
-T1 的誤差如何隨陣列變化。**這張表只有公式，64 與 128 沒有 RTL 驗證。** 誤差不是一路變大：128x128x128 與 1x256x256 在 D=128 時比值反而往 1 靠近。
+T1 的誤差如何隨陣列變化。這張表是公式；修正模型在 64x64、128x128 後來由 P5a 的 RTL 確認（前三個 case 有量，512x512x512 沒有）。 誤差不是一路變大：128x128x128 與 1x256x256 在 D=128 時比值反而往 1 靠近。
 
 <!-- table:extrapolate -->
 | case（WS） | SCALE-Sim／修正模型 D=16 | SCALE-Sim／修正模型 D=32 | SCALE-Sim／修正模型 D=64 | SCALE-Sim／修正模型 D=128 | T1 加速比 16→32（SCALE-Sim／修正模型） | T1 加速比 32→64（SCALE-Sim／修正模型） | T1 加速比 64→128（SCALE-Sim／修正模型） |
@@ -459,7 +466,7 @@ T1 的誤差如何隨陣列變化。**這張表只有公式，64 與 128 沒有 
 
 建議的做法與必須先處理的事：
 
-1. **T1 用修正公式之前，每個新的陣列大小先跑至少一個 RTL 點**，確認常數 25 仍然成立（目前只在 16 與 32 驗證過）。公式假設 A、B 沒有 bank 衝突。
+1. **T1 用修正公式之前，每個新的陣列大小先跑至少一個 RTL 點**，確認常數 25 仍然成立。64x64 與 128x128 已在 P5a 確認。公式假設 A、B 沒有 bank 衝突。
 2. **T2 不用 SCALE-Sim 的 total cycles。** 要用 RTL，或自己寫 tile 層級的模型。
 3. **記憶體容量要一起放大，16x16 與 32x32 也要用新容量重跑。** 64 KiB accumulator 在 128x128 只有 128 列，分成兩半後放不下一塊，
    `tiled_matmul_auto()` 會除以 0（由 `gemmini.h:1276-1280` 的算式推得，沒有執行）。
@@ -501,9 +508,9 @@ python3 compare/compare.py               # 加 --check 只檢查 CSV 與本檔�
 - 另一台機器的核對不完整：在 Colab（x86_64 Linux、Verilator 5.022）重跑了 16 個主實驗的點與 12 個 negative test，1,120 筆紀錄與 Mac 完全相同；
   其餘 10 個點（128x128x128 的 WS 與 OS、128x1024x64、256x64x64、64x64x256，各兩個陣列）與所有加測只在 Mac 跑過。
 - 沒有模擬更寬的 memory bus。「從 L2 來」同時改變了頻寬與延遲，而且只在資料放得進 512 KiB L2 時成立。
-- 只有一種 Gemmini 組態（256／64 KiB、4 與 2 banks、128-bit DMA、512 KiB L2）與一種記憶體系統。RTL 上只測了 16 與 32。
+- 只有一種 Gemmini 組態（256／64 KiB、4 與 2 banks、128-bit DMA、512 KiB L2）與一種記憶體系統。本檔的 RTL 只有 16 與 32；64、128 只在 P5a 量了運算時間。
 - Bare-metal、單一 Rocket core，沒有作業系統、虛擬記憶體或其他 master 搶 bus。
-- 只有矩陣乘法。softmax、layernorm 等向量運算、KV cache、多層模型都沒有測。「decode」與「prefill」只是用矩陣形狀代表。
+- 只有矩陣乘法（卷積見 P5a）。softmax、layernorm 等向量運算、KV cache、多層模型都沒有測。「decode」與「prefill」只是用矩陣形狀代表。
 - DRAM 是 DRAMSim2 的模擬模型（DDR3），所有時脈都設為 500 MHz。T2 的結束點是 C 寫進 L2，不是寫回 DRAM。
 - 沒有面積、時脈頻率或功耗，所以不能回答「32x32 值不值得」。
 - T2 會隨程式與快取狀態變動約 3%，小矩陣更大。加測與主實驗是不同的程式，同一 case 的 T1 完全相同，T2 差 -1%～+4%。

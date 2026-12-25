@@ -1,7 +1,7 @@
 # P4a 頻寬需求：陣列加大時，記憶體跟不跟得上
 
 用 P3 對過 RTL 的公式，估算 Llama 3 8B（prefill、decode 分開）與 ResNet-50 在不同陣列、記憶體頻寬、DMA 寬度、scratchpad 下的時間範圍。
-這裡全部是公式，沒有跑模擬器。**64x64 與 128x128 沒有 RTL 驗證，是假設**，表格中都有標明。
+這裡全部是公式，沒有跑模擬器。矩陣乘法的運算時間在 16x16～128x128 都對照過 RTL（P3、P5a），所以 LLM 的運算時間有依據；**ResNet-50 的卷積沒有**，搬運時間也沒有。
 
 單位：頻寬是 bytes/cycle。NPU 時脈 1 GHz（假設值），所以 1 byte/cycle = 1 GB/s，10^6 cycles = 1 ms。一個 HBM2 stack 是 256 bytes/cycle（尖峰值）。
 
@@ -11,11 +11,16 @@
 
 ## 結論
 
-> **後來的 HBM2 模擬（P4b）修正了部分建議：** accumulator 512 KiB 就夠（第 5 點建議 1 MiB），公式也低估了 prefill。以 [`../onnxim/README.md`](../onnxim/README.md) 為準。以下保留模擬之前的估算，不事後修改。
+> **後來的 HBM2 模擬（P4b）修正了部分建議：** accumulator 512 KiB 就夠（第 5 點建議 1 MiB），公式也低估了 prefill。以 [`../onnxim/README.md`](../onnxim/README.md) 為準。
+>
+> **P5a 的 RTL 更正了 ResNet-50（2026-12-25）：** 這裡把卷積攤平成矩陣乘法，128x128 只算運算是 0.46 ms，64x64 換成 128x128 快 2.7 倍。現有的 Gemmini 做不到：
+> 它的 LoopConv 一個指令只算一列輸出，陣列內同時又只能進行約 5 個指令。照上游 ResNet-50 程式的做法（stride 1 的 1x1 用矩陣乘法，3x3 與 7x7 用 LoopConv），只算運算約 0.88 ms，快約 2.09 倍（用 RTL 校正過的公式）。LLM 的運算時間則通過 RTL 對照，不變。見 [`../rtl-scale/README.md`](../rtl-scale/README.md)。
+>
+> 以下的數字保留當時的估算。
 
 1. **一個 HBM2 stack 夠一個 128x128 陣列使用（公式估算）。**
    掃描過的組合中，只有「128x128、scratchpad 256 KiB、prefill」受頻寬限制，其餘都受運算限制。
-   prefill 每加大一級陣列快約 4 倍；ResNet-50 由 64x64 換成 128x128 只快 2.7 倍，因為有些層的矩陣比陣列小。
+   prefill 每加大一級陣列快約 4 倍；ResNet-50 由 64x64 換成 128x128 只快 2.7 倍（現有的 Gemmini 約 2.09 倍，見上面的更正），因為有些層的矩陣比陣列小。
    這是用尖峰頻寬算的。decode 在 128x128 需要尖峰的一半，實際可用頻寬低於約 50% 時就會變成受頻寬限制；prefill 與 ResNet-50 用 8 MiB scratchpad 時餘裕較大。
 2. **decode 的瓶頸是 weight 載入 PE 的速度，不是乘法器，也不是 HBM2。** 陣列每個 cycle 只能收下一列 weight，也就是 D bytes（D 是陣列邊長）。
    batch 不超過 D 時，decode 需要的頻寬約是 D bytes/cycle：16、32、64、128；陣列加大一級，PE 變 4 倍，只快約 2 倍。
@@ -39,7 +44,7 @@
 搬運量 ÷ 運算 cycles。記憶體頻寬與 DMA 寬度中較小的一個，要大於這個值。
 
 <!-- table:need -->
-| 工作負載 | scratchpad | 16x16 | 32x32 | 64x64（假設） | 128x128（假設） |
+| 工作負載 | scratchpad | 16x16 | 32x32 | 64x64 | 128x128 |
 |---|---|---|---|---|---|
 | llama3-8b-prefill-b1 | 256 KiB | 5.4 | 23.4 | 94.9 | 260 |
 | llama3-8b-prefill-b1 | 1 MiB | 1.7 | 7.0 | 29.4 | 144 |
@@ -71,7 +76,7 @@
 換成掃描的格點（最小 8），scratchpad 8 MiB，括號是 1 MiB：
 
 <!-- table:needgrid -->
-| 工作負載 | 16x16 | 32x32 | 64x64（假設） | 128x128（假設） |
+| 工作負載 | 16x16 | 32x32 | 64x64 | 128x128 |
 |---|---|---|---|---|
 | llama3-8b-prefill-b1 | 8（8） | 8（8） | 8（32） | 32（256） |
 | llama3-8b-decode-b1 | 16（16） | 32（32） | 64（64） | 128（128） |
@@ -131,7 +136,7 @@ LLM 的 decode 是走一步（每個序列產生一個 token）的時間；prefi
 | resnet50 | 128x128 | 運算 | 0.46 | 0.46 | 0.56 | 22% | 55% | 2.69 | 2.39 |
 <!-- /table:hbm2 -->
 
-scratchpad 的影響，128x128（假設），下限～上限（ms）：
+scratchpad 的影響，128x128，下限～上限（ms）：
 
 <!-- table:spadtime -->
 | 工作負載 | 256 KiB | 1 MiB | 4 MiB | 8 MiB | 32 MiB |
@@ -163,7 +168,7 @@ scratchpad 的影響，128x128（假設），下限～上限（ms）：
 分開改變兩種容量（只看 prefill，搬運量 GB）：
 
 <!-- table:accsplit -->
-| scratchpad | accumulator | 16x16 | 32x32 | 64x64（假設） | 128x128（假設） |
+| scratchpad | accumulator | 16x16 | 32x32 | 64x64 | 128x128 |
 |---|---|---|---|---|---|
 | 1 MiB | 256 KiB | 100.4 | 105.2 | 110.7 | 136.4 |
 | 1 MiB | 1 MiB | 77.9 | 82.7 | 87.9 | 92.1 |
@@ -185,7 +190,7 @@ scratchpad 的影響，128x128（假設），下限～上限（ms）：
 記憶體是 HBM2（256），DMA 只有 16 bytes/cycle 時，下限變成 DMA 256 的幾倍（scratchpad 8 MiB）。只比較下限；1.00 表示完全重疊時不變，不代表實際不受影響：
 
 <!-- table:dma16 -->
-| 工作負載 | 16x16 | 32x32 | 64x64（假設） | 128x128（假設） |
+| 工作負載 | 16x16 | 32x32 | 64x64 | 128x128 |
 |---|---|---|---|---|
 | llama3-8b-prefill-b1 | 1.00 | 1.00 | 1.00 | 1.71 |
 | llama3-8b-decode-b1 | 1.00 | 2.00 | 3.99 | 7.96 |
@@ -197,7 +202,7 @@ scratchpad 的影響，128x128（假設），下限～上限（ms）：
 時間（只看下限）和最寬的 DMA 相差 5% 以內所需要的最小寬度，bytes/cycle；scratchpad 8 MiB，括號是 1 MiB。這是最低需求，沒有餘裕：
 
 <!-- table:dmaneed -->
-| 工作負載 | 16x16 | 32x32 | 64x64（假設） | 128x128（假設） |
+| 工作負載 | 16x16 | 32x32 | 64x64 | 128x128 |
 |---|---|---|---|---|
 | llama3-8b-prefill-b1 | 16（16） | 16（16） | 16（32） | 32（256） |
 | llama3-8b-decode-b1 | 16（16） | 32（32） | 64（64） | 128（128） |
@@ -211,7 +216,7 @@ scratchpad 的影響，128x128（假設），下限～上限（ms）：
 一個 HBM2 stack，scratchpad 8 MiB，已有 2048 tokens。數字是**所有序列合計**，除以 batch 才是每個使用者看到的速度。括號外用時間下限算（最快），括號內用時間上限算（完全不重疊）。
 
 <!-- table:tokens -->
-| batch | DMA（bytes/cycle） | 16x16 | 32x32 | 64x64（假設） | 128x128（假設） | 只看搬運量的上限 |
+| batch | DMA（bytes/cycle） | 16x16 | 32x32 | 64x64 | 128x128 | 只看搬運量的上限 |
 |---|---|---|---|---|---|---|
 | 1 | 16 | 2.1（1.0） | 2.1（1.4） | 2.1（1.7） | 2.1（1.9） | 2.1 |
 | 1 | 256 | 2.1（2.0） | 4.2（3.7） | 8.4（6.7） | 16.7（11.1） | 33.5 |
@@ -369,7 +374,7 @@ Llama 的總 MAC 沒有找公開數字比對；它由核對過的參數量加上
 假設改變時的敏感度，scratchpad 8 MiB。每格是「需要的頻寬（bytes/cycle）／HBM2 下限（ms）」。這張表不在 `sweep.csv`：
 
 <!-- table:sens -->
-| 情況 | 16x16 | 32x32 | 64x64（假設） | 128x128（假設） |
+| 情況 | 16x16 | 32x32 | 64x64 | 128x128 |
 |---|---|---|---|---|
 | prefill，prompt 512，batch 1 | 0.66／14,260.0 | 2.6／3,573.3 | 10.5／897.6 | 41.4／226.7 |
 | prefill，prompt 2048，batch 1 | 0.43／60,162.4 | 1.7／15,048.9 | 6.8／3,766.5 | 27.3／943.9 |
@@ -411,7 +416,7 @@ Llama 的總 MAC 沒有找公開數字比對；它由核對過的參數量加上
 下表是全部放在同一個 bank 時，時間變成 HBM2 下限的幾倍（scratchpad 8 MiB）：
 
 <!-- table:onebank -->
-| 工作負載 | 16x16 | 32x32 | 64x64（假設） | 128x128（假設） |
+| 工作負載 | 16x16 | 32x32 | 64x64 | 128x128 |
 |---|---|---|---|---|
 | llama3-8b-prefill-b1 | 1.01 | 1.03 | 1.06 | 1.11 |
 | llama3-8b-decode-b1 | 2.00 | 2.00 | 2.00 | 1.99 |
@@ -426,7 +431,7 @@ Llama 的總 MAC 沒有找公開數字比對；它由核對過的參數量加上
 - softmax、normalization、activation function、RoPE、殘差相加的運算時間（只算了它們多讀的 bytes）；requantization；取樣；CPU 發指令的時間。
 - DMA 同時處理幾個指令。P3 發現由兩個減為一個時，載入速率會低約 11%～26%（1x256x256 與 64x64x64 以上的 WS 案例；16x16 是 20%～26%，32x32 是 11%～15%）。
 - scratchpad 的寫入寬度。4 個 bank、每列 D bytes，最多同時寫 4D bytes/cycle：16x16 是 64，32x32 是 128。DMA 比這更寬時，上限中的搬運時間偏短；下限不受影響。
-- 最後一塊以外，切塊之間沒有額外時間；矩陣邊長不是 D 的倍數又大於 D 時，T1 公式在 P3 也沒有驗證過（ResNet-50 有許多層是這種情況）。
+- 最後一塊以外，切塊之間沒有額外時間；矩陣邊長不是 D 的倍數又大於 D 時，T1 公式在 P3、P5a 都沒有驗證過（ResNet-50 有許多層是這種情況）。
 - activation 能不能留在 scratchpad 的規則只影響 ResNet-50 與 decode，`check.py` 對這部分只檢查搬運量的最小值與單調性，沒有另寫算式核對。
 - 只有一個陣列，沒有多核心。陣列內累加的位寬（P3 提到 20 bit 可能溢位）沒有檢查，64x64 以上實作時要加寬。
 - 卷積展開成矩陣時，假設讀入的只有原始 activation，展開在晶片內完成且不花時間。
@@ -459,4 +464,4 @@ python3 check.py --negative-test  # 植入 30 種錯誤，確認都抓得到，�
 | `total_cycles_op_overlap` | 只允許同一個 op 之內重疊 |
 | `one_bank_cycles` | weight 全部放同一個 bank 時佔用的 cycles |
 | `tokens_per_s_at_lower`、`tokens_per_s_at_upper` | 用時間下限、上限算的 decode 速度，所有序列合計；其他工作負載留空 |
-| `rtl_verified_array` | T1 公式在這個陣列大小有沒有對過 RTL |
+| `rtl_verified_array` | 這個工作負載的運算時間公式，在這個陣列大小有沒有對過 RTL。LLM 是矩陣乘法，四種陣列都是 `yes`；ResNet-50 把卷積當成矩陣乘法，和 RTL 上的卷積做法不同，所以是 `no` |

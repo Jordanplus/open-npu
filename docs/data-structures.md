@@ -170,7 +170,7 @@ key 是 `case, array, dataflow`；`case` 寫成 `<M>x<K>x<N>`，和 `predictions
 | `total_cycles_op_overlap` | 只允許同一個 op 之內重疊 |
 | `one_bank_cycles` | weight 全部放在同一個 bank 時，該 bank 被佔用的 cycles |
 | `tokens_per_s_at_lower`、`tokens_per_s_at_upper` | 只有 decode 填寫，所有序列合計，NPU 1 GHz |
-| `rtl_verified_array` | `yes`（16、32）或 `no`（64、128：T1 公式是假設） |
+| `rtl_verified_array` | 運算時間的公式有沒有對過 RTL：LLM 是 `yes`（矩陣乘法，四種陣列都量過），`resnet50` 是 `no`（RTL 上的卷積做法不同，見第 6 節） |
 
 | 其他檔案 | key | 內容 |
 |---|---|---|
@@ -254,7 +254,139 @@ accumulator 不是 64 KiB 時才加 `_acc`。DMA 是 16 或 32 的倍數。
 `check_results.py` 只用標準函式庫，不看 log：由矩陣形狀與切塊規則重算每個 op 的讀寫量、MAC、陣列與向量單元的 cycles，再重算換算、下限、利用率、閒置比例與預測；結束碼 0 是 PASS。
 內建切塊規則的重算在 `tiling.py`，每次模擬都和 log 印出的切塊核對。
 
-## 6. 交給 TPU 規格的參數（未定）
+## 6. P5a：大陣列與卷積的 RTL 對照（`arch-explore/rtl-scale/`）
+
+RTL 是 Gemmini 16×16、32×32、64×64、128×128，全部用 scratchpad 1 MiB、accumulator 512 KiB。只有 WS。
+陣列欄位 `array` 寫成 `64x64`；T1、checker 的定義同 4.4。log、ELF 與輸入資料在 `.work/p5a/`。
+
+### 6.0 工作與 log
+
+一個工作 = 一個（案例、陣列、第幾遍）= 一個 ELF = 一份 log。`run_all.py` 共 280 個工作，每種陣列 70 個：卷積功能測試 24、MatMul 24、卷積 22。
+
+| 工作 | log（`.work/p5a/` 之下） | 最後一行 |
+|---|---|---|
+| MatMul | `logs/<run1、run2、neg、monitor>/scale<陣列>_<M>x<K>x<N>[_inj<編號>][_mon].log` | `[run_matmul] rc=… wall=…s src=…` |
+| 卷積 | `conv/logs/<functional、run1、run2>/scale<陣列>_<案例>_host[_inj<編號>].log` | `[conv_run] rc=… … src=…` |
+
+`src` 是識別碼：量測程式、輸入資料、期望值、Gemmini 標頭檔、編譯腳本（卷積另含 monitor）與案例參數的 SHA-256 前 12 碼。
+**彙整時 `src` 和現在的程式不同，或沒有 `src`，就不採計**，避免把舊版程式的結果當成現在的。
+
+### 6.1 MatMul（`matmul_*.csv`）
+
+key 都是 `array, M, K, N`。案例是 4.1 的 9 組，輸入資料由 P3 的 `gen_data.py` 產生，內容和 P3 相同。
+
+| 檔案 | 狀態 | 寫 | 內容 |
+|---|---|---|---|
+| `matmul_predictions.csv` | 使用中，**已固定** | `predict_matmul.py` | 36 列。`blocks`（塊數）、`last_block_rows`（公式的 r）、`formula_t1_cycles`（P3 公式）、`onnxim_cycles`（只算運算）、`first_load_cycles`（D + 15）。SHA-256 記在該目錄的 `README.md`，不同就不能開始量測 |
+| `matmul_measurements.csv` | 使用中 | `run_matmul.py` | 36 列，沒跑的也列出（`checker` 是 `INCOMPLETE`）。另有 `dataflow` 欄，固定是 `WS`。`t1_cycles` 是三次重複的中位數，另有 `t1_min`、`t1_max`；`ex_busy_cycles`、`issue_cycles` 同 4.4 的 `T1_ex_busy`、`T1_issue`；`runs_identical` 是兩遍的所有數字是否相同。`checker` 不是 `PASS` 時，cycle 欄位留空 |
+| `matmul_first_load.csv` | 使用中 | `run_matmul.py` | 16 列（每種陣列 4 個案例）。另有 `dataflow` 欄，固定是 `WS`。`first_load_cycles` 由 `pre_to_lastacc_cycles` 扣掉其餘部分得到，定義見該目錄的 `README.md`；`weight_in_cycles`、`a_in_cycles` 是陣列開始收 weight、開始收 A 的時間，只供找原因。`checker` 是 `PASS` 還要求 monitor 沒有看到任何載入、寫回或對外讀寫，而且 T1 和沒有 monitor 時相同 |
+| `matmul_negative.csv` | 使用中 | `run_matmul.py` | 8 列。`injected` 是植入的錯誤、`failed_reps` 是四次重複中 checker 判 FAIL 的次數、`mismatches` 是不符的元素數。`checker` 是 `PASS` 表示有抓到 |
+| `matmul_comparison.csv` | 使用中 | `check_matmul.py` | 36 列。預測與量測的差、誤差百分比、相對於小一級陣列的加速比。誤差一律是「預測 ÷ RTL − 1」 |
+
+`check_matmul.py` 結束碼 0 表示 `project-plan.md` §3.2 的 MatMul 條件全部通過；`--negative-test` 植入錯誤，全部抓到才是 0。
+
+### 6.2 卷積（`conv_*`）
+
+一列一個（案例、陣列），key 是 `case, array_dim`。案例定義在 `conv_cases.py`；`r50_` 開頭對應 ResNet-50 的層，`syn_` 不在 ResNet-50，`fn_` 只給功能測試用。
+四種陣列用同一組案例與同一份資料，RTL 是 `AE_SET=scale`（scratchpad 1 MiB、accumulator 512 KiB）。
+
+#### 輸入資料：`.work/p5a/conv/data/<案例>/`
+
+寫：`conv_data.py`。讀：`conv_bench.c`（編譯時嵌入）、`conv_run.py`（期望值）。亂數種子只由案例名稱決定。
+
+| 檔案 | 格式 |
+|---|---|
+| `in.bin` | int8，[列][行][輸入 channel]，不含 padding |
+| `w.bin` | int8，[kernel 列][kernel 行][輸入 channel][輸出 channel] |
+| `bias.bin` | int32，[輸出 channel]；每次量測前填進 accumulator，運算結果累加上去 |
+| `gold.bin` | int32，[輸出列][輸出行][輸出 channel]，在 host 上算 |
+| `info.txt` | 案例參數、PE 內部分和的最大值（上限 524,287）；最後才寫，存在就代表其他檔案完整 |
+
+#### log 與 accumulator 內容：`.work/p5a/conv/logs/<標籤>/<組><陣列>_<案例>_<比對方式>[_inj<編號>].log`、`.acc`
+
+寫：`conv_run.py`（`run_all.py` 也是呼叫它）。標籤是 `functional`、`run1`、`run2`。
+
+| 行 | 內容 |
+|---|---|
+| `AE …` | 量測程式印的：`idle` = 1 表示量測期間 load、store controller（含和運算重疊的部分）與讀取 DMA 忙碌的 cycles 都是 0；`T1`、`ex` 是 cycles |
+| `CONV …` | `conv_monitor.sv` 印的：`loop_to_lastacc`、`req_to_lastacc`（cycles）、`computes`（compute 指令數）、`reqs`（送進陣列的要求數）、`tagq_full`（cycles） |
+| `[conv_run] …` | 最後一行：結束碼、案例、比對方式、不符的元素數／比對的元素數、`src`（見 6.0） |
+
+- `functional` 的 log 把所有 cycle 數換成 `hidden`。
+- `.acc` 是量測結束時 accumulator SRAM 的內容，由 monitor 寫出：每行一列，十六進位，最左邊是最後一個元素；先 bank 0 再 bank 1。
+  輸出 channel 每「陣列邊長」個為一組，第 b 組第 px 個像素在第 b × 像素數 + px 列。比對相符後就刪除，不符時留下。
+
+#### `conv_predictions.csv`、`conv_predictions.sha256`
+
+44 列（11 個案例 x 4 種陣列）。寫：`conv_predict.py`，在量測之前固定，**不會被覆蓋**。讀：`conv_run.py`，讀之前先核對 `conv_predictions.sha256`，不同就不能量測。
+
+| 欄位 | 內容 |
+|---|---|
+| `C, M, kernel, stride, pad, in_rows, in_cols, out_rows, out_cols, macs` | 案例的形狀；`in_*` 不含 padding |
+| `pixels_per_weight_load` | kernel 同一列有幾個像素一起填進陣列（Gemmini 的 `max_pixels_per_row`） |
+| `gemmini_estimate_cycles` | **通過條件用的預測**（`project-plan.md` §3.2）：`onnxim/resnet.py` 的 `gemmini_estimate()` 改成單層，沒有算啟動時間 |
+| `onnxim_native_cycles`、`onnxim_flat_cycles` | ONNXim 只算運算：kernel 的每個位置各載入一次 weight、攤平 kernel 填滿陣列 |
+| `onnxim_native_row_cycles`、`onnxim_flat_row_cycles` | 上面兩種，再套用「每個運算指令只算一列輸出」的實驗 patch |
+| `estimate_with_startup_cycles` | 不是通過條件：`gemmini_estimate_cycles` 加上 P3 公式的啟動時間 r + 2D + 25 |
+| `tag_queue_limited_cycles` | 不是通過條件，是量測前寫下的推測：陣列內同時進行的運算指令最多約 5 個時的時間，見 `conv_cases.py` 的 `tag_limited()`。量測後證實，誤差在 2% 以內 |
+
+#### `conv_functional.csv`
+
+寫：`conv_run.py functional`。只有比對結果，**沒有任何 cycle 數**。key 是 `case, array_dim, rtl, compared_by, injected_error`。
+
+| 欄位 | 內容 |
+|---|---|
+| `rtl` | `p3`（256／64 KiB）或 `scale`（1024／512 KiB） |
+| `compared_by` | `cpu`（mvout 後由 Rocket 逐元素比對）或 `host`（monitor 交出 accumulator 內容，由 Python 逐元素比對；正式量測用這種） |
+| `injected_error` | 植入的錯誤；空白是正常的測試，「對照組」開頭的必須 PASS |
+| `result` | 正常的測試與對照組是 `PASS`；negative test 是 `caught`，表示因為元素比對不符而 FAIL（編譯失敗、逾時不算抓到）；「夾帶寫回」的結果是對的，要因為 `idle` = 0 而 FAIL |
+| `checker` | `result` 是否符合預期 |
+| `log` | 相對於 repo 根目錄 |
+
+#### `conv_measurements.csv`（使用中）
+
+寫：`conv_run.py measure`（量測）或 `collect`（只彙整 log）；`run_all.py collect` 也會呼叫。44 列，沒跑的也列出，`checker` 是 `FAIL`。
+
+| 欄位 | 內容 |
+|---|---|
+| `T1_cycles` | 只算運算：activation、weight 已在 scratchpad、bias 已在 accumulator。從 CPU 發第一個 LoopConv 設定指令之前，到 fence 結束。`checker` 不是 `PASS` 時留空，下面四欄也是 |
+| `T1_ex_busy_cycles` | Gemmini counter `MAIN_EX_CYCLES`，不受 CPU 計時影響，用來交叉確認 |
+| `loop_to_lastacc_cycles` | monitor 量的：LoopConv 的執行指令送進 Gemmini，到最後一次寫 accumulator |
+| `split_requests` | monitor 量的：下一個指令來不及送到，「計算」和「載入 weight」被分成兩次送進陣列的次數，只供找原因 |
+| `tagq_full_cycles` | monitor 量的：陣列的 tag queue 滿了的 cycles，只供找原因 |
+| `runs_identical` | 同一份程式跑兩遍，上面五個數字是否完全相同 |
+| `checker` | 兩遍都逐元素比對正確、運算指令數和手算相同、量測期間沒有記憶體搬移，而且兩遍相同 |
+| `gemmini_estimate_cycles`、`estimate_error_pct`、`estimate_check` | 預測、預測 ÷ 量測 − 1、是否在 10% 以內 |
+| `log` | 第一份 log，相對於 repo 根目錄 |
+
+#### `conv_wide_rows.csv`（使用中）
+
+寫：`conv_wide_rows.py`。8 列，key 是 `case, array_dim`。找原因的加做量測：1x1 卷積原本的影像（`r50_`，取自正式量測）與改成一長列（`wide_`），兩列一對。log 的位置與格式和正式量測相同。
+
+| 欄位 | 內容 |
+|---|---|
+| `out_rows, out_cols, macs` | 形狀；同一對的 `macs` 相同 |
+| `T1_cycles`、`tagq_full_cycles`、`checker`、`log` | 同 `conv_measurements.csv` |
+| `estimate_with_startup_cycles`、`tag_queue_limited_cycles` | 同 `conv_predictions.csv` 的算法，沒有調整 |
+| `limited_error_pct` | `tag_queue_limited_cycles` ÷ 量測 − 1 |
+
+#### `resnet50_compute.csv`（使用中）
+
+寫：`resnet50_compute.py`。讀：同一支程式（產生該目錄 `README.md` 的表格）、`onnxim/report_resnet50.py`。216 列（53 個卷積加 fc，四種陣列），key 是 `op, array_dim`。全部只算運算，不含等資料與切塊。
+
+| 欄位 | 內容 |
+|---|---|
+| `op, kernel, C, M, out_rows, out_cols` | 層名同 `onnxim/resnet50_ops.csv`；形狀 |
+| `gemmini_estimate_cycles` | 沒有算同時進行的指令數上限；合計等於 `onnxim/resnet.py` 的 `gemmini_estimate()` |
+| `tag_queue_limited_cycles` | 有算上限，不含啟動時間。`conv_predictions.csv` 的同名欄位含啟動時間 |
+| `upstream_call` | 上游 ResNet-50 程式（`imagenet/resnet50.c`）怎麼執行這一層：`loopconv`；`matmul`：矩陣乘法；`matmul_per_row`：每列輸出一次矩陣乘法 |
+| `upstream_cycles` | 照 `upstream_call` 執行的 cycles，有算上限，不含啟動時間 |
+| `startup_cycles` | 每層一次的啟動時間 r + 2D + 25，以全部用 LoopConv 計算 |
+| `onnxim_native_cycles`、`onnxim_flat_cycles` | `onnxim/resnet50_ops.csv` 的 `array_min_cycles` |
+| `rtl_basis` | `full`：RTL 量過完整的一層；`cropped`：量過 kernel、輸入 channel、寬度相同，但列數或輸出 channel 不同的一層；`formula_only`：只有公式；`matmul_formula`：fc |
+| `rtl_case` | 對應的案例名稱 |
+
+## 7. 交給 TPU 規格的參數（未定）
 
 P3、P4 有結論後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
 寫入那個 repo 之前要先取得使用者同意。

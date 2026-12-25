@@ -60,7 +60,7 @@ def sweep_rows():
                                    batch=v['batch'], acc_kib=model.acc_kib(D, s), mac_ops=MAC[w], read_bytes=r['read'], write_bytes=r['write'],
                                    total_cycles_op_overlap=per_op, one_bank_cycles=r['one_bank'],
                                    tokens_per_s_at_lower=tps(lo), tokens_per_s_at_upper=tps(hi),
-                                   rtl_verified_array='yes' if D in (16, 32) else 'no')
+                                   rtl_verified_array='no' if w == 'resnet50' else 'yes')
 
 
 def workload_rows():
@@ -91,7 +91,7 @@ def table(name, head, body):
 
 
 def tables():
-    W = list(WORKLOADS); arr = [f'{D}x{D}' + ('' if D < 64 else '（假設）') for D in DIMS]
+    W = list(WORKLOADS); arr = [f'{D}x{D}' for D in DIMS]
     need = lambda w, D, s: R[w, D, s]['bytes'] / R[w, D, s]['compute']
     body = []
     for w in W:

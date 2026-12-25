@@ -1,0 +1,9 @@
+case,array_dim,out_rows,out_cols,macs,T1_cycles,tagq_full_cycles,checker,estimate_with_startup_cycles,tag_queue_limited_cycles,limited_error_pct,log
+r50_l3_1x1,64,14,14,51380224,26477,25326,PASS,15911,26183,-1.11,.work/p5a/conv/logs/run1/scale64_r50_l3_1x1_host.log
+wide_l3_1x1,64,1,196,51380224,16589,0,PASS,16541,16541,-0.29,.work/p5a/conv/logs/run1/scale64_wide_l3_1x1_host.log
+r50_l3_1x1,128,14,14,51380224,12780,12260,PASS,5255,12687,-0.73,.work/p5a/conv/logs/run1/scale128_r50_l3_1x1_host.log
+wide_l3_1x1,128,1,196,51380224,4493,0,PASS,4445,4445,-1.07,.work/p5a/conv/logs/run1/scale128_wide_l3_1x1_host.log
+r50_l4_1x1,64,7,7,38535168,39953,34696,PASS,20512,39712,-0.60,.work/p5a/conv/logs/run1/scale64_r50_l4_1x1_host.log
+wide_l4_1x1,64,1,49,38535168,12540,0,PASS,12490,12490,-0.40,.work/p5a/conv/logs/run1/scale64_wide_l4_1x1_host.log
+r50_l4_1x1,128,7,7,38535168,19489,17784,PASS,8448,19392,-0.50,.work/p5a/conv/logs/run1/scale128_r50_l4_1x1_host.log
+wide_l4_1x1,128,1,49,38535168,6524,0,PASS,6474,6474,-0.77,.work/p5a/conv/logs/run1/scale128_wide_l4_1x1_host.log

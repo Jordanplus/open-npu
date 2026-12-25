@@ -1,0 +1,17 @@
+array,dataflow,M,K,N,pre_to_lastacc_cycles,first_load_cycles,weight_in_cycles,a_in_cycles,checker,log
+16x16,WS,16,16,16,77,31,10,26,PASS,.work/p5a/logs/monitor/scale16_16x16x16_mon.log
+16x16,WS,32,32,32,189,31,10,26,PASS,.work/p5a/logs/monitor/scale16_32x32x32_mon.log
+16x16,WS,64,64,64,1085,31,10,26,PASS,.work/p5a/logs/monitor/scale16_64x64x64_mon.log
+16x16,WS,1,256,256,4142,31,10,26,PASS,.work/p5a/logs/monitor/scale16_1x256x256_mon.log
+32x32,WS,16,16,16,125,47,9,42,PASS,.work/p5a/logs/monitor/scale32_16x16x16_mon.log
+32x32,WS,32,32,32,141,47,10,42,PASS,.work/p5a/logs/monitor/scale32_32x32x32_mon.log
+32x32,WS,64,64,64,365,47,10,42,PASS,.work/p5a/logs/monitor/scale32_64x64x64_mon.log
+32x32,WS,1,256,256,2126,47,10,42,PASS,.work/p5a/logs/monitor/scale32_1x256x256_mon.log
+64x64,WS,16,16,16,221,79,9,74,PASS,.work/p5a/logs/monitor/scale64_16x16x16_mon.log
+64x64,WS,32,32,32,237,79,9,74,PASS,.work/p5a/logs/monitor/scale64_32x32x32_mon.log
+64x64,WS,64,64,64,269,79,10,74,PASS,.work/p5a/logs/monitor/scale64_64x64x64_mon.log
+64x64,WS,1,256,256,1166,79,10,74,PASS,.work/p5a/logs/monitor/scale64_1x256x256_mon.log
+128x128,WS,16,16,16,413,143,9,138,PASS,.work/p5a/logs/monitor/scale128_16x16x16_mon.log
+128x128,WS,32,32,32,429,143,9,138,PASS,.work/p5a/logs/monitor/scale128_32x32x32_mon.log
+128x128,WS,64,64,64,461,143,9,138,PASS,.work/p5a/logs/monitor/scale128_64x64x64_mon.log
+128x128,WS,1,256,256,782,143,10,138,PASS,.work/p5a/logs/monitor/scale128_1x256x256_mon.log

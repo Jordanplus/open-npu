@@ -8,15 +8,19 @@ ONNXim 是 cycle 等級的 NPU 模擬器，內含 HBM2 模型。這裡先對照 
 
 ### LLM 和 ResNet-50 對硬體的要求有何不同
 
-都是 1 個陣列、NPU 1 GHz（假設值）、INT8。**64x64 與 128x128 沒有 RTL 可以驗證。** 兩邊的細節與限制見後面各節。
+都是 1 個陣列、NPU 1 GHz（假設值）、INT8。兩邊的細節與限制見後面各節。
+
+> **P5a 用 RTL 對照後（2026-12-25）：** 矩陣乘法只算運算的時間，在 64x64、128x128 也通過相同的條件，所以 LLM 的結論不變。
+> 卷積則不同：Gemmini 陣列內同時進行的運算指令有上限，ONNXim 沒有模擬，所以 ResNet-50 的時間只適用於沒有這個上限的硬體。受影響的敘述已在下面更正，依據見 [`../rtl-scale/README.md`](../rtl-scale/README.md)。
+> HBM2 的端到端時間、attention 與 softmax 在任何大小都仍沒有 RTL 可以對照。
 
 <!-- table:crossconclusion -->
-- **陣列大小：差很多。** 64x64 換成 128x128，prefill 快 3.7 倍，ResNet-50 快 1.54～2.31 倍，decode 快約 2.0 倍；PE 增加 4 倍，只有 prefill 接近用滿。原因不同：decode 卡在陣列每個 cycle 只能收一列 weight，ResNet-50 卡在有些層的矩陣比陣列小，以及卷積的算法。
+- **陣列大小：差很多。** 64x64 換成 128x128，prefill 快 3.7 倍，ResNet-50 快 1.54～2.31 倍，decode 快約 2.0 倍；PE 增加 4 倍，只有 prefill 接近用滿。原因不同：decode 卡在陣列每個 cycle 只能收一列 weight，ResNet-50 卡在有些層的矩陣比陣列小，以及卷積的算法。LLM 的倍數來自矩陣乘法，P5a 的 RTL 已確認它的運算時間；ResNet-50 的倍數不適用於現有的 Gemmini（只算運算約 2.09 倍，P5a）。
 - **DMA：結論相同。** 128x128 用 DMA 64 時，LLM 慢約 101%，ResNet-50 慢 39%～86%。DMA 128 時 decode batch 32 慢 14%、ResNet-50（攤平）慢 12%，所以 128x128 建議 256。
 - **scratchpad：1 MiB 用 ONNXim 內建的做法就夠；256 KiB 要靠軟體。** 256 KiB 用內建的切塊，時間是基準的 1.7～2.8 倍；容量不變，換切塊並把 weight 依切塊連續存放，是 1.00～1.11 倍。所以這裡**不能證明硬體至少需要 1 MiB**。2048 tokens 的 prefill 也一樣：1 MiB 用內建的切塊是 3.44 倍，換切塊後是 1.00 倍。但 ONNXim 沒有模擬 scratchpad bank 衝突（同一個 bank 不能同時讀寫），所以**也不能證明 256 KiB 在真實硬體上夠用**。
 - **accumulator：512 KiB 就夠。** 512 KiB 和 1 MiB 相差 2.3% 以內；256 KiB 時 prefill 慢 17%，ResNet-50（攤平）慢 14%，decode 幾乎不變。換切塊後，prefill 是基準的 0.98 倍，不再變慢；ResNet-50（攤平）仍慢 7%。
 - **HBM2 stack：都是一個就夠。** 加到 2 個並加寬 DMA，LLM 快不到 3%，ResNet-50 快 4%～10%，因為層多而短，每層開頭都在等資料。
-- **如果硬體同時要跑兩者：** 只看這份模擬，128x128 配 DMA 256、scratchpad 1 MiB、accumulator 512 KiB、一個 HBM2 stack 是合理的起點：這個組合的時間是表中基準的 0.99～1.02 倍；2048 tokens 的 prefill 要換切塊，是 1.02 倍。卷積要能攤平 kernel（或像 Gemmini 合併同列像素），否則 128x128 對 ResNet-50 沒有太大好處。這些數字沒有算 scratchpad bank 衝突，weight 要分散放在多個 bank（P4a 結論 6）。面積、功耗與時脈都沒有評估。
+- **如果硬體同時要跑兩者：** 只看這份模擬，128x128 配 DMA 256、scratchpad 1 MiB、accumulator 512 KiB、一個 HBM2 stack 是合理的起點：這個組合的時間是表中基準的 0.99～1.02 倍；2048 tokens 的 prefill 要換切塊，是 1.02 倍。**對 LLM 這個起點仍成立；對 ResNet-50 還不能確定**：卷積除了要能攤平 kernel，還要讓陣列同時進行足夠多的運算指令，或一個指令多算幾列，否則輸出寬 14 以下的 3x3 層在 128x128 大部分時間空著（P5a）。怎麼做由 P4d 比較。DMA、stack 與容量的建議不受影響，因為 Gemmini 的運算比攤平 kernel 時慢，所需頻寬不會更高（推論，沒有模擬）。這些數字沒有算 scratchpad bank 衝突，weight 要分散放在多個 bank（P4a 結論 6）。面積、功耗與時脈都沒有評估。
 <!-- /table:crossconclusion -->
 
 128x128；DMA 以後的欄位是「時間 ÷ 基準」，基準是 1 個 HBM2 stack、DMA 256、scratchpad 8 MiB、accumulator 1 MiB：
@@ -34,7 +38,7 @@ ONNXim 是 cycle 等級的 NPU 模擬器，內含 HBM2 模型。這裡先對照 
 ### Llama 3 8B
 
 基準是 1 個 HBM2 stack、1 個陣列、NPU 1 GHz（假設值）、DMA 256 bytes/cycle、scratchpad 8 MiB、accumulator 1 MiB、INT8。
-**64x64 與 128x128 沒有 RTL 可以驗證。** decode 的絕對時間偏樂觀；prefill 兩個方向的誤差都有，見「LLM：限制」。
+矩陣乘法的運算時間在四種陣列都對照過 RTL（P5a），端到端時間沒有。decode 的絕對時間偏樂觀；prefill 兩個方向的誤差都有，見「LLM：限制」。
 
 <!-- table:llmconclusion -->
 1. **decode 每加大一級陣列只快約 2 倍：預測正確。** batch 1 是 2.01、1.99、2.00 倍；batch 32 是 3.32、2.07、1.97 倍，第一級較大是因為 32 列在 16x16 要分兩塊算，P4a 也預測到了。128x128 在 batch 1、8、32 時每秒合計 16.5、114、306 個 token。
@@ -46,7 +50,7 @@ ONNXim 是 cycle 等級的 NPU 模擬器，內含 HBM2 模型。這裡先對照 
 7. **scratchpad 256 KiB 變慢，主因是怎麼切塊、weight 怎麼存放，不是容量放不下。** 用 ONNXim 內建的做法，decode batch 1、batch 32、prefill（512 tokens）的時間是基準的 1.85、1.73、2.56 倍，512 KiB 是 1.14、1.22、1.20 倍，1 MiB 以上和基準相差 2.4% 以內。容量不變，把 weight 改成依切塊連續存放，並換成搜尋的切塊，256 KiB 是 1.00、1.08、1.01 倍。所以 P4a 說 scratchpad 對 decode 幾乎沒有影響，**這裡沒有推翻它**，但前提是軟體要這樣存放 weight。
    - **只換切塊不一定變快**：weight 維持 ONNXim 的一列一列存放時，第一版搜尋只求搬運量最少，decode 在 512 KiB 反而比內建規則慢 40.9%（batch 1）與 12.8%（batch 32），因為每列只連續讀 256 bytes，DRAM 的讀取速度掉到約 68 bytes/cycle；同一組切塊只要把 weight 連續存放，就是基準的 1.00 與 1.04 倍。
    - 2048 tokens 的 prefill 在 1 MiB 要 3,657.0 ms，因為一半的 scratchpad 放不下一個 head 的 KV 時，內建規則一次只算一個 query；只換切塊就是 1,068.6 ms，和 8 MiB 的 1,064.5 ms 幾乎相同。
-8. **第一次載入 weight 的假設（D + 15）不影響結論**：改回 2D - 1，64x64 與 128x128 的時間最多差 1.4%。
+8. **第一次載入 weight 的 D + 15 不影響結論，P5a 的 RTL 也證實它在 64x64、128x128 成立**：改回 2D - 1，64x64 與 128x128 的時間最多差 1.4%。
 <!-- /table:llmconclusion -->
 
 <!-- table:llmcount -->
@@ -59,13 +63,13 @@ ONNXim 是 cycle 等級的 NPU 模擬器，內含 HBM2 模型。這裡先對照 
 「逐一載入 kernel 位置」是 ONNXim 原本的做法，「攤平 kernel」和 P4a 的假設相同。
 
 <!-- table:resconclusion -->
-1. **128x128 對 ResNet-50 有沒有用，取決於硬體怎麼算卷積。** kernel 的每個位置各載入一次 weight 時，64x64 換成 128x128 只快 1.54 倍，因為第一層（7x7、只有 3 個輸入 channel）就佔 54% 的時間，而且 64x64 以上不再變快。能把 kernel 攤平填滿陣列時是 2.31 倍，一張 0.51 ms，不攤平要 1.14 ms。Gemmini 的做法在兩者之間：只算運算時，不攤平、Gemmini（由原始碼推估，沒有模擬）、攤平依序是 1.62、2.44、2.73 倍。16x16 與 32x32 時兩種算法只差 12% 與 27%。
+1. **128x128 對 ResNet-50 有沒有用，取決於硬體怎麼算卷積。** kernel 的每個位置各載入一次 weight 時，64x64 換成 128x128 只快 1.54 倍，因為第一層（7x7、只有 3 個輸入 channel）就佔 54% 的時間，而且 64x64 以上不再變快。能把 kernel 攤平填滿陣列時是 2.31 倍，一張 0.51 ms，不攤平要 1.14 ms。**這兩個時間都假設陣列能同時進行足夠多的運算指令，Gemmini 目前不行**：照上游 ResNet-50 程式的做法（stride 1 的 1x1 用矩陣乘法，3x3 與 7x7 用 LoopConv），只算運算在 128x128 約 0.88 ms，在兩種算法（1.03、0.40 ms）之間；64x64 約 1.84 ms，比兩種（1.67、1.09 ms）都慢。64x64 換成 128x128 約快 2.09 倍，不攤平與攤平是 1.62、2.73 倍；卷積全部交給 LoopConv 時是 1.06 ms、1.96 倍。Gemmini 的數字都是用 RTL 校正過的公式，沒有用 RTL 跑過整個模型。這裡原本低估了 Gemmini 在 128x128 的運算時間（0.57 ms），所以高估了加速比（2.44 倍），由 P5a 的 RTL 更正（`../rtl-scale/README.md`）。16x16 與 32x32 時兩種算法只差 12% 與 27%。
 2. **P4a 說 64x64 換成 128x128 只快 2.7 倍（上限算 2.39 倍）：攤平 kernel 時大致正確**，模擬是 2.31 倍；不攤平時高估，只有 1.54 倍。
 3. **一個 HBM2 stack 夠一個 128x128：對，但 ResNet-50 比 LLM 更能利用多的頻寬。** 攤平 kernel 時平均只用尖峰的 43%，加到 2 個 stack、DMA 512 仍快 10%（不攤平是 4%），因為有 54 層，每層開頭都要等資料，等待時間佔 18%。
 4. **P4a 說 128x128 只要 DMA 64：在 ONNXim 每層都把 activation 寫回 DRAM 的做法下不夠。** 攤平 kernel 時 DMA 64 慢 86%、DMA 128 慢 12%。原因是 P4a 假設 activation 留在 scratchpad，只搬 25.5 MB；ONNXim 每層都寫回 DRAM 再讀回來，搬 56.2 MB。P4a 的 64 也寫明是沒有餘裕的最低需求。軟體把 activation 留在晶片內時可以接近 P4a，這裡沒有模擬。
 5. **scratchpad 256 KiB 變慢多少，取決於怎麼切塊，不是容量放不下。** 用 ONNXim 內建的規則，時間是基準的 1.94 倍（攤平）與 2.80 倍（不攤平）；容量不變、只換成搜尋出來的切塊，是 1.01 與 1.11 倍（基準也換切塊時是 1.04 與 1.12 倍）。所以 P4a 說 256 KiB 的下限不受影響，**這裡沒有推翻它**。4 MiB 以上再加大沒有好處，這點也和 P4a 相同，但 ONNXim 看不到把 activation 留在 scratchpad 的好處。
 6. **P4a 的「下限」對卷積不是真正的下限**：攤平 kernel 時有 10 點比它快，最多快 8.0%。P4a 把輸出像素數補成陣列邊長的倍數，ONNXim 的卷積沒有補。所有點都通過物理下限的檢查。
-7. **絕對時間的可信度比 LLM 低。** 卷積的運算時間沒有對照過 RTL；改成 Gemmini 那樣每個運算指令只算一列輸出，會慢 4%～21%，64x64 到 128x128 的加速比變成 2.35（攤平）與 1.61（不攤平），結論不變。第一次載入 weight 改回 2D - 1 最多差 3.0%，比 LLM 大，因為層數多、常重新開始。
+7. **絕對時間的可信度比 LLM 低。** 兩種卷積算法都沒有對應的 RTL；P5a 量的是 Gemmini 的 LoopConv，算法不同（第 1 點）。在 ONNXim 裡改成每個運算指令只算一列輸出，會慢 4%～21%，64x64 到 128x128 的加速比變成 2.35（攤平）與 1.61（不攤平），但**這個實驗沒有算同時進行的指令數上限**，所以不能代表 Gemmini。第一次載入 weight 改回 2D - 1 最多差 3.0%，比 LLM 大，因為層數多、常重新開始。
 <!-- /table:resconclusion -->
 
 <!-- table:rescount -->
@@ -91,13 +95,13 @@ ONNXim 是 cycle 等級的 NPU 模擬器，內含 HBM2 模型。這裡先對照 
    通過條件沒有放寬：加速比仍是 9 個案例全部要在 5% 以內（`project-plan.md` D10）。
 2. **修正一：第一次載入 weight 由 2D - 1 改成 D + 15 cycles**（`patches/onnxim-0002-weight-load.patch`）。
    上游的算法比 RTL 多 D - 16 cycles，修正前最小的兩個案例加速比差約 13%，其中 10～11 個百分點來自這裡，其餘來自 RTL 的 T1 多含 CPU 發指令與 fence 的時間。
-   **這個常數是看了 RTL 的量測才定的，所以 9 個案例通過不是獨立驗證。** 它只在 D = 16、32 有 RTL；D = 64、128 是假設，影響見「第一次載入 weight 的時間」。
+   **這個常數是看了 16x16、32x32 的 RTL 才定的，所以這 9 個案例通過不是獨立驗證。** 後來 P5a 量了 64x64、128x128，沒有再調整，都剛好是 D + 15，見「第一次載入 weight 的時間」。
 3. **這個 HBM2 模型連續讀取可達約 225 GB/s，是尖峰 256 GB/s 的 88%**，2 與 4 個 stack 等比例增加。
    真實的 HBM2 可能更高，也可能更低，**沒有驗證**：模型沒有執行 refresh，會偏高；row 與 column 命令共用一個匯流排，會偏低。
 4. **修正二：Conv 的讀寫位址**（`patches/onnxim-0003-conv-addresses.patch`）。上游的 weight 讀取量在 128x128 只有應有的 0.8%；
    另外還有三個錯：stride 2 的 3x3 與 7x7 會漏讀 activation、切塊後讀錯列、切塊大小不是陣列邊長的倍數時多寫輸出。
    修正後的讀寫量與獨立計算完全相同，MatMul 的結果逐 byte 不變。見「Conv 的讀寫量」。
-   **Conv 的運算時間沒有對照過 RTL**。ONNXim 對 kernel 的算法也和 P4a 不同，128x128 的 ResNet-50 運算 cycles 差約 2.3 倍，所以 ResNet-50 兩種算法都跑。
+   **ONNXim 的兩種卷積算法沒有對應的 RTL**；P5a 量的是 Gemmini 的 LoopConv，做法不同，在 64x64、128x128 上輸出寬 28 以下的層也更慢。ONNXim 對 kernel 的算法也和 P4a 不同，128x128 的 ResNet-50 運算 cycles 差約 2.3 倍，所以 ResNet-50 兩種算法都跑。
 5. ONNXim 可以在 macOS arm64 原生編譯與執行，不需要 VM 或 conan。
 
 ## 使用方式
@@ -515,7 +519,7 @@ scratchpad 變小時變慢，是容量真的不夠，還是 ONNXim 的做法造�
 | prefill，512 tokens | `ws128_c1_hbm2x1_dma256_sp8192_acc256` | 288.5 | -1.38% | — | — | — |
 <!-- /table:llmsens -->
 
-- **第一次載入 weight 的 D + 15 是假設，但不影響結論。** 陣列只有停下來等資料後才會重新計這段時間，所以常停下來的設定差得比較多，仍然很小。
+- **第一次載入 weight 的 D + 15 不影響結論**，P5a 的 RTL 也證實它在 64x64、128x128 成立。陣列只有停下來等資料後才會重新計這段時間，所以常停下來的設定差得比較多，仍然很小。
 - 向量單元寬度的基準是每個 cycle D 個 4-byte 元素。上游的四個 128x128 設定中，三個是 16 倍寬，一個是 4 倍寬，所以基準偏窄，softmax 的佔比偏高。只有 prefill 明顯受影響。
 - accumulator 256 KiB 那一列改回 2D - 1 反而變快，是等待時間錯開後讀寫的先後改變造成的（推測，沒有逐一追查）。
 - 「記憶體與 DMA 不受限」把 DRAM 與 interconnect 調到 8192 GB/s，說明基準設定還有多少時間花在等資料。
@@ -594,7 +598,7 @@ scratchpad 變小時變慢，是容量真的不夠，還是 ONNXim 的做法造�
 <!-- /table:llmkv -->
 - MatMul 的 weight 在 DRAM 裡是一列一列存放（ONNXim 原本的做法），Conv 則是依切塊連續存放（`onnxim-0003` 的假設），兩者不同。基準設定下時間相同，scratchpad 512 KiB 以下差很多，見「換切塊與 weight 存放方式」。
 - ONNXim 的切塊規則不會重複利用 scratchpad 裡的資料，所以搬運量偏大。「需要多少 DMA」因此偏保守，scratchpad 加大的好處則看不到。
-- attention、softmax 沒有對照過 RTL；校正只涵蓋單一 MatMul。
+- attention、softmax 沒有對照過 RTL；校正只涵蓋單一 MatMul（P5a 之後四種陣列都有）。
 - HBM2 模型連續讀取只能到尖峰的 88%，也沒有 refresh。
 - 只有一個陣列。P4a 推論「兩個 128x128 才能用滿一個 stack」，這裡沒有驗證。
 - 時脈對所有陣列都假設 1 GHz，沒有評估面積與功耗。
@@ -789,15 +793,20 @@ accumulator 縮到 256 KiB 時，輸出要切得更小，weight 與 activation �
 | 運算 cycles（千），不含等資料 | 16x16 | 32x32 | 64x64 | 128x128 | 64x64 到 128x128 快幾倍 |
 |---|---|---|---|---|---|
 | ONNXim，逐一載入 kernel 位置 | 18,092 | 5,173 | 1,669 | 1,028 | 1.62 |
-| Gemmini 的 LoopConv（由原始碼推估，沒有模擬） | 16,929 | 4,608 | 1,394 | 572 | 2.44 |
+| Gemmini，照上游 ResNet-50 程式的做法（P5a 用 RTL 校正過的公式） | 17,424 | 5,107 | 1,838 | 877 | 2.09 |
+| Gemmini，卷積全部用 LoopConv（同樣校正過） | 17,155 | 5,231 | 2,064 | 1,055 | 1.96 |
+| 同上，沒有算同時進行的指令數上限（原本的推估，**已由 RTL 推翻**） | 16,929 | 4,608 | 1,394 | 572 | 2.44 |
 | ONNXim，攤平 kernel | 16,135 | 4,067 | 1,092 | 401 | 2.73 |
 | P4a 的公式 | 17,334 | 4,509 | 1,227 | 456 | 2.69 |
 <!-- /table:resways -->
 
-「Gemmini 的 LoopConv」是讀原始碼的推估（`LoopConv.scala` 的 `LoopConvExecute`、`gemmini.h` 的 `max_pixels_per_row`；Gemmini commit `8c3f9923a44a`、gemmini-rocc-tests `7c540b3adf1b`），**沒有跑 RTL**：
+「上游 ResNet-50 程式的做法」是 gemmini-rocc-tests 的 `imagenet/resnet50.c`：33 個 stride 1 的 1x1 層用矩陣乘法，不受下面的上限影響；3x3 與 7x7 用 LoopConv。逐層的分配見 [`../rtl-scale/README.md`](../rtl-scale/README.md)「整個 ResNet-50」。
+
+LoopConv 的 cycles 依 `LoopConv.scala` 的 `LoopConvExecute`、`gemmini.h` 的 `max_pixels_per_row`（Gemmini commit `8c3f9923a44a`、gemmini-rocc-tests `7c540b3adf1b`）逐層計算。P5a 用 11 種卷積、四種陣列的 RTL 對照，加入同時進行的指令數上限後誤差在 2% 以內；沒有這個上限的原本推估最多低估 61%：
 
 - 它逐一處理 kernel 位置，但輸入 channel 不到陣列邊長的一半時，會把同一列的幾個像素合併，所以第一層是 7 次，不是 49 次。
-- 每個運算指令只算一列輸出，載入下一塊 weight 前的最後一個指令至少佔 D cycles。ONNXim 一個指令最多算 D x D 個像素，比較快；差多少見「ResNet-50：敏感度」。
+- 每個運算指令只算一列輸出，載入下一塊 weight 前的最後一個指令至少佔 D cycles。ONNXim 一個指令最多算 D x D 個像素。
+- **陣列內同時只能進行約 5 個運算指令**（`MeshWithDelays.scala` 的 tag queue 記錄陣列裡還沒算完的指令，只有 6 筆）。影像窄、陣列大時指令很短，陣列會空著等。ONNXim 的等待佇列有 D 筆，沒有這個限制。這是 Gemmini 現有設計加上一個指令只算一列造成的，不是大陣列本身的限制，見 [`../rtl-scale/README.md`](../rtl-scale/README.md)。
 
 ## ResNet-50：敏感度
 
@@ -823,7 +832,7 @@ accumulator 縮到 256 KiB 時，輸出要切得更小，weight 與 activation �
 <!-- /table:ressens -->
 
 - **第一次載入 weight 的 D + 15**：影響比 LLM 大，因為層多而短，陣列常停下來。結論不變。
-- **每個運算指令只算一列輸出**：依 Gemmini 的 LoopConv，用 `patches/experiments/conv-row-commands.patch` 跑，沒有用在正式結果。如果硬體有這個限制，絕對時間要再加上表中的比例；64x64 換成 128x128 的好處幾乎不變。
+- **每個運算指令只算一列輸出**：依 Gemmini 的 LoopConv，用 `patches/experiments/conv-row-commands.patch` 跑，沒有用在正式結果。**它只改指令的切法，沒有算同時進行的指令數上限，所以不能代表 Gemmini**：P5a 的 RTL 顯示，128x128 上輸出寬 28 以下的層，時間是這個實驗的 1.4～2.5 倍，64x64 換成 128x128 的好處也不同。
 - 「記憶體與 DMA 不受限」說明還有多少時間花在等資料。16x16 與 32x32 本來就幾乎不等，沒有跑。
 
 ## ResNet-50：檢查
@@ -891,7 +900,7 @@ accumulator 縮到 256 KiB 時，輸出要切得更小，weight 與 activation �
 
 ## ResNet-50：限制
 
-- **卷積的運算時間沒有對照過 RTL**，兩種算法都是。P3 只量過矩陣乘法。
+- **兩種卷積算法都沒有對應的 RTL，而且沒有模擬 Gemmini 同時進行的指令數上限。** Gemmini 照上游 ResNet-50 程式的做法，只算運算約要 1.84 ms（64x64）與 0.88 ms（128x128），公式由 P5a 的 RTL 校正；64x64 的這個時間，已經和這裡不攤平 kernel 的端到端時間（1.76 ms）差不多。有這個上限時的端到端時間還沒有模擬，由 P4d 處理。
 - ONNXim 不會把 activation 留在 scratchpad 給下一層用，所以搬運量、DMA 與頻寬的需求偏高，scratchpad 加大的好處看不到。這方面 P4a 是樂觀的一端，ONNXim 是保守的一端。
 - 沒有模擬 scratchpad bank 衝突、DMA 指令數上限、CPU 發指令的時間，這些會讓實際更慢；切塊與 activation 重讀則讓模擬偏慢。
 - scratchpad 512 KiB 沒有內建切塊的結果，見「scratchpad 與 accumulator」。
@@ -973,8 +982,8 @@ B 是塊數，r 是最後一塊 A 的列數、至少 4：
 
 **哪些有根據，哪些是假設：**
 
-- 常數 15 來自 D = 16、32 的 RTL monitor（`rtl_monitor.csv`）。D = 64、128 沒有 RTL，沿用同一個算法是**假設**。
-- 如果 64 與 128 其實比較接近上游的 2D - 1，陣列每次閒置後重新開始，修改後會少算 D - 16 cycles：64x64 是 48，128x128 是 112。
+- 常數 15 來自 D = 16、32 的 RTL monitor（`rtl_monitor.csv`）。用在 D = 64、128 原本是假設，**P5a 用相同方法量了 8 個點，都剛好是 D + 15**（`../rtl-scale/matmul_first_load.csv`），所以不再是假設。
+- 改回上游的 2D - 1 時，陣列每次閒置後重新開始會多算 D - 16 cycles：64x64 是 48，128x128 是 112。
   用修改前的版本重跑 LLM 的代表設定，差別很小，見「LLM：敏感度」。
 
 `run_experiments.py` 同時跑修改前與修改後，並核對兩者都和上面的公式相同：
@@ -1234,14 +1243,14 @@ patch 加的 `[OPENNPU]` 行提供運算時間戳記、MAC 數、DRAM 讀寫 byt
 
 ## 限制
 
-- **Conv 的運算時間沒有對照過 RTL**，只檢查過讀寫量、MAC 數與運算指令數。見「ResNet-50：卷積的兩種算法」。
+- **Conv 的兩種算法沒有對應的 RTL**，只檢查過讀寫量、MAC 數與運算指令數，也沒有模擬 Gemmini 同時進行的指令數上限。見「ResNet-50：卷積的兩種算法」。
 - MatMul 的輸出寬度不是 32 的倍數、又分成多次寫出時，寫出量比 `check_run()` 的期望值少，會判 FAIL：`GemmWS.cc` 每 32 個元素只送一個要求，
   沒有算跨越 32 bytes 邊界而要多寫的部分。輸出仍然全部寫到，只是少算重複寫的邊界。Llama 3 8B 的尺寸都是 32 的倍數，不受影響；ResNet-50 的 fc（1x2048x1000）是對的。`check_conv_bytes.py --sweep` 會列出這兩種情況。
 - **沒有模擬 P3 發現的兩個瓶頸**：scratchpad bank 每個 cycle 只能讀或寫一列（`Sram.cc` 沒有 port 限制），以及同時處理的 DMA 指令數上限。只看這兩項，端到端時間會偏樂觀；prefill 與 ResNet-50 另有相反方向的誤差，見「LLM：限制」與「ResNet-50：限制」。
 - 陣列邊長小於 32 且 INT8 時，每塊輸出一列不到 32 bytes，但仍寫一個 32-byte 要求，所以 16x16 的寫出量是實際的兩倍。
 - interconnect 的 `simple` 模型沒有佇列上限。
 - 只校正了單一 MatMul。LLM 的其他運算（softmax、LayerNorm 等向量運算）與多核心沒有對照過 RTL。LLM 專屬的限制見「LLM：限制」。
-- 運算校正只有 16x16 與 32x32；64x64 與 128x128 沒有 RTL 可比。
+- 這裡的運算校正只用 16x16 與 32x32；64x64 與 128x128 的對照在 `../rtl-scale/`（P5a），同樣的條件全部通過。
 - HBM2 的 timing 在 ramulator2 原始碼中標註「需要更多來源」，延遲的可信度有限。
 
 ## 版本與修改
@@ -1262,7 +1271,7 @@ patch 加的 `[OPENNPU]` 行提供運算時間戳記、MAC 數、DRAM 讀寫 byt
 | patch | 內容 | 原因 |
 |---|---|---|
 | `onnxim-0001-log-and-tools.patch` | 印出運算時間戳記、MAC 數、DRAM bytes、依 operand 分開的讀寫量；讓 CMake 可以加入 `bw_test` | 上游沒有印出這些數字。`check_log_patch.py` 確認加上前後總 cycle 數相同 |
-| `onnxim-0002-weight-load.patch` | 陣列閒置後第一次載入 weight：2D - 1 改成 D + 15 cycles | 依 D = 16、32 的 RTL monitor；64、128 是假設（`project-plan.md` D10） |
+| `onnxim-0002-weight-load.patch` | 陣列閒置後第一次載入 weight：2D - 1 改成 D + 15 cycles | 依 D = 16、32 的 RTL monitor（`project-plan.md` D10）；64、128 後來由 P5a 的 RTL 證實。patch 內的註解寫於 P5a 之前，仍寫 64、128 是假設；只改註解也要重新套用與編譯，所以沒有改 |
 | `onnxim-0003-conv-addresses.patch` | Conv 的 weight 位址、activation 讀取範圍、輸出 channel 上限 | 上游的錯誤，見「Conv 的讀寫量」 |
 | `onnxim-0004-op-log.patch` | 依 op 分開印出讀寫量、MAC，以及陣列、向量單元有沒有在工作的 cycles | 同 0001；`check_log_patch.py` 一起檢查 |
 | `onnxim-0005-conv-tiling.patch` | Conv 的 kernel 被切塊而且除不盡時，最後一塊加上上限；stride 不同的兩層分開切塊 | 上游的錯誤：前者多算 MAC、多讀 weight；後者讓 stride 1 的層沿用 stride 2 的切塊，scratchpad 小時明顯變慢。scratchpad 4 MiB 以上不受影響 |

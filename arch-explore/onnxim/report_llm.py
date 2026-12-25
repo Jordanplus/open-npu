@@ -184,5 +184,5 @@ T["llmconclusion"] = "\n".join([
     f"   - **只換切塊不一定變快**：weight 維持 ONNXim 的一列一列存放時，第一版搜尋只求搬運量最少，decode 在 512 KiB 反而比內建規則慢 {pc1(sb(D1, 512), cyc(D1, spad=512))}（batch 1）與 {pc1(sb(D32, 512), cyc(D32, spad=512))}（batch 32），"
     f"因為每列只連續讀 256 bytes，DRAM 的讀取速度掉到約 {slow:.0f} bytes/cycle；同一組切塊只要把 weight 連續存放，就是基準的 {x_(sp(D1, spad=512), cyc(D1))} 與 {x_(sp(D32, spad=512), cyc(D32))} 倍。\n"
     f"   - 2048 tokens 的 prefill 在 1 MiB 要 {ms(cyc(P2048, spad=1024))} ms，因為一半的 scratchpad 放不下一個 head 的 KV 時，內建規則一次只算一個 query；只換切塊就是 {ms(st(P2048, spad=1024))} ms，和 8 MiB 的 {ms(cyc(P2048))} ms 幾乎相同。",
-    f"8. **第一次載入 weight 的假設（D + 15）不影響結論**：改回 2D - 1，64x64 與 128x128 的時間最多差 {max(load):.1f}%。",
+    f"8. **第一次載入 weight 的 D + 15 不影響結論，P5a 的 RTL 也證實它在 64x64、128x128 成立**：改回 2D - 1，64x64 與 128x128 的時間最多差 {max(load):.1f}%。",
 ])

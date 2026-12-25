@@ -9,25 +9,24 @@
 | P1 盤點 | **完成**：157 個專案，28 個詳細說明 |
 | P2 虛擬平台 demo | **完成**：regression test 14/14 PASS（`--full`），100 張影像輸出全部與 golden 逐 byte 相同（答對 88 張） |
 | P3 小陣列校正 | **完成**：RTL 量測 26/26 PASS，加測 90/90 PASS；獨立驗證提出的 8 項問題都已修正。結論見 [`arch-explore/README.md`](arch-explore/README.md) |
-| P4a 頻寬需求 | **完成**（公式估算，64×64、128×128 沒有 RTL 驗證）：checker 11 項、negative test 30 項 PASS。結論見 [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md) |
-| P4b HBM2 模擬 | **完成**（64×64、128×128、卷積與 attention 沒有 RTL 驗證）：校正 9 個案例全部通過；LLM 113 點、ResNet-50 60 點都通過 checker；獨立驗證與複查的意見都已處理。結論見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) |
+| P4a 頻寬需求 | **完成**（公式估算；矩陣乘法的運算時間後來由 P5a 的 RTL 確認到 128×128，ResNet-50 由 P5a 更正）：checker 11 項、negative test 30 項 PASS。結論見 [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md) |
+| P4b HBM2 模擬 | **完成**（端到端與 attention 沒有 RTL 驗證；ResNet-50 對 Gemmini 的結論由 P5a 更正）：校正 9 個案例全部通過；LLM 113 點、ResNet-50 60 點都通過 checker；獨立驗證與複查的意見都已處理。結論見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) |
 | P4c 虛擬平台接 HBM | 延到 P5b 之後（D13），開始前再問使用者 |
-| P5a 64×64 與卷積的 RTL 對照 | **進行中**：64×64 模擬器在本機建得起來（4 分 35 秒、記憶體最高 4.3 GB），128×128 試建中；通過條件已先寫定（§3.2） |
-| P5b 決定 RTL 路線 | 等 P5a 的結果 |
+| P5a 64×64 與卷積的 RTL 對照 | **完成**：184 個正式量測都在本機完成，結果比對全部通過；兩位獨立複查者由原始 log 重算並重跑 6 個點，cycle 數完全相同，提出的問題都已處理。§3.2 的條件有兩項判 FAIL：矩陣乘法 5%（16×16、32×32 的 3 個小案例，量測前就知道）與卷積 10%（44 點有 17 點）。矩陣乘法的估算在 64×64、128×128 成立；卷積在大陣列最多低估 61%，已找到原因並更正 P4 的結論。見 [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md) |
+| P4d 架構參數探討 | 下一步（D14），要回答的問題見 `project-plan.md` §3.3 |
+| P5b 決定 RTL 路線 | 延到 P4d 的架構規格定案之後（D14） |
 
 ## 卡住的事
 
 目前沒有。
 
-## 下一步（P5a，條件見 `project-plan.md` §3.2）
+## 下一步
 
-1. 量 64×64、128×128 模擬器的建置時間、記憶體與模擬速度。
-2. 寫定 MatMul 與卷積的預測，再開始量測。
-3. 對照 P4 的公式與 ONNXim，更正不符合的結論，經獨立驗證後公開。
+1. 開始 P4d（`project-plan.md` §3.3）：先寫定通過條件，再把同時進行的指令數上限加進模型，並重現 P5a 的 RTL cycle 數。
 
 ## 待使用者決定
 
-目前沒有。P5b（RTL 路線）等 P5a 的結果。
+目前沒有。P5b（RTL 路線）等 P4d 的架構規格。
 
 （2026-12-25 使用者決定：本專案的結果驗證後都可以公開。）
 
@@ -56,4 +55,5 @@
 | 2026-12-25 | ONNXim 校正通過；Llama 3 8B 的 HBM2 掃描完成（113 個設定），並和 P4a 的預測逐點比較 |
 | 2026-12-25 | ResNet-50 的 HBM2 掃描完成；修正 ONNXim 卷積的切塊錯誤與殘差相加的讀取量；完成 LLM 與 ResNet-50 的比較 |
 | 2026-12-25 | P4b 完成：獨立驗證找到的錯誤（attention 向量運算、accumulator 與 scratchpad 的結論）修正後重跑，再經一次獨立複查 |
+| 2026-12-25 | P5a 完成：RTL 確認矩陣乘法的推估到 128×128；發現 Gemmini 同時進行的運算指令數有上限，更正 ResNet-50 的結論 |
 | 2026-12-24 | 補建專案文件與目錄結構（應該在開頭就建，當時漏了） |

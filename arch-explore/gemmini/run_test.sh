@@ -7,10 +7,10 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 [ $# -ge 2 ] || { sed -n '2,5p' "$0"; exit 2; }
 dim=$1 elf=$2
-sim="$CHIPYARD_DIR/sims/verilator/simulator-chipyard.harness-ArchExploreGemmini${dim}Config"
+sim="$CHIPYARD_DIR/sims/verilator/simulator-chipyard.harness-${AE_CONFIG_PREFIX}${dim}Config"
 [ -x "$sim" ] || { echo "錯誤：找不到模擬器，請先執行 build_sim.sh $dim"; exit 2; }
 [ -f "$elf" ] || { echo "錯誤：找不到 ELF $elf"; exit 2; }
-log=${3:-$GW/logs/run/dim$dim/$(basename "$elf").log}
+log=${3:-$GW/logs/run/$AE_TAG$dim/$(basename "$elf").log}
 mkdir -p "$(dirname "$log")"
 start=$(date +%s)
 timeout "${TIMEOUT_S:-1800}" "$sim" +permissive +dramsim \

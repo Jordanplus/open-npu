@@ -8,24 +8,24 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 [ $# -ge 2 ] || { sed -n '2,6p' "$0"; exit 2; }
 dim=$1 src=$2; shift 2
-case $dim in 16|32) ;; *) echo "錯誤：陣列大小只支援 16 或 32"; exit 2;; esac
+[[ " $AE_DIMS " == *" $dim "* ]] || { echo "錯誤：AE_SET=${AE_SET:-p3} 的陣列大小只支援 $AE_DIMS"; exit 2; }
 out=""
 if [ $# -gt 0 ] && [ "$1" != "--" ]; then out=$1; shift; fi
 [ "${1:-}" = "--" ] && shift
 [ -f "$src" ] || src="$GEMMINI_TESTS_DIR/bareMetalC/${src%.c}.c"
 [ -f "$src" ] || { echo "錯誤：找不到測試原始碼 $src"; exit 2; }
-out=${out:-$GW/tests/dim$dim/$(basename "${src%.c}")}
-hdr="$GEMMINI_TESTS_DIR/include/gemmini_params_dim$dim.h"   # 由 Gemmini 產生 RTL 時一併寫出
+out=${out:-$GW/tests/$AE_TAG$dim/$(basename "${src%.c}")}
+hdr="$GEMMINI_TESTS_DIR/include/gemmini_params_$AE_TAG$dim.h"   # 由 Gemmini 產生 RTL 時一併寫出
 [ -f "$hdr" ] || { echo "錯誤：找不到 ${hdr}，請先執行 build_sim.sh $dim"; exit 2; }
 
 # overlay/include/gemmini_params.h 排在 -I 最前面，蓋過 repo 內建的（16x16）那一份
-overlay="$GW/tests/dim$dim/overlay"
+overlay="$GW/tests/$AE_TAG$dim/overlay"
 mkdir -p "$overlay/include" "$(dirname "$out")"
 cmp -s "$hdr" "$overlay/include/gemmini_params.h" || cp "$hdr" "$overlay/include/gemmini_params.h"
 
 common="$GEMMINI_TESTS_DIR/riscv-tests/benchmarks/common"
 riscv64-unknown-elf-gcc \
-  -I"$overlay" -I"$AE_GEMMINI_DIR" -DAE_DIM="$dim" -include "$AE_GEMMINI_DIR/include/ae_check_params.h" \
+  -I"$overlay" -I"$AE_GEMMINI_DIR" -DAE_DIM="$dim" -DAE_SPAD_KIB="$AE_SPAD_KIB" -DAE_ACC_KIB="$AE_ACC_KIB" -include "$AE_GEMMINI_DIR/include/ae_check_params.h" \
   -DPREALLOCATE=1 -DMULTITHREAD=1 -mcmodel=medany -std=gnu99 -O2 -ffast-math -fno-common \
   -fno-builtin-printf -fno-tree-loop-distribute-patterns \
   -march=rv64gc_zicsr_zifencei -mabi=lp64d \

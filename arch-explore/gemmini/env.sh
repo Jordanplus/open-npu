@@ -6,7 +6,15 @@ export OPEN_NPU_ROOT="$(cd "$AE_GEMMINI_DIR/../.." && pwd)"
 unset _ae_self
 # 要裝到別處時先設 AE_GEMMINI_WORK
 export GW="${AE_GEMMINI_WORK:-$OPEN_NPU_ROOT/.work/gemmini}"
-export CHIPYARD_DIR="$GW/chipyard"
+# AE_SET 選擇哪一組 RTL：p3（預設）是 16x16、32x32，容量 256／64 KiB；
+# scale 是 P5a 的 16～128，容量 1024／512 KiB（../rtl-scale/），在 chipyard 的副本裡建，不動 P3 的模擬器。
+case "${AE_SET:-p3}" in
+  p3)    export CHIPYARD_DIR="$GW/chipyard" AE_DIMS="16 32" AE_SPAD_KIB=256 AE_ACC_KIB=64
+         export AE_CONFIG_PREFIX=ArchExploreGemmini AE_TAG=dim ;;
+  scale) export CHIPYARD_DIR="$GW/chipyard-big" AE_DIMS="16 32 64 128" AE_SPAD_KIB=1024 AE_ACC_KIB=512
+         export AE_CONFIG_PREFIX=ArchExploreScale AE_TAG=scale_dim ;;
+  *) echo "錯誤：AE_SET 只能是 p3 或 scale" >&2; return 2 ;;
+esac
 export RISCV="$GW/riscv"
 export RISCV_XPACK="$OPEN_NPU_ROOT/.work/npu_fw/toolchain"
 export JAVA_HOME="$GW/tools/conda/envs/cy/lib/jvm"

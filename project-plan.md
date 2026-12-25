@@ -27,10 +27,11 @@
 | D7 | 2026-12-24 | 專案以 MIT 授權公開在 GitHub | 使用者決定 |
 | D8 | 2026-12-24 | A53 平台與開機程式以 qbox 官方範例為基礎（`vp/platform/base.lua`、`vp/fw/host/` 的 `start.S`、`host.ld`、`build.sh`） | 來源單純，授權清楚；不需要經過其他專案的 demo |
 | D9 | 2026-12-24 | P4 改為先探討記憶體頻寬，再看陣列大小；用 ONNXim + HBM2，不先把 HBM 放進 Gemmini RTL | 目前 Gemmini 的記憶體匯流排只有 8 bytes/cycle（500 MHz 時 4 GB/s），只換 DRAM 模型不會變快；RTL 模擬 128×128 也太慢 |
-| D10 | 2026-12-25 | ONNXim 第一次載入 weight 的時間依 RTL 改為 D + 15 cycles（原本 2D − 1）；加速比條件維持從嚴，9 個 WS 案例都要在 5% 以內 | 校正有 2 個小案例沒通過。使用者選擇修正模擬器，不放寬條件。常數由 16×16、32×32 的 RTL 得到，用在 64、128 是假設 |
+| D10 | 2026-12-25 | ONNXim 第一次載入 weight 的時間依 RTL 改為 D + 15 cycles（原本 2D − 1）；加速比條件維持從嚴，9 個 WS 案例都要在 5% 以內 | 校正有 2 個小案例沒通過。使用者選擇修正模擬器，不放寬條件。常數由 16×16、32×32 的 RTL 得到，用在 64、128 當時是假設，P5a 的 RTL 已證實 |
 | D11 | 2026-12-25 | ResNet-50 的卷積兩種算法都跑：ONNXim 原本的「kernel 每個位置各載入一次 weight」，以及和 P4a 相同的「攤平 kernel」；不改寫成 MatMul | 兩者在 128×128 差兩倍以上，只跑一種會得到不同的結論。改寫成 MatMul 會讓 activation 讀取量變成數倍。使用者 2026-12-25 確認 |
 | D12 | 2026-12-25 | P5 先做 P5a：用 Gemmini 產生 64×64 RTL 並加測卷積，確認 P4 的推估，再決定改 Gemmini 或交給自家 RTL 產生器（P5b）。128×128 能建得起來就一起量 | P4 的 64×64、128×128、卷積時間都沒有 RTL 可以對照，直接選 RTL 路線的依據不足 |
 | D13 | 2026-12-25 | P4c 延到 P5 方向確定之後；開始前仍要先問使用者 | 會改到 `arvinsa-virtual-sim`，而且要接什麼規格取決於 P5 |
+| D14 | 2026-12-25 | 先把模型與架構探討完，再決定 RTL。P5a 的 RTL 只用來校正模型，不改 Gemmini；接著做 P4d；P5b 延到架構規格定案之後 | 使用者決定。準備 P5a 時讀 RTL 發現，Gemmini 同時進行的運算指令數有固定上限，ONNXim 沒有算進去；這是架構參數，要先在模型裡探討 |
 
 ## 3. 階段
 
@@ -43,7 +44,8 @@
 | P4b HBM2 模擬 | ONNXim + HBM2：8B LLM（prefill、decode 分開）與 ResNet-50，陣列到 128×128 | 先通過 §3.1 的校正；結論附上頻寬、DMA 寬度、scratchpad 各自的影響 |
 | P4c 虛擬平台接 HBM | 用 DRAMSys（SystemC/TLM-2.0）提供記憶體時間 | 延到 P5b 之後（D13）；會動到另一個 repo，做之前先問使用者 |
 | P5a 大陣列與卷積的 RTL 對照 | Gemmini 64×64（可行時加 128×128）的 MatMul；16×16 起各種陣列的卷積 | 預測在量測之前固定；符合 §3.2 的條件，或說明不符合的原因並更正 P4 的結論 |
-| P5b 決定 RTL 路線 | 改 Gemmini，或交給自家 RTL 產生器 | 使用者依 P3、P4、P5a 的數據決定 |
+| P4d 架構參數探討 | 在模型加入「同時進行的運算指令數」並掃描；比較三種做法：加大這個上限、每個指令多餵幾列、用 4 個 64×64 取代 1 個 128×128 | P5a 校正完才開始；模型先重現 P5a 的 RTL cycle 數；更正 P4 的結論並定出架構規格 |
+| P5b 決定 RTL 路線 | 改 Gemmini，或交給自家 RTL 產生器 | P4d 的架構規格定案後，由使用者決定（D14） |
 
 ### 3.1 P4 的設定與通過條件
 
@@ -90,6 +92,22 @@
 - 端到端時間（T2）受 8 bytes/cycle 的記憶體匯流排限制，不能推論到 HBM，只記錄，不列通過條件。
 - 面積、功耗與時脈仍不在範圍內。
 
+**結果（2026-12-25）：** MatMul 只有 3 個量測前就知道的小案例不符，64×64、128×128 全部通過；卷積有 17／44 個點不符，原因是同時進行的運算指令數有上限，P4 的結論已更正。見 [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md)。
+
+### 3.3 P4d 要回答的問題
+
+P5a 確認：Gemmini 陣列內同時只能進行約 5 個運算指令，LoopConv 一個指令又只算一列輸出，所以影像窄的卷積層在大陣列上會空等。
+
+**比較基準用上游 ResNet-50 程式的做法**（`imagenet/resnet50.c`）：33 個 stride 1 的 1×1 層用矩陣乘法，不受這個上限影響；7×7、3×3 與 layer4 的 downsample 用 LoopConv；layer2、layer3 的 downsample 每列輸出做一次矩陣乘法。
+只算運算（公式），128×128 約 0.88 ms，拿掉上限是 0.62 ms。「卷積全部用 LoopConv」（1.06 ms，沒有上限是 0.57 ms）另列一種，不當基準，否則會高估改硬體的好處。
+
+1. **同時進行的指令數**要加到多少，128×128 才不會空等？加大之後，下一個限制是不是 16 筆的指令佇列（讀 RTL 的推測，沒有驗證）？
+2. **每個指令多算幾列**：stride 1 的 1×1 層，上游程式已經用矩陣乘法做到（RTL 量過兩種形狀，在 128×128 比原本交給 LoopConv 快 2.8～3.0 倍）。剩下受影響的是 3×3 與 layer4 的 downsample，要怎麼改 LoopConv？和先把 activation 展開成矩陣（im2col，要多花展開時間與搬運量）相比呢？
+3. **4 個 64×64 對 1 個 128×128**：PE 數相同，ResNet-50、prefill、decode 各是哪個快？多個陣列共用 HBM2 與 scratchpad 時，搬運量增加多少？
+4. **端到端**：把這個上限加進 ONNXim，重跑 ResNet-50 的 HBM2 掃描。128×128 對 64×64 還快幾倍？DMA 256、scratchpad 1 MiB、accumulator 512 KiB 是否仍是合適的起點？
+
+先決條件：模型要先重現 P5a 的 RTL cycle 數（`conv_measurements.csv` 44 點、`conv_wide_rows.csv`、`matmul_measurements.csv`）；通過條件在跑模型之前寫定。
+
 ## 4. 專案目錄結構
 
 ```
@@ -115,11 +133,12 @@ open-npu/
 │   │   └── colab/           在 Colab 重跑同一份 RTL 並比對
 │   ├── compare/             預測與量測的對照、找差異原因的加做模擬
 │   ├── bandwidth/           P4a：頻寬需求公式、掃描結果、checker（完成）
-│   └── onnxim/              P4b：ONNXim 設定、修正、校正、HBM2 掃描與敏感度實驗（LLM 與 ResNet-50）
-│       ├── configs/         ONNXim 設定
-│       ├── patches/         對上游的修改；experiments/ 給找原因的實驗用，negative/ 給 negative test 用
-│       ├── rtl_monitor/     接在 P3 RTL 上的 monitor
-│       └── tools/  cmake/   頻寬測試程式、取代 conan 的設定
+│   ├── onnxim/              P4b：ONNXim 設定、修正、校正、HBM2 掃描與敏感度實驗（LLM 與 ResNet-50）
+│   │   ├── configs/         ONNXim 設定
+│   │   ├── patches/         對上游的修改；experiments/ 給找原因的實驗用，negative/ 給 negative test 用
+│   │   ├── rtl_monitor/     接在 P3 RTL 上的 monitor
+│   │   └── tools/  cmake/   頻寬測試程式、取代 conan 的設定
+│   └── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
 └── .work/                   下載、編譯產物、log；不進版控
 ```
 
@@ -142,12 +161,13 @@ open-npu/
 | `npu_fw/` | RISC-V 工具鏈、模型、CIFAR-10、影像包、golden | **P4 校正還會用到，先不要刪**：`gemmini/` 用的 RISC-V 編譯器在這裡，而它的 `setup.sh` 不會重裝；要由 `vp/run_demo.sh` 重建 |
 | `qbox_side/` | `coral_npu` TLM 模組的編譯產物 | 可；會重建 |
 | `integration/` | `vp/run_demo.sh` 用的 A53 韌體 | 可；會重建 |
-| `gemmini/` | Chipyard、Verilator 模擬器、量測 log | P5a 會用到，**先不要刪** |
+| `gemmini/` | Chipyard、Verilator 模擬器、量測 log。`chipyard-big/` 是 P5a 用的副本，P5a 的模擬器都在這裡 | P5a 會用到，**先不要刪** |
 | `scalesim/` | SCALE-Sim 原始碼、venv、執行結果 | P4 校正還會用到，**先不要刪** |
 | `notes/` | 只留本機、不公開的筆記 | **不要刪**，無法重建 |
 | `onnxim/` | ONNXim 原始碼、編譯產物、venv、log、RTL monitor 模擬器（`rtl_monitor/`） | 可；`arch-explore/onnxim/setup.sh` 會重建，要重新下載 |
 | `p4_verify/`、`p4_final/` | P4a 獨立驗證與收尾時的暫存檔，沒有腳本引用 | 可 |
 | `p4b_verify/` | P4b 獨立驗證時的暫存檔，含 ONNXim 副本，約 2.8 GB，沒有腳本引用 | 可 |
+| `p5a/` | P5a 的 ELF、輸入資料、log、加了 monitor 的模擬器；`colab/` 是沒有用在正式量測的遠端執行腳本 | **先不要刪**：結果 CSV 引用正式量測的 log，P4d 也會用到。之後要刪可以由 `arch-explore/rtl-scale/` 的腳本重建，重量約 1.5 小時 |
 | `p5_probe/` | P5a 評估 64×64、128×128 能不能建置的試建腳本與 log | 可 |
 | `logs/` | demo 與 regression 的 log | 可 |
 | `verify_run/` | P2 獨立驗證時的暫存檔，沒有腳本引用 | 可 |

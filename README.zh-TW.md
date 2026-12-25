@@ -8,7 +8,7 @@
 |---|---|---|
 | [`docs/survey/`](docs/survey/) | 盤點 157 個開源 NPU 專案的優缺點、授權與適用場景，其中 28 個有詳細說明 | 完成 |
 | [`vp/`](vp/) | 虛擬平台：Arm Cortex-A53（QEMU）＋ Google Coral NPU（指令集模擬器），以 qbox 在 SystemC/TLM-2.0 中連接，用 ResNet-8 辨識 CIFAR-10 影像 | 完成 |
-| [`arch-explore/`](arch-explore/) | 16×16 與 32×32 的 Gemmini RTL，對照 SCALE-Sim 的估算 | RTL 對照、頻寬估算與 HBM2 模擬完成 |
+| [`arch-explore/`](arch-explore/) | 用 16×16～128×128 的 Gemmini RTL，檢驗 SCALE-Sim、公式與 ONNXim 的 cycle 估算 | RTL 對照、頻寬估算、HBM2 模擬與大陣列的 RTL 對照完成；接著探討架構參數 |
 
 ## 盤點報告
 
@@ -52,20 +52,29 @@ A53 韌體把影像載入 NPU，NPU 執行編譯好的 RISC-V 程式，完成後
 
 **記憶體頻寬（公式估算，假設 1 GHz、INT8）：** Llama 3 8B 的 decode 在 batch 1 時，每個 cycle 需要的 bytes 約等於陣列邊長：16×16 要 16 GB/s，128×128 要 127 GB/s。所以一個 HBM2 stack（尖峰 256 GB/s）夠一個 128×128 陣列使用，但瓶頸變成把 weight 載入陣列的速度：陣列每加大一級，PE 變 4 倍，decode 只快約 2 倍。詳見 [`arch-explore/bandwidth/README.md`](arch-explore/bandwidth/README.md)。
 
-**HBM2 模擬：** ONNXim 修正兩個地方後，已通過同一份 RTL 的校正：第一次載入 weight 的時間（依 16×16、32×32 的 RTL 設定，更大的陣列是假設），以及卷積的記憶體位址。Llama 3 8B 與 ResNet-50（INT8，假設 1 GHz）都已經用 HBM2 模擬過，並和公式估算比較。
+**HBM2 模擬：** ONNXim 修正兩個地方後，已通過同一份 RTL 的校正：第一次載入 weight 的時間（依 16×16、32×32 的 RTL 設定，後來在 64×64、128×128 也得到證實），以及卷積的記憶體位址。Llama 3 8B 與 ResNet-50（INT8，假設 1 GHz）都已經用 HBM2 模擬過，並和公式估算比較。
 
 - decode 每加大一級陣列快約 2 倍，和估算相同：batch 1 從 16×16 到 128×128 是每秒 2.1、4.2、8.3、16.5 個 token。
 - 一個 HBM2 stack 夠一個 128×128 陣列使用：加第二個 stack 並把 DMA 加寬一倍，LLM 快不到 3%，ResNet-50 快 4%～10%。
 - accumulator 512 KiB 就夠，和 1 MiB 相差 2.3% 以內。256 KiB 用 ONNXim 內建的切塊方式時，512 tokens 的 prefill 慢 17%，換切塊方式就恢復，所以不能當成需要第二個 stack 的證據。
 - DMA 只有 16 bytes/cycle 時，加大陣列對 decode 沒有好處，和估算相同；prefill 到 64×64 都還會變快。
 - 公式低估了 prefill：沒有算 softmax，而且假設晶片內的資料重複利用得比 ONNXim 的切塊好。
-- ResNet-50 由 64×64 換成 128×128 快多少，取決於硬體怎麼算卷積：kernel 的每個位置各載入一次 weight 時只快 1.5 倍，把 kernel 攤平填滿陣列時快 2.3 倍（公式估算是 2.4～2.7 倍）。
+- ResNet-50 由 64×64 換成 128×128 快多少，取決於硬體怎麼算卷積：kernel 的每個位置各載入一次 weight 時只快 1.5 倍，把 kernel 攤平填滿陣列時快 2.3 倍（公式估算是 2.4～2.7 倍）。兩個數字都不適用於 Gemmini 自己的卷積單元，見下面的 RTL 對照。
 - 兩種模型在 128×128 都建議用 256 bytes/cycle 的 DMA：只有 128 時，batch 32 的 decode 慢 14%，ResNet-50 最多慢 12%。
 - scratchpad 1 MiB 用 ONNXim 內建的切塊方式就夠，只有 2048 tokens 的 prefill 要換切塊方式。256 KiB 用內建方式要 1.7～2.8 倍的時間；換切塊方式並把 weight 連續存放，是 1.00～1.11 倍。所以這些模擬不能證明硬體至少需要 1 MiB；ONNXim 沒有模擬 scratchpad bank 衝突，也不能證明 256 KiB 就夠。
 
-64×64 與 128×128 沒有 RTL 可以對照。decode 的絕對時間偏樂觀，prefill 兩個方向的誤差都有。卷積、attention 與 softmax 的運算時間在任何大小都還沒有對照過 RTL。詳見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md)。
+decode 的絕對時間偏樂觀，prefill 兩個方向的誤差都有。詳見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md)。
 
-**限制：** RTL 只測了 16×16 與 32×32，更大的陣列都還沒有驗證；端到端數字不能套用到 HBM 等高頻寬設計。完整結果與原因見 [`arch-explore/README.md`](arch-explore/README.md)。
+**64×64 與 128×128 的 RTL 對照（只算運算）：** 用沒有修改過的 Gemmini RTL，從 16×16 量到 128×128。預測與通過條件都在量測之前固定。
+
+- **矩陣乘法：估算是對的。** 64×64 與 128×128 的公式誤差在 3.6% 以內，ONNXim 在 1.9% 以內，所以 LLM 結論中運算的部分成立。16×16、32×32 有 3 個很小的案例超過 5%，固定多算 8 cycles，量測前就知道。
+- **卷積：原本對 Gemmini 的推估在大陣列是錯的。** 44 個點有 17 個超過 10%，最多低估 61%。Gemmini 的陣列內同時只能進行約 5 個運算指令，而卷積單元一個指令只算一列輸出，所以影像窄時，大陣列有很多時間空著。加入這個上限的公式也是在量測前固定的，44 個點的誤差都在 2% 以內。
+- **Gemmini 做 ResNet-50，只算運算：** 1 GHz 時 128×128 一張約 0.88 ms，不是 0.57 ms；比 64×64 約快 2.09 倍，不是 2.44 倍。這是照 Gemmini 自己的 ResNet-50 程式計算：它把 stride 1 的 1×1 層當成矩陣乘法，不受這個上限影響。如果卷積全部交給卷積單元，是 1.06 ms、1.96 倍。這些都是用 RTL 對照過的公式逐層相加，沒有用 RTL 跑過整個模型。
+- **這是 Gemmini 現有設計的限制，不是 128×128 陣列本身的限制。** 有兩種 1×1 的層，把影像排成一長列後（效果和當成矩陣乘法相同），同一份 RTL 在 128×128 就快 2.8～3.0 倍。3×3 的層與一個 stride 2 的 1×1 層仍受影響。下一階段比較怎麼解決；在那之前，選 128×128 對 LLM 有依據，對 ResNet-50 還不能確定。
+
+詳見 [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md)。
+
+**限制：** 32×32 以上只用 RTL 量過運算時間。HBM 的端到端時間、attention 與 softmax 在任何大小都沒有對照過 RTL；RTL 的端到端數字不能套用到 HBM 等高頻寬設計。完整結果與原因見 [`arch-explore/README.md`](arch-explore/README.md)。
 
 ## 專案文件
 
