@@ -1,0 +1,11 @@
+--- a/src/operations/Attention.cc
++++ b/src/operations/Attention.cc
+@@ -546,7 +546,7 @@
+                 std::vector<addr_type> srcs;
+                 // open-npu：softmax 結果只在第一塊 weight 檢查。l*v 的結果寫回同一個位址，每塊都檢查就會變成等前一塊算完；
+                 // Gemmini 的輸入在 scratchpad、輸出在 accumulator 累加（LoopMatmul.scala），不必等
+-                if (!limited || (kitr == 0 && sitr == 0))
++                if (true)  // negative test：每塊 weight 都檢查，變成等前一塊算完
+                     for (int h : c.first_use) srcs.push_back(logit_addr(h));
+                 srcs.push_back(sram_v_ofs);
+                 tile->instructions.push_back(std::make_unique<Instruction>(Instruction{

@@ -2,7 +2,7 @@
 """negative test：故意弄錯，確認校正與檢查抓得到。清單見 project-plan.md §3.4。
 
 用法：.work/p4d/onnxim/venv/bin/python run_negative.py；寫 negative_tests.csv（欄位同 onnxim/negative_tests.csv）。先跑過 calibrate.py。
-植入錯誤的項目必須被判 FAIL，對照組必須 PASS；結束碼 0 = 全部符合預期。第一次約 6～10 分鐘（編譯五個植入錯誤的 Simulator），之後約 10 秒。
+植入錯誤的項目必須被判 FAIL，對照組必須 PASS；結束碼 0 = 全部符合預期。第一次約 11 分鐘（編譯八個植入錯誤的 Simulator），之後約 10 秒。
 正式掃描還沒有跑，所以多陣列、attention 與 ResNet-50 的項目用小案例；「結果 CSV 被改過」用 calibration.csv 與 unchanged.csv。sweep.csv 的同類測試要等掃描後由 check.py 做。
 """
 import csv, json, re, sys, tempfile
@@ -14,7 +14,7 @@ import calibrate, holdout  # noqa: E401, E402
 from conv_cases import CASES  # noqa: E402
 
 N = lambda x: str(HERE / f"patches/negative/{x}.patch")
-BROKEN = {x: [N(x)] for x in ("limit-ignored", "kernel-not-merged", "row-missing", "reload-rows-ignored", "shared-tag-queue")}
+BROKEN = {x: [N(x)] for x in ("limit-ignored", "kernel-not-merged", "row-missing", "reload-rows-ignored", "shared-tag-queue", "attention-self-wait", "attention-last-tile-first", "attention-one-sequence")}
 rows = []
 
 
@@ -151,6 +151,13 @@ if __name__ == "__main__":
         record("4 個 64x64 各算一個卷積，每個陣列的 cycles", conv_cycles(c, 64, arrays=4)["errors"], inject=False)
         record("4 個 64x64 各算一個卷積，一個指令多列，每個陣列的 cycles", conv_cycles(c, 64, merge=1, arrays=4)["errors"], inject=False)
         record("4 個陣列共用一個 tag queue（算得太慢）", conv_cycles(c, 64, sim=sim["shared-tag-queue"], tag="_shared", arrays=4)["errors"])
+        for dim, merge in ((64, 0), (64, 1), (128, 0), (128, 1)):
+            what = f"attention，{dim}x{dim}，{'合併 head' if merge else '每個 head 一個指令'}：softmax 乘 V 的時間等於公式"
+            record(what, attention_gaps(dim, merge), inject=False)
+            record(what + "（植入：每塊 weight 都等前一塊算完，也就是 ONNXim 原本的寫法）", attention_gaps(dim, merge, sim["attention-self-wait"], "_self_wait"))
+        record("attention：不同序列依序算，前一個算完才開始下一個（ONNXim 原本的排程）", run_layer(point(64, 4, q=6, merge=1), "p4d-short", "builtin", "_one_sequence", sim=sim["attention-one-sequence"])[0])
+        x = calibrate.l4(sim["attention-last-tile-first"], "_last_tile_first")["checker"]
+        record("attention：兩塊都能送出指令時，繼續選上次那一塊（ONNXim 原本的順序），L4 和 P4b 比較", [] if x == "PASS" else [x])
         design_logs()
         with small_resnet(): four, one, done = small_jobs(pool)
         record("檢查程式的陣列數填錯：4 填成 1", matmul_errors({**four, "arrays": 1}, done["mm4"]))

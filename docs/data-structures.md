@@ -399,6 +399,7 @@ key 都是 `array, M, K, N`。案例是 4.1 的 9 組，輸入資料由 P3 的 `
 |---|---|---|
 | `tag_queue_entries` | 設定檔的 `core_config.core_<i>` | Q：tag queue 筆數，同時進行的運算指令最多 Q − 1 個。0 或不寫：不限（P4b 的行為） |
 | `merge_rows` | 同上 | 1：一個運算指令可以合併幾列輸出或幾個 query head，總列數不超過陣列邊長。0 或不寫：不合併。有設 `tag_queue_entries` 時，attention 的指令不論合併與否都不超過陣列邊長 |
+| （沒有另外的設定） | 上面兩項有寫任何一個時 | attention 的 softmax 乘 V 不再等前一塊 weight 算完；兩塊 attention 都能送出指令時先選較早的一塊；不同序列的 attention 可以重疊。要模擬「不限 Q」但保留這三項，把 `tag_queue_entries` 設成 1000 |
 | `open_npu_conv_mode` | ONNX 的 Conv、FusedConv 節點，整數 | 1：LoopConv 的指令順序；2：1x1 當成一長列的矩陣乘法。不寫：P4b 的算法 |
 
 設定檔名沿用 5.2，後面加 `_q<Q>`（不限時不加）與 `_merge`（`merge_rows` = 1 時才加），例如 `ws64_c4_hbm2x1_dma64_sp2048_acc256_q6_merge`。`dma`、`sp`、`acc` 都是**每個陣列**的值。
@@ -408,7 +409,7 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 | 行 | 內容 |
 |---|---|
 | `LIMIT core <i> …` | `tag_queue_entries`、`merge_rows`：實際生效的值；`max_in_flight`：同時進行的運算指令最多幾個；`limit_wait`：因上限而等待的 cycles 合計 |
-| `OP core <i> id <op> …` | P4b 原有的欄位之外，加上 `max_rows`：這個陣列在這一層，一個運算指令最多算幾列 |
+| `OP core <i> id <op> …` | P4b 原有的欄位之外，加上 `max_rows`：這個陣列在這一層，一個運算指令最多算幾列。不同序列的 attention 會重疊，這時 `array_busy`、`vector_busy`、`vector_only`、`no_compute` 記在最後開始的那個 op，只有所有 attention op 的合計有意義；`macs`、`gemm` 與讀寫量仍然各自正確 |
 
 ### 7.2 校正與新案例
 
@@ -416,9 +417,11 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 |---|---|---|---|
 | `calibration.csv` | 使用中 | `calibrate.py` | 108 列，欄位見下 |
 | `unchanged.csv` | 使用中 | 同上 | 新欄位都不寫時和既有結果比較，218 列。key 是 `source_file, key`；`old_cycles`、`new_cycles`、`checker`（完全相同才是 PASS） |
-| `negative_tests.csv` | 使用中 | `run_negative.py` | 欄位同 5.3 的 `negative_tests.csv` |
+| `negative_tests.csv` | 使用中 | `run_negative.py` | 58 列，欄位同 5.3 的 `negative_tests.csv` |
 | `holdout_predictions.csv`、`.sha256` | 使用中 | `holdout.py predict` | 12 列，key 是 `case, array_dim`。案例形狀同 6.2 的 `conv_predictions.csv`；`tag_queue_entries`、`cycles`、`max_in_flight`、`speedup_from_64`（64x64 的列留空）、`patch_sha256`（產生 Simulator 的 patch）。**量測前固定，不會被覆蓋**。這是第一次檢驗（FAIL），由修正前的模型產生，所以 `patch_sha256` 和現在的 patch 不同；判斷由 `holdout.py report` 重現 |
 | `holdout_measurements.csv` | 使用中 | `holdout.py measure` | 12 列，key 同上。`t1_cycles`、`loop_to_lastacc_cycles`、`tagq_full_cycles`、`runs_identical`、`checker`、`log`，定義同 6.2 的 `conv_measurements.csv`。核對 SHA-256 之後才開始量 |
+| `holdout2_predictions.csv`、`.sha256` | 使用中 | `holdout.py predict 2` | 第二次檢驗，24 列（12 個 `p4d2_*` 案例 × 64x64、128x128），欄位同 `holdout_predictions.csv`。2026-12-26 固定，**量測完成前不可以改**；要先 commit 並 push 才能量測。`measure 2` 只檢查這個檔案有沒有 commit、patch 有沒有改過；其他要人工確認的項目見 `arch-params/README.md` 的「量測前要確認」 |
+| `holdout2_measurements.csv` | 待產生 | `holdout.py measure 2` | 24 列，欄位同 `holdout_measurements.csv`。預測檔的 SHA-256 相符、已經 commit 而且內容和 commit 相同，才開始量 |
 
 `calibration.csv` 的 key 是 `source, case, array_dim`：
 
@@ -435,13 +438,14 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 
 ### 7.3 `sweep.csv`、`sweep_ops.csv`、`array_choice.csv`（待產生）
 
-寫：`sweep.py`。讀：`check.py`、`README.md` 的表格。`sweep.csv` 一列一個模擬點，key 是 `point`（`R1`～`R13`、`L1`～`L21`、最後才跑的 `O1`～`O4`、補點 `C1` 起）；沒跑的也列出，`checker` 是 `INCOMPLETE`。
+寫：`sweep.py`。讀：`check.py`、`README.md` 的表格。`sweep.csv` 一列一個模擬點，key 是 `point`（`R1`～`R13`、`L1`～`L21`、對照 `U1`～`U4` 與 `S1`～`S8`、最後才跑的 `O1`～`O4`、補點 `C1` 起）；沒跑的也列出，`checker` 是 `INCOMPLETE`。
 
 | 欄位 | 內容 |
 |---|---|
 | `point`、`question` | 編號、回答 §3.3 的第幾題 |
 | `config`、`workload` | 設定檔名；`resnet50-upstream`（照上游程式的分配）、`resnet50-fastest`（layer2、layer3 的 downsample 也用 LoopConv）、5.1 與 5.4 的 LLM 名稱，或 `lm_head-b1`、`lm_head-b32` |
-| `arrays`、`array_dim`、`tag_queue_entries`、`merge_rows`、`tiling` | 陣列數、邊長、Q（不限時是 0）、0 或 1；切塊與 weight 存放：`builtin`（內建切塊，一列一列）、`searched`（考慮陣列數的搜尋切塊，一列一列，只有 ResNet-50）、`searched_packed`（同上，weight 依切塊連續存放，只有 LLM） |
+| `attention_overlap` | `yes`：不同序列的 attention 可以重疊；`no`：前一個序列算完才開始下一個（只有 `S1`～`S8`）。ResNet-50 與輸出層留空 |
+| `arrays`、`array_dim`、`tag_queue_entries`、`merge_rows`、`tiling` | 陣列數、邊長、Q（ResNet-50 不限時是 0；LLM 不限時是 1000，理由見 7.1）、0 或 1；切塊與 weight 存放：`builtin`（內建切塊，一列一列）、`searched`（考慮陣列數的搜尋切塊，一列一列，只有 ResNet-50）、`searched_packed`（同上，weight 依切塊連續存放，只有 LLM） |
 | `spad_kib_total`、`acc_kib_total`、`dma_bytes_per_cycle_total`、`stacks` | 整顆晶片的合計，不是每個陣列 |
 | `cycles`、`model_cycles` | 這次模擬、整個模型（換算同 5.4）。輸出層的點 `model_cycles` 留空 |
 | `output_layer_cycles`、`output_layer_source` | 換算時用的輸出層 cycles，以及它來自哪個 `point` 或 `onnxim/results.csv` 的哪一列 |
@@ -452,7 +456,7 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 
 `sweep_ops.csv` 一列一個（點、層或 op），key 是 `point, op`：`cycles`、`array_min_cycles`（手算，含上限，多陣列時是最忙的陣列）、`read_bytes`、`write_bytes`、`macs`、`max_array_macs`、`min_array_macs`（各陣列在**這一層**分到的 MAC 數的最大與最小）、`tile`（每塊大小）、`max_rows_per_command`；ResNet-50 另有 `call`（`loopconv`、`matmul`、`matmul_per_row`）。
 
-`array_choice.csv` 是第 3 題的比較，由 `sweep.py` 產生，key 是 `capacity, output_tokens`。`capacity` 是 `large` 或 `start`；`output_tokens` 是 §3.4 的 N（64、256、1024）：
+`array_choice.csv` 是第 3 題的比較，由 `sweep.py` 產生，key 是 `capacity, output_tokens, attention_overlap`。`attention_overlap` 是 `no` 的列，decode 用 `S1`～`S8`，只列出、不參與選擇。`capacity` 是 `large` 或 `start`；`output_tokens` 是 §3.4 的 N（64、256、1024）：
 
 | 欄位 | 內容 |
 |---|---|
@@ -460,7 +464,7 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 | `ratio` | `cycles_4x64` ÷ `cycles_1x128` |
 | `prefill_points`、`decode_points` | 兩種硬體各採用的 `point`（A、B 兩種切塊中較快的），以 `;` 分隔 |
 | `breakeven_tokens` | 兩種硬體時間相等的 N；沒有正的解時留空 |
-| `used_for_choice` | `yes`：判斷用的 N；其他是 `no` |
+| `used_for_choice` | `yes`：判斷用的 N，而且 `attention_overlap` 是 `yes`；其他是 `no` |
 
 `check.py` 只用標準函式庫，不看 log：重算指令數、讀寫量、MAC、各陣列的分工、物理下限、換算與 T(N)，並檢查兩種切法的合計資源相同、採用的是較快的切塊。結束碼 0 是 PASS。
 

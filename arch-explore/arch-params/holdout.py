@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""新案例：6 個沒量過的卷積 x 64x64、128x128，先固定 ONNXim 的預測，再量 Gemmini RTL。條件見 project-plan.md §3.4。
+"""新案例：沒量過的卷積 x 64x64、128x128，先固定 ONNXim 的預測，再量 Gemmini RTL。條件見 project-plan.md §3.4。
 
-用法（依序；都用 .work/p4d/onnxim/venv/bin/python，-j 是同時跑幾個 RTL 模擬，預設 2）：
-  holdout.py functional [-j N]   功能測試：逐元素比對，並在每個案例植入錯誤，必須抓到。cycle 數寫進 log 之前就遮掉，也不印
-  holdout.py predict             校正與功能測試都 PASS 才會跑。寫 holdout_predictions.csv 與 .sha256；已有檔案時不覆蓋，只確認重算相同
-  holdout.py measure [-j N]      核對 SHA-256 後才開始，每點量兩遍，寫 holdout_measurements.csv，並印出是否符合條件。
-  holdout.py report              用已固定的預測與量測重做判斷，不看目前的模型
-  holdout.py selftest            用既有的小案例測試上面三個步驟，不碰這 6 個案例，也不寫正式檔案。約 1 分鐘
-2026-12-26：第一次檢驗 FAIL（9/12），之後修改了模型，所以這 12 點算看過。predict、measure 會因為 patch 和預測時不同而停止；再檢驗要換一組沒量過的案例與檔名。
+用法（依序；都用 .work/p4d/onnxim/venv/bin/python，-j 是同時跑幾個 RTL 模擬，預設 2）。最後加 2 是第二次檢驗（12 個案例），不加是第一次（6 個）：
+  holdout.py functional 2 [-j N]   功能測試：逐元素比對，並在每個案例植入錯誤，必須抓到。cycle 數寫進 log 之前就遮掉，也不印
+  holdout.py predict 2             校正與功能測試都 PASS、而且還沒有量測的 log 才會跑。寫 holdout2_predictions.csv 與 .sha256；已有檔案時不覆蓋，只確認重算相同
+  holdout.py measure 2 [-j N]      預測檔的 SHA-256 相符、已經 commit 而且之後沒有改過才開始。每點量兩遍，寫 holdout2_measurements.csv，並印出是否符合條件
+  holdout.py report [2]            用已固定的預測與量測重做判斷，不看目前的模型
+  holdout.py selftest              用既有的小案例測試上面三個步驟，不碰新案例，也不寫正式檔案。約 1 分鐘
+第一次檢驗（檔名沒有 2）在 2026-12-26 FAIL（9/12），之後修改了模型，所以那 12 點算看過；它的 predict、measure 會因為 patch 和預測時不同而停止，只剩 report 有用。
 RTL 模擬器（加了 monitor 的）與量測程式都是 P5a 的，不重建、不修改；log、ELF、輸入資料放 .work/p4d/rtl/。
 """
-import csv, hashlib, io, sys, tempfile
+import csv, hashlib, io, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 from p4d import *  # noqa: E402, F403  必須最先 import
@@ -26,9 +26,25 @@ CASES = [Case("p4d_3x3_w20", 128, 256, 3, 1, 1, 16, 20, "沒量過的寬度"),
          Case("p4d_3x3_w65", 64, 128, 3, 1, 1, 14, 65, "64 的第二個指令只有 1 個像素；128 剛好在受限邊緣"),
          Case("p4d_1x1_4x1", 1024, 512, 1, 1, 0, 4, 1, "每塊 weight 4 個極短指令，和 decode 的 attention 相同"),
          Case("p4d_1x1_w40", 512, 256, 1, 1, 0, 10, 40, "1x1 交給 LoopConv")]
-BY_NAME.update({c.name: c for c in CASES})
+# 第二次檢驗，照 project-plan.md §3.4 的表。前 6 個針對第一次的錯誤挑選，後 6 個隨機抽
+CASES2 = [Case("p4d2_1x1_5x28", 1024, 256, 1, 1, 0, 5, 28),
+          Case("p4d2_3x3_5x14", 256, 256, 3, 1, 1, 5, 14),
+          Case("p4d2_3x3s2_10x24", 128, 256, 3, 2, 1, 20, 48),
+          Case("p4d2_5x5_15x9", 64, 128, 5, 1, 2, 15, 9),
+          Case("p4d2_1x1_4x6", 1024, 512, 1, 1, 0, 4, 6),
+          Case("p4d2_3x3_13x18", 128, 256, 3, 1, 1, 13, 18),
+          Case("p4d2_rand1", 128, 96, 5, 1, 2, 6, 40),
+          Case("p4d2_rand2", 96, 128, 5, 2, 2, 30, 28),
+          Case("p4d2_rand3", 256, 48, 3, 1, 1, 28, 12),
+          Case("p4d2_rand4", 64, 128, 5, 1, 2, 14, 11),
+          Case("p4d2_rand5", 128, 48, 3, 2, 1, 38, 20),
+          Case("p4d2_rand6", 384, 64, 3, 1, 1, 16, 33)]
+BY_NAME.update({c.name: c for c in CASES + CASES2})
 # 每個案例植入的錯誤，編號見 conv_run.py 的 INJECT。6 是 4 的對照組，必須 PASS
 NEGATIVE = [("p4d_3x3_w20", 3), ("p4d_3x3s2_w10", 2), ("p4d_5x5_w40", 4), ("p4d_5x5_w40", 6), ("p4d_3x3_w65", 5), ("p4d_1x1_4x1", 5), ("p4d_1x1_w40", 1)]
+NEGATIVE2 = [("p4d2_1x1_5x28", 1), ("p4d2_3x3_5x14", 3), ("p4d2_3x3s2_10x24", 2), ("p4d2_5x5_15x9", 4), ("p4d2_5x5_15x9", 6), ("p4d2_1x1_4x6", 5), ("p4d2_3x3_13x18", 7),
+             ("p4d2_rand1", 3), ("p4d2_rand2", 2), ("p4d2_rand3", 7), ("p4d2_rand4", 1), ("p4d2_rand5", 4), ("p4d2_rand5", 6), ("p4d2_rand6", 5)]
+ROUNDS = {1: (CASES, NEGATIVE, PREDICTIONS, MEASUREMENTS), 2: (CASES2, NEGATIVE2, HERE / "holdout2_predictions.csv", HERE / "holdout2_measurements.csv")}
 FIELDS = ["case", "array_dim", "C", "M", "kernel", "stride", "pad", "in_rows", "in_cols", "out_rows", "out_cols", "macs", "pixels_per_weight_load", "tag_queue_entries", "cycles", "max_in_flight", "speedup_from_64", "patch_sha256"]
 MEASURED = ["case", "array_dim", "t1_cycles", "loop_to_lastacc_cycles", "tagq_full_cycles", "runs_identical", "checker", "log"]
 patch_sha = lambda: hashlib.sha256(Path(NEW).read_bytes()).hexdigest()
@@ -73,9 +89,9 @@ def functional(cases, dims=DIMS, jobs=2, inject=0):
     with ThreadPoolExecutor(jobs) as ex: return list(ex.map(one, [(c, d) for c in cases for d in dims]))
 
 
-def functional_problems():
+def functional_problems(cases, negative):
     """功能測試還沒通過的項目：正常的要 PASS，植入的錯誤要抓到。"""
-    return [f"{n} {d}x{d} {cv.INJECT.get(i, '')} 功能測試 {v}" for n, i in [(c.name, 0) for c in CASES] + NEGATIVE for d in DIMS
+    return [f"{n} {d}x{d} {cv.INJECT.get(i, '')} 功能測試 {v}" for n, i in [(c.name, 0) for c in cases] + negative for d in DIMS
             if (v := functional_result(BY_NAME[n], d, i)) != ("PASS" if i in cv.OK_INJECT else "caught")]
 
 
@@ -107,12 +123,25 @@ def predict(cases, out):
     return True
 
 
+def measured(cases):
+    """這些案例已有的量測 log。"""
+    return [f for c in cases for t in cv.RUNS for f in (cv.WORK / "logs" / t).glob(f"scale*_{c.name}_host.log")]
+
+
 def predictions(path=PREDICTIONS, current=True):
     """讀預測。內容和記下的 SHA-256 不同就停止；current：預測之後 patch 改過也停止。"""
     if hashlib.sha256(path.read_bytes()).hexdigest() != path.with_suffix(".sha256").read_text().split()[0]: sys.exit(f"FAIL：{path.name} 和量測前記下的 SHA-256 不同")
     rows = read(path)
     if current and {r["patch_sha256"] for r in rows} != {patch_sha()}: sys.exit("FAIL：預測之後 patch 改過")
     return rows
+
+
+def committed(path):
+    """預測檔要已經 commit，而且現在的內容和 HEAD 相同，否則停止。印出 commit，證明預測早於量測。"""
+    git = lambda *a: subprocess.run(["git", "-C", path.parent, *a], capture_output=True)
+    head = git("show", f"HEAD:./{path.name}")
+    if head.returncode or head.stdout != path.read_bytes(): sys.exit(f"FAIL：{path.name} 還沒有 commit，或 commit 之後改過")
+    print("預測的 commit：", git("log", "-1", "--format=%H %cI", "--", path.name).stdout.decode().strip(), flush=True)
 
 
 # ---------- 3. 量測 ----------
@@ -173,11 +202,18 @@ def selftest(jobs):
         predict(old, f); before = f.read_bytes(); pred = predictions(f)
         expect("4 個預測和 calibration.csv 相同", len(pred) == 4 and all(r["cycles"] == known[r["case"], r["array_dim"]]["cycles"] for r in pred))
         expect("寬度 1 的 1x1 卷積也能預測", predict([Case("selftest_1x1_3x1", 256, 64, 1, 1, 0, 3, 1)], g))
+        expect("48 個輸出 channel（不是 32 的倍數）也能預測", predict([Case("selftest_3x3_m48", 64, 48, 3, 1, 1, 9, 11)], Path(top) / "m48.csv"))
         expect("重跑相同，不覆蓋", predict(old, f) and f.read_bytes() == before)
         expect("案例不同時判 FAIL，不覆蓋", not predict(old[:1], f) and f.read_bytes() == before)
         f.write_bytes(before.replace(pred[0]["cycles"].encode(), str(int(pred[0]["cycles"]) + 1).encode(), 1))
         expect("預測被改過時，SHA-256 不符，停止", stops(lambda: predictions(f)))
         f.write_bytes(before)
+        git = lambda *a: subprocess.run(["git", "-C", top, "-c", "user.name=t", "-c", "user.email=t", *a], check=True, capture_output=True)
+        git("init"); git("commit", "--allow-empty", "-m", "t"); expect("預測還沒有 commit 時停止", stops(lambda: committed(f)))
+        git("add", f.name); git("commit", "-m", "t"); expect("對照組：commit 之後可以量測", not stops(lambda: committed(f)))
+        f.write_bytes(before + b"\n"); expect("commit 之後改過時停止", stops(lambda: committed(f)))
+        f.write_bytes(before)
+        expect("找得到第一次檢驗的 24 個量測 log；功能測試的 log 不算", len(measured(CASES)) == 24 and not measured(small))
         print("量測：讀 P5a 已有的 log，不跑 RTL")
         run, here = cv.run, cv.WORK
         def forbidden(*a, **k): raise AssertionError("自我測試不可以量 RTL")
@@ -198,19 +234,21 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     jobs = int(a.pop(a.index("-j") + 1)) if "-j" in a else 2
     a = [x for x in a if x != "-j"]
+    cases, negative, pred_file, meas_file = ROUNDS[2 if a[1:] == ["2"] else 1]
+    if a[1:] == ["2"] and a[0] != "selftest": a.pop()
     if a == ["functional"]:
-        functional(CASES, jobs=jobs)
-        for n, i in NEGATIVE: functional([BY_NAME[n]], jobs=jobs, inject=i)
-        ok = not (e := functional_problems()); print("PASS" if ok else "FAIL：" + "；".join(e))
+        functional(cases, jobs=jobs)
+        for n, i in negative: functional([BY_NAME[n]], jobs=jobs, inject=i)
+        ok = not (e := functional_problems(cases, negative)); print("PASS" if ok else "FAIL：" + "；".join(e))
     elif a == ["predict"]:
         use_rtl()
-        if e := calibrated() + functional_problems(): sys.exit("FAIL：還不能預測：" + "；".join(e))
-        if not PREDICTIONS.exists() and any((cv.WORK / "logs" / t).exists() for t in cv.RUNS): sys.exit("FAIL：已經有量測的 log，不能再寫預測")
-        ok = predict(CASES, PREDICTIONS)
+        if e := calibrated() + functional_problems(cases, negative): sys.exit("FAIL：還不能預測：" + "；".join(e))
+        if not pred_file.exists() and measured(cases): sys.exit("FAIL：已經有量測的 log，不能再寫預測")
+        ok = predict(cases, pred_file)
     elif a == ["measure"]:
-        pred = predictions(); use_rtl(); generate(CASES)
-        ok = report(compare(pred, measure(CASES, pred, MEASUREMENTS, jobs)))
-    elif a == ["report"]: ok = report(compare(predictions(current=False), read(MEASUREMENTS)))
+        pred = predictions(pred_file); committed(pred_file); use_rtl(); generate(cases)
+        ok = report(compare(pred, measure(cases, pred, meas_file, jobs)))
+    elif a == ["report"]: ok = report(compare(predictions(pred_file, current=False), read(meas_file)))
     elif a == ["selftest"]: ok = selftest(jobs)
     else: sys.exit(__doc__)
     sys.exit(not ok)

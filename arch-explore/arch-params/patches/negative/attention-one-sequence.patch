@@ -1,0 +1,11 @@
+--- a/src/scheduler/Scheduler.cc
++++ b/src/scheduler/Scheduler.cc
+@@ -213,7 +213,7 @@
+   bool overlap = (core.tag_queue_entries || core.merge_rows) && !_request_queue.empty() && all_empty && _request_queue.front().model->next_is(is_attention);
+   for (const auto& [id, layer] : _active_layers_map) overlap = overlap && is_attention(layer.name);
+   if (!_request_queue.empty() && all_empty &&
+-      (count_active_layers() == 0 || overlap)) {
++      count_active_layers() == 0) {
+     spdlog::info("executable layer count {}",
+                  _request_queue.front().model->executable_layer_size());
+     Operation* new_layer =

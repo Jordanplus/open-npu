@@ -27,7 +27,7 @@
  
 --- a/src/Core.cc
 +++ b/src/Core.cc
-@@ -149,6 +149,7 @@
+@@ -149,10 +149,14 @@
        if (on_inst->opcode == Opcode::GEMM || on_inst->opcode == Opcode::GEMM_PRELOAD) {
          op.gemm++;
          op.preload += on_inst->opcode == Opcode::GEMM_PRELOAD;
@@ -35,7 +35,14 @@
          op.macs += (uint64_t)on_inst->tile_m * on_inst->tile_k * on_inst->tile_n;
        }
        _tiles[i]->instructions.pop_front();
-@@ -177,8 +178,8 @@
+       tile_rr = i;
++      // open-npu：attention 的兩塊 tile 都能送出指令時，先選較早的一塊。原本繼續選上次那一塊，較早的一塊剩下的除法會等另一塊的 softmax 全部算完
++      const auto& core = _config.core_config[_id];
++      if ((core.tag_queue_entries || core.merge_rows) && _tiles[i]->optype.find("Attention") != std::string::npos) tile_rr = 0;
+       break;
+     }
+   }
+@@ -177,8 +181,8 @@
    for (auto& [id, op] : _on_ops) {
      std::string s;
      for (auto& [operand, n] : op.reqs) s += fmt::format(" bytes{} {}", operand, n * _config.dram_req_size);
@@ -46,7 +53,7 @@
    }
  }
  
-@@ -307,6 +308,7 @@
+@@ -307,6 +311,7 @@
        _acc_spad.fill(inst->dest_addr, inst->accum_spad_id);
      else
        _spad.fill(inst->dest_addr, inst->spad_id);
@@ -65,6 +72,16 @@
    };
    std::map<int, OnOp> _on_ops;
    uint32_t tile_rr = 0;
+--- a/src/Model.h
++++ b/src/Model.h
+@@ -22,6 +22,7 @@
+     std::string get_name() { return _name; }
+     uint32_t executable_layer_size();
+     Operation* get_executable_tile();
++    template <class F> bool next_is(F f) { return !_executable_layer.empty() && f(_executable_layer.front()->get_name()); }  // open-npu
+     uint64_t get_request_time() const { return _request_time; }
+     void set_request_time(uint64_t request_time) { _request_time=request_time; }
+     uint64_t get_start_time() const { return _start_time; }
 --- a/src/SimulationConfig.h
 +++ b/src/SimulationConfig.h
 @@ -35,6 +35,10 @@
@@ -141,7 +158,7 @@
 \ No newline at end of file
 --- a/src/operations/Attention.cc
 +++ b/src/operations/Attention.cc
-@@ -415,26 +415,51 @@
+@@ -415,26 +415,52 @@
          .operand_id = _INPUT_OPERAND + 2,  // value
      }));
       // -- compute -- //     
@@ -153,6 +170,7 @@
 +    std::vector<Command> commands;
 +    const uint32_t dim = _config.core_config[target_core].core_height;
 +    const bool merge = _config.core_config[target_core].merge_rows;
++    const bool limited = merge || _config.core_config[target_core].tag_queue_entries;
 +    const uint32_t string_rows = merge ? num_heads * q_len : q_len;  // 接在一起的列數
 +    const uint32_t max_rows = merge || _config.core_config[target_core].tag_queue_entries ? dim : q_len;
 +    int used_heads = 0;
@@ -204,7 +222,7 @@
                  }));
              }
          }
-@@ -516,19 +541,21 @@
+@@ -516,19 +542,24 @@
          int k_loop = std::min(_dk - kitr, _config.core_config[target_core].core_height);
          for(int sitr = 0; sitr < seq_len; sitr+=_config.core_config[target_core].core_height) {
              int s_loop = std::min(seq_len - sitr, _config.core_config[target_core].core_height);
@@ -213,7 +231,10 @@
 -                addr_type sram_l_ofs = sram_logit_base + h_ofs * (q_len * seq_len) * _config.precision;
 +            for (const Command& c : commands) {
 +                std::vector<addr_type> srcs;
-+                for (int h : c.first_use) srcs.push_back(logit_addr(h));
++                // open-npu：softmax 結果只在第一塊 weight 檢查。l*v 的結果寫回同一個位址，每塊都檢查就會變成等前一塊算完；
++                // Gemmini 的輸入在 scratchpad、輸出在 accumulator 累加（LoopMatmul.scala），不必等
++                if (!limited || (kitr == 0 && sitr == 0))
++                    for (int h : c.first_use) srcs.push_back(logit_addr(h));
 +                srcs.push_back(sram_v_ofs);
                  tile->instructions.push_back(std::make_unique<Instruction>(Instruction{
 -                    .opcode = op,
@@ -326,3 +347,20 @@
    } else
    for (int Ms = 0; Ms < mapping.tile_in_loop.M && Ms + tout_m_offset < mapping.total_loop.M; Ms += loop_size) {
      int m_loop = std::min(mapping.total_loop.M - tout_m_offset - Ms, static_cast<unsigned int>(loop_size));
+--- a/src/scheduler/Scheduler.cc
++++ b/src/scheduler/Scheduler.cc
+@@ -207,8 +207,13 @@
+     }
+   }
+   bool all_empty = tile_queue_empty();
++  // open-npu：同一層各序列的 attention 只讀自己的 q、k、v（LanguageModel.cc），互不相依。前一個序列的 tile 都分給各陣列後，就開始分下一個序列的，不等它算完
++  const auto& core = _config.core_config[0];
++  auto is_attention = [](const std::string& name) { return name.find("attn.Attention") != std::string::npos; };
++  bool overlap = (core.tag_queue_entries || core.merge_rows) && !_request_queue.empty() && all_empty && _request_queue.front().model->next_is(is_attention);
++  for (const auto& [id, layer] : _active_layers_map) overlap = overlap && is_attention(layer.name);
+   if (!_request_queue.empty() && all_empty &&
+-      count_active_layers() == 0) {
++      (count_active_layers() == 0 || overlap)) {
+     spdlog::info("executable layer count {}",
+                  _request_queue.front().model->executable_layer_size());
+     Operation* new_layer =

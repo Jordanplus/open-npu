@@ -13,12 +13,12 @@
 | P4b HBM2 模擬 | **完成**（端到端與 attention 沒有 RTL 驗證；ResNet-50 對 Gemmini 的結論由 P5a 更正）：校正 9 個案例全部通過；LLM 113 點、ResNet-50 60 點都通過 checker；獨立驗證與複查的意見都已處理。結論見 [`arch-explore/onnxim/README.md`](arch-explore/onnxim/README.md) |
 | P4c 虛擬平台接 HBM | 延到 P5b 之後（D13），開始前再問使用者 |
 | P5a 64×64 與卷積的 RTL 對照 | **完成**：184 個正式量測都在本機完成，結果比對全部通過；兩位獨立複查者由原始 log 重算並重跑 6 個點，cycle 數完全相同，提出的問題都已處理。§3.2 的條件有兩項判 FAIL：矩陣乘法 5%（16×16、32×32 的 3 個小案例，量測前就知道）與卷積 10%（44 點有 17 點）。矩陣乘法的估算在 64×64、128×128 成立；卷積在大陣列最多低估 61%，已找到原因並更正 P4 的結論。見 [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md) |
-| P4d 架構參數探討 | **進行中，還不可以掃描**：ONNXim 已加入同時進行的指令數上限與 LoopConv 指令順序。第一次用 6 個新案例檢驗 FAIL（12 點有 3 點低估 13%～19%），原因已找到並修正；修正後校正全部 PASS（沒有新設定時 218 個結果完全相同，卷積 60 點誤差 −2.7%～0%），negative test 48/48 符合預期。**修正後的模型還沒有用沒量過的案例檢驗**。結論與限制見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)，條件見 `project-plan.md` §3.4 |
+| P4d 架構參數探討 | **進行中，還不可以掃描**：第二次檢驗的預測已固定（24 點），**還沒有量 RTL**。第一次檢驗 FAIL（12 點有 3 點低估 13%～19%），原因已修正；ONNXim 在 attention 造成的三種多餘等待也已拿掉，搜尋切塊已算進指令數上限。校正全部 PASS（沒有新設定時 218 個結果完全相同，卷積 60 點誤差 −2.7%～0%），negative test 58/58、RTL 功能測試 52/52 符合預期。結論與限制見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)，條件見 `project-plan.md` §3.4 |
 | P5b 決定 RTL 路線 | 延到 P4d 的架構規格定案之後（D14） |
 
 ## 卡住的事
 
-**P4d 要再選一組沒量過的案例檢驗，通過才能掃描。** 第一次的 12 點量過之後才修正模型，所以它們只能當校正。
+**P4d 要等第二次檢驗通過才能掃描。** 預測已固定，但要先 commit 並 push 才能量 RTL。第一次的 12 點量過之後才修正模型，所以只能當校正。
 
 - 第一次檢驗沒過的 3 點：`p4d_3x3s2_w10` 在 64×64 是 −16.5%、128×128 是 −19.0%；`p4d_1x1_w40` 在 128×128 是 −13.3%，64 換 128 的加速比也差 +14.8%。
 - 原因：每塊 weight 的最後一個運算指令同時載入下一塊 weight，RTL 固定送滿 D 列才讓出 tag queue 的位置，模型只算它自己的像素數。現在改成 max(像素數, D)。
@@ -28,10 +28,9 @@
 
 ## 下一步
 
-1. 掃描前的兩件事：搜尋切塊要算進指令數上限；查清楚 attention 在 4 個 64×64 上的等待是硬體會有，還是 ONNXim 的寫法造成。
-2. 固定第二次檢驗的預測並 commit。12 個案例（6 個針對修正的錯誤、6 個隨機抽）與規則在 `project-plan.md` §3.4。
-3. 量 RTL，24 點都要在 5% 以內。
-4. 都處理好、檢驗也通過之後，才寫 `sweep.py`、`check.py` 並掃描。
+1. 把第二次檢驗的預測、模型與文件放在同一個 commit 並 push。之後 `patches/`、`p4d.py`、`holdout.py` 都不可以再改，直到量完。
+2. 照 `arch-explore/arch-params/README.md` 的「量測前要確認」做完 4 項檢查（`measure 2` 不會檢查漏 commit 的模型，也不檢查 push），然後 `holdout.py measure 2` 量 RTL。24 點都要在 5% 以內，有一點沒過就不掃描。
+3. 通過之後才寫 `sweep.py`、`check.py` 並掃描。除了原本的 34 點，再跑 `project-plan.md` §3.4 補的 12 個對照點：Q = 1000 的 LLM（U1～U4），以及不同序列的 attention 不重疊（S1～S8）。
 
 ## 待使用者決定
 

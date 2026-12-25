@@ -1,0 +1,11 @@
+--- a/src/Core.cc
++++ b/src/Core.cc
+@@ -156,7 +156,7 @@
+       tile_rr = i;
+       // open-npu：attention 的兩塊 tile 都能送出指令時，先選較早的一塊。原本繼續選上次那一塊，較早的一塊剩下的除法會等另一塊的 softmax 全部算完
+       const auto& core = _config.core_config[_id];
+-      if ((core.tag_queue_entries || core.merge_rows) && _tiles[i]->optype.find("Attention") != std::string::npos) tile_rr = 0;
++      if ((core.tag_queue_entries || core.merge_rows) && _tiles[i]->optype.find("Attention") != std::string::npos) tile_rr = i;  // negative test：繼續選上次那一塊
+       break;
+     }
+   }

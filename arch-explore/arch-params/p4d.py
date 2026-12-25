@@ -86,16 +86,32 @@ hold = lambda rows, dim, last: 2 * dim + 1 + max(rows, dim if last else 4)      
 plain = lambda cmds, dim: sum(max(x, 4) for x in cmds[:-1]) + max(cmds[-1], 4, dim)      # 沒有上限時，一塊 weight 佔用陣列的 cycles
 
 
-def compute_only(cmds, blocks, dim, q=0):
-    """只算運算的 cycles：第一個指令送進陣列（issue）到最後一筆結果進 accumulator。blocks 塊 weight，每塊都是 cmds 這些指令。"""
-    t, last, release = dim + 15, 0, []
+def block_ends(cmds, blocks, dim, q=0):
+    """每塊 weight 什麼時候佔用完陣列（第一個指令開始是 0）。blocks 塊 weight，每塊都是 cmds 這些指令。"""
+    t, ends, release = 0, [], []
     for _ in range(blocks):
         for i, x in enumerate(cmds):
             if q and len(release) >= q - 1: t = max(t, release[1 - q])
-            release.append(t + hold(x, dim, i == len(cmds) - 1)); last = t + 2 * dim - 2 + max(x, 4)
+            release.append(t + hold(x, dim, i == len(cmds) - 1))
             t += max(x, 4, dim if i == len(cmds) - 1 else 0)
-        release = release[-64:]
-    return last
+        release = release[-64:]; ends.append(t)
+    return ends
+
+
+def compute_only(cmds, blocks, dim, q=0):
+    """只算運算的 cycles：第一個指令送進陣列（issue）到最後一筆結果進 accumulator。"""
+    x = max(cmds[-1], 4)
+    return dim + 15 + block_ends(cmds, blocks, dim, q)[-1] - max(x, dim) + 2 * dim - 2 + x
+
+
+first_ends = lru_cache(None)(lambda cmds, dim, q: tuple(block_ends(cmds, 16 * q, dim, q)))
+
+
+def occupied(cmds, blocks, dim, q):
+    """blocks 塊 weight 佔用陣列的 cycles，含上限造成的等待。和 compute_only() 同一個公式；塊數多時，16Q 塊之後用最後 8(Q - 1) 塊的平均間隔推算，給搜尋切塊用。"""
+    if not q: return blocks * plain(cmds, dim)
+    ends = first_ends(cmds, dim, q)
+    return ends[blocks - 1] if blocks <= len(ends) else ends[-1] + (blocks - len(ends)) * (ends[-1] - ends[7 - 8 * q]) / (8 * q - 8)
 
 
 class Load:
@@ -176,29 +192,53 @@ def search_attention(T, S, dk, heads, kv_heads, dim, spad, acc, bw, arrays, vect
     return best[1]
 
 
-@lru_cache(None)
-def search_conv(key, dim, spad, acc, bw, arrays=1, one_row=False):
-    """不切 kernel；塊組數不少於陣列數。one_row：每塊只有一列輸出（上游的 layer2、layer3 downsample）。"""
+def conv_blocks(k, m, c, dim):
+    """一塊切塊（m 個輸出 channel、c 個輸入 channel、整個 kernel）有幾塊 weight。kernel 同一列可以一起填進陣列的像素合併。"""
+    return up(m, dim) * k * up(k, 1 if c > dim else min(k, dim // c)) * up(c, dim)
+
+
+def conv_compute(key, t, dim, arrays, q, merge, call):
+    """最忙的陣列算一層卷積的 cycles：LoopConv 或矩陣乘法的指令切法、換 weight 的佔用時間、同時進行的指令數上限都算。塊組輪流分給各陣列，同一組的輸入 channel 都在同一個陣列。"""
     H, k, s, pad, C, M = key
     out = (H + 2 * pad - k) // s + 1
+    group = lru_cache(None)(lambda rows, width, m: sum(occupied(tuple(commands(rows, width, dim, merge, call)), conv_blocks(k, m, c, dim), dim, q) for c in cuts(C, t["C"])))
+    return busiest([group(rows, width, m) for rows in cuts(out, t["P"]) for width in cuts(out, t["Q"]) for m in cuts(M, t["M"])], arrays)
+
+
+def conv_move(key, t):
+    """一層卷積的搬運量，粗估，bytes。"""
+    H, k, s, pad, C, M = key
+    out, side = (H + 2 * pad - k) // s + 1, lambda n: n * s + k - 1 if k > 1 else n
+    return (t["C"] * side(t["P"]) * side(t["Q"]) + k * k * t["C"] * t["M"]) * up(out, t["P"]) * up(out, t["Q"]) * up(M, t["M"]) * up(C, t["C"])
+
+
+def conv_drain(key, t, dim, arrays):
+    """每塊等陣列清空的 2D cycles。"""
+    H, k, s, pad, C, M = key
+    out = (H + 2 * pad - k) // s + 1
+    return 2 * dim * up(up(out, t["P"]) * up(out, t["Q"]) * up(M, t["M"]), arrays) * up(C, t["C"])
+
+
+@lru_cache(None)
+def search_conv(key, dim, spad, acc, bw, arrays=1, call="loopconv", q=0, merge=0):
+    """不切 kernel；塊組數不少於陣列數。成本同 search_gemm()，運算時間含指令數上限。call="matmul_per_row"：每塊只有一列輸出（上游的 layer2、layer3 downsample）。"""
+    H, k, s, pad, C, M = key
+    out, one_row = (H + 2 * pad - k) // s + 1, call == "matmul_per_row"
     room, acc_room, best = spad * 512, acc * 512 // 4, None
     side = lambda n: n * s + k - 1 if k > 1 else n
     channels = lambda n: sorted({n, *range(dim, n, dim), *(up(n, i) for i in range(2, 9))} if n > 1 else {n})
-    cycles = lambda a, b: plain([x * y for x in cuts(b, dim) for y in cuts(a, dim)], dim)
-    for q in [out] if one_row else sorted({up(out, i) for i in (1, 2, 3, 4, 6, 8)}):
-        for p in range(1, 2 if one_row else out + 1):
-            area, parts = side(p) * side(q), [cycles(a, b) for a in cuts(out, p) for b in cuts(out, q)]
+    for width in [out] if one_row else sorted({up(out, i) for i in (1, 2, 3, 4, 6, 8)}):
+        for rows in range(1, 2 if one_row else out + 1):
             for c in channels(C):
-                act = up(c, dim) * dim * area
+                act = up(c, dim) * dim * side(rows) * side(width)
                 if act > room or c < 2: continue
-                blocks = k * k * sum(up(x, dim) for x in cuts(C, c))
                 for m in channels(M):
-                    if act + up(m, dim) * dim * k * k * c > room or up(m, dim) * dim * p * q > acc_room: continue
-                    n = len(parts) * up(M, m); move = (c * area + k * k * c * m) * n * up(C, c) / bw
-                    if n < arrays or best and move >= best[0]: continue
-                    t = max(move, busiest([x * up(y, dim) * blocks for x in parts for y in cuts(M, m)], arrays)) + 2 * dim * up(n, arrays) * up(C, c)
-                    if best is None or t < best[0]: best = t, dict(C=c, M=m, P=p, Q=q, S=k, R=k)
-    return best[1]
+                    if act + up(m, dim) * dim * k * k * c > room or up(m, dim) * dim * rows * width > acc_room: continue
+                    t = dict(C=c, M=m, P=rows, Q=width, S=k, R=k); move = conv_move(key, t) / bw
+                    if up(out, rows) * up(out, width) * up(M, m) < arrays or best and move >= best[0]: continue
+                    cost = max(move, conv_compute(key, t, dim, arrays, q, merge, call)) + conv_drain(key, t, dim, arrays)
+                    if best is None or (cost, move) < best[:2]: best = cost, move, t          # 一樣快時，選搬運量較少的
+    return best[2]
 
 
 bandwidth = lambda p: tiling.bandwidth(p["stacks"] or 1, p["dma"] * p["arrays"])          # 整顆晶片共用
@@ -269,7 +309,8 @@ def check_bounds(cycles, macs, bytes_, p):
 
 
 def check_ops(r, want, p, layers=("",)):
-    """每一個 op：讀寫量、各陣列的 MAC 數與指令數、向量單元、時間下限。layers：op 名稱的前綴。"""
+    """每一個 op：讀寫量、各陣列的 MAC 數與指令數、向量單元、時間下限。layers：op 名稱的前綴。
+    各序列的 attention 會重疊，Simulator 把向量單元的 cycles 記在最後開始的那一個，所以 attention 核對合計。"""
     e, names = [], {x + o for x in layers for o in want}
     if set(r["ops"]) != names: return [f"op 清單不符：多 {sorted(set(r['ops']) - names)[:3]}，少 {sorted(names - set(r['ops']))[:3]}"]
     for x in layers:
@@ -278,10 +319,12 @@ def check_ops(r, want, p, layers=("",)):
             got = {k: g[f"bytes{k}"] for k in (100, 101, 102, 103) if f"bytes{k}" in g}
             if got != w["reads"] or g.get("bytes200", 0) != w["write"]: e.append(f"{o} 讀寫 {got}／{g.get('bytes200', 0)} bytes，應為 {w['reads']}／{w['write']}")
             if g.get("macs", 0) != w["macs"]: e.append(f"{o} MAC 數 {g.get('macs', 0)}，應為 {w['macs']}")
-            if g.get("vector_busy", 0) != w["vector_busy"]: e.append(f"{o} 向量單元工作 {g.get('vector_busy', 0)} cycles，應為 {w['vector_busy']}")
+            if "Attention" not in o and g.get("vector_busy", 0) != w["vector_busy"]: e.append(f"{o} 向量單元工作 {g.get('vector_busy', 0)} cycles，應為 {w['vector_busy']}")
             if w["loads"][0].gemm or g.get("gemm"): e += check_arrays(o, r["op_cores"][x + o], w["loads"])
             least = max(w["array_cycles"], up(w["vector_busy"], p["arrays"]))
             if g["finish"] - g["start"] < least: e.append(f"{o} 時間 {g['finish'] - g['start']} 小於最忙的陣列最少需要的 {least} cycles")
+        got, need = (sum(at(o) for o in want if "Attention" in o) for at in (lambda o: r["ops"][x + o].get("vector_busy", 0), lambda o: want[o]["vector_busy"]))
+        if got != need: e.append(f"attention 向量單元合計工作 {got} cycles，應為 {need}")
     moved, total = r["dram"]["read_bytes"] + r["dram"]["write_bytes"], len(layers) * sum(sum(w["reads"].values()) + w["write"] for w in want.values())
     if moved != total: e.append(f"DRAM 讀寫合計 {moved} bytes，應為 {total}")
     return e + check_bounds(r["sim_cycles"], len(layers) * sum(w["macs"] for w in want.values()), moved, p)
@@ -351,6 +394,14 @@ def expected_llm(workload, p, tiles):
     return out
 
 
+def check_overlap(ops):
+    """各序列的 attention 互不相依，下一個要在上一個算完之前開始；和前後的 op 有先後關係，不可以重疊。"""
+    a = sorted((o for n, o in ops.items() if "Attention" in n), key=lambda o: o["start"])
+    first, last = a[0]["start"], max(o["finish"] for o in a)
+    e = ["不同序列的 attention 沒有重疊"] if any(y["start"] >= x["finish"] for x, y in zip(a, a[1:])) else []
+    return e + [f"{n} 和 attention 重疊" for n, o in ops.items() if "Attention" not in n and o["start"] < last and o["finish"] > first]
+
+
 def check_layer(text, errors, cfg, p, workload, tiles, limits=True):
     """一層模擬的檢查。回傳（錯誤清單, parse 的結果, 每個 op 的期望值）。"""
     r = parse(text)
@@ -360,16 +411,33 @@ def check_layer(text, errors, cfg, p, workload, tiles, limits=True):
     if not llm.logged_tiles(text, workload, tiles): e.append("log 裡的矩陣形狀、序列數或切塊和工作負載不符")
     want, h = expected_llm(workload, p, tiles), llm.hand(workload)
     e += check_ops(r, want, p, ("layer0.",))
+    if limits and (p["q"] or p["merge"]): e += check_overlap(r["ops"])
     if sum(want[o]["reads"][101] for o in llm.FC) < h["weight"] or sum(w["macs"] for w in want.values()) < h["macs"]: e.append("weight 讀取量或 MAC 數小於不看切塊的手算值")
     return e, r, want
 
 
-def run_layer(p, workload, kind, tag="", cfg=None):
-    """跑一層。回傳（錯誤清單, parse 的結果, 期望值, log）。cfg：negative test 用來送進和 p 不同的設定。"""
+def run_layer(p, workload, kind, tag="", cfg=None, sim=None, level="info"):
+    """跑一層。回傳（錯誤清單, parse 的結果, 期望值, log）。cfg、sim：negative test 用來送進和 p 不同的設定、換 Simulator。"""
     cfg, tiles = cfg or config(p), tiles_of(workload, p, kind)
     log = lib.LOGS / f"p4d/{workload}/{name_of(p)}_{kind}{tag}.log"
-    text, err = llm.run_layers(cfg, workload, log, simulator=simulator(KINDS[kind]), edit=llm.write_tiles(workload, tiles) if tiles["search"] else None)
+    text, err = llm.run_layers(cfg, workload, log, simulator=sim or simulator(KINDS[kind]), edit=llm.write_tiles(workload, tiles) if tiles["search"] else None, level=level)
     return *check_layer(text, err, cfg, p, workload, tiles), log
+
+
+def attention_gaps(dim, merge, sim=None, tag=""):
+    """8 個陣列各算一個 KV head，每個陣列只有一塊 attention。softmax 乘 V 這一段的資料都已經載入，所以時間要等於公式，每塊 weight 不必等前一塊算完。
+    向量單元設成每個陣列 1024 個元素：寬度照掃描的設定時，第一塊 weight 要等最後一個 head 的 softmax（真正的資料相依），公式沒有算。"""
+    p, workload = {**point(dim, 8, spad=16384, acc=4096, dma=512, stacks=2, q=Q_GEMMINI, merge=merge), "vector": 1024}, "p4d-attention"
+    llm.WORKLOADS[workload] = (8, 1000, 1)
+    e, r, _, log = run_layer(p, workload, "builtin", tag, sim=sim, level="debug")
+    if e: return e
+    order, name = sorted(r["op_cores"], key=lambda n: r["ops"][n]["start"]), "layer0.attn.Attention.0"
+    want = compute_only(attention_commands(8, llm.SHARE, dim, p["q"], merge), up(1008, dim) * up(llm.DK, dim), dim, p["q"])
+    for i in range(8):
+        count = [r["op_cores"][n].get(i, {}).get("gemm", 0) for n in order[:order.index(name) + 1]]
+        g = [x for x in r["gemm"] if x["core"] == i][sum(count) - count[-1] // 2:sum(count)]       # 後半是 softmax 乘 V
+        if (t := max(x["finish"] for x in g) - g[0]["issue"]) != want: e.append(f"陣列 {i} 的 softmax 乘 V 用 {t} cycles，公式是 {want}")
+    return e
 
 
 def lm_head_tile(batch, p, kind):
@@ -387,10 +455,49 @@ def calls(alloc):
     return {l["name"]: "matmul" if l["k"] == l["s"] == 1 else "matmul_per_row" if alloc == "upstream" and l["name"] in PER_ROW else "loopconv" for l in resnet.LAYERS}
 
 
-def tiles_of_resnet(p, alloc):
+def tiles_of_resnet(p, alloc, rule=None):
+    """rule：搜尋時假設的（Q, merge_rows）；不寫就是 p 自己的，也就是這個設定自己的最佳切塊。"""
     how, d, m = calls(alloc), p["dim"], (p["spad"], p["acc"])
-    return {**{l["name"]: search_conv(resnet.key_of(l), d, *m, bandwidth(p), p["arrays"], how[l["name"]] == "matmul_per_row") for l in resnet.LAYERS},
+    return {**{l["name"]: search_conv(resnet.key_of(l), d, *m, bandwidth(p), p["arrays"], how[l["name"]], *(rule or (p["q"], p["merge"]))) for l in resnet.LAYERS},
             "fc": gemm(1, resnet.FC_IN, resnet.FC_OUT, d, *m, p["arrays"])}
+
+
+SHARED = (Q_GEMMINI, 0)                                        # R2～R7 共用的切塊：以 Q = 6、一列搜尋
+
+
+def resnet_points():
+    """§3.4 的 R1～R13：（設定, 分配, 搜尋切塊時假設的（Q, merge_rows））。R2～R7 用同一組切塊；R1、R8～R13 各用自己的最佳切塊。"""
+    start, own = dict(spad=1024, acc=512), None
+    return {"R1": (point(128, q=6), "upstream", own),
+            **{f"R{i}": (point(128, q=q, merge=merge), "fastest", SHARED) for i, (q, merge) in enumerate(((6, 0), (12, 0), (24, 0), (0, 0), (6, 1), (0, 1)), 2)},
+            "R8": (point(64, q=6), "upstream", own), "R9": (point(64, q=6, merge=1), "fastest", own),
+            "R10": (point(64, 4, q=6), "upstream", own), "R11": (point(64, 4, q=6, merge=1), "fastest", own),
+            "R12": (point(128, q=6, merge=1, **start), "fastest", own), "R13": (point(64, 4, q=6, merge=1, **start), "fastest", own)}
+
+
+def resnet_formula(p, alloc, tiles):
+    """53 層卷積的公式估計：（只算運算的 cycles, 搜尋用的成本）。fc 的切塊都相同，不算在內。"""
+    how, compute, cost = calls(alloc), 0, 0
+    for l in resnet.LAYERS:
+        key, t = resnet.key_of(l), tiles[l["name"]]
+        c = conv_compute(key, t, p["dim"], p["arrays"], p["q"], p["merge"], how[l["name"]])
+        compute += c; cost += max(c, conv_move(key, t) / bandwidth(p)) + conv_drain(key, t, p["dim"], p["arrays"])
+    return compute, cost
+
+
+def own_tiles_gain():
+    """R2～R7 改用自己的最佳切塊時，公式的（運算時間, 搜尋成本）比共用的切塊少幾 %。"""
+    out = {}
+    for name, (p, alloc, rule) in resnet_points().items():
+        if rule:
+            shared, own = (resnet_formula(p, alloc, tiles_of_resnet(p, alloc, x)) for x in (rule, None))
+            out[name] = tuple(pct(a, b) for a, b in zip(shared, own))
+    return out
+
+
+def extra_runs(gain, limit=1.0):
+    """要多跑一次自己切塊的點：run_resnet(p, alloc)，和共用切塊的結果比，用較快的一個。兩個估計有一個差超過 limit % 就算。"""
+    return [name for name, g in gain.items() if max(map(abs, g)) > limit]
 
 
 def write_resnet(alloc, tiles):
@@ -444,9 +551,10 @@ def check_resnet(text, errors, cfg, p, alloc, tiles):
     return e + check_ops(r, want, p), r, want
 
 
-def run_resnet(p, alloc):
-    cfg, tiles = config(p), tiles_of_resnet(p, alloc)
-    log = lib.LOGS / f"p4d/resnet50-{alloc}/{name_of(p)}.log"
+def run_resnet(p, alloc, rule=None):
+    """rule 同 tiles_of_resnet()。共用的切塊和自己的切塊寫在不同的 log。"""
+    cfg, tiles = config(p), tiles_of_resnet(p, alloc, rule)
+    log = lib.LOGS / f"p4d/resnet50-{alloc}/{name_of(p)}{'_shared-tiles' if rule else ''}.log"
     text, err = resnet.run_model(cfg, write_resnet(alloc, tiles), log, simulator("tiles"))
     return *check_resnet(text, err, cfg, p, alloc, tiles), log
 
@@ -471,6 +579,17 @@ def conv_model(c, mode=1, arrays=1):
     t = dict(C=c.C, M=c.M, P=c.R, Q=c.W, S=c.k, R=c.k)
     llm.put(d / f"{name}.mapping", tiling.mapping_line({**t, "M": M}, t))
     return name
+
+
+def conv_written(c, dim, arrays=1):
+    """寫出的 bytes，照 ConvWS.cc 的 MOVOUT 分段：一個指令最多 D x D 個像素、D 個 channel，同一個指令內重複的 32-byte 位址只寫一次。channel 不是 32 的倍數時，相鄰像素會共用位址。"""
+    M, n = c.M * arrays, 0
+    for q in range(0, c.W, dim):
+        for p in range(0, c.R, dim):
+            pixels = [(i * c.R + j) * M for i in range(q, min(q + dim, c.W)) for j in range(p, min(p + dim, c.R))]
+            for first in range(0, M, c.M):
+                for m, size in zip(range(first, first + c.M, dim), cuts(c.M, dim)): n += len({x for a in pixels for x in range((a + m) // 32, (a + m + size - 1) // 32 + 1)})
+    return n * 32
 
 
 def conv_formula(c, dim, q=Q_GEMMINI, merge=0):
@@ -503,10 +622,10 @@ def conv_cycles(c, dim, q=Q_GEMMINI, merge=0, sim=None, tag="", mode=1, arrays=1
         if t != want: e.append(f"{at}{t} cycles，和手算的指令間隔相加 {want} 不同")
         cyc, most = max(cyc, t), max(most, n)
     size = {"act": (c.R + c.k - 1 - 2 * c.p) * (c.W + c.k - 1 - 2 * c.p) * c.C, "weight": c.k ** 2 * c.C * c.M, "out": c.R * c.W * c.M}
-    for x, n_bytes in size.items():             # 讀寫過的位址剛好涵蓋整個 tensor；輸入 channel 是 32 的倍數時，讀取沒有重複。輸出以 D 個 channel 為一段，D = 16 時相鄰兩段在同一個 32 bytes
-        got, once = r["operand"][x], up(n_bytes, 32) * 32
-        total = c.R * c.W * sum(up(m, 32) * 32 for m in cuts(c.M, dim)) if x == "out" else once if c.C % 32 == 0 else got["bytes"] // arrays
-        if (got["unique_bytes"], got["bytes"]) != (once * arrays, total * arrays): e.append(f"{x} 讀寫 {got} bytes，應為 {once * arrays}（不重複）、{total * arrays}")
+    for x, n_bytes in size.items():             # 讀寫過的位址剛好涵蓋整個 tensor；輸入 channel 是 32 的倍數時，讀取沒有重複
+        got, once = r["operand"][x], up(n_bytes, 32) * 32 * arrays
+        total = conv_written(c, dim, arrays) if x == "out" else once if c.C % 32 == 0 else got["bytes"]
+        if (got["unique_bytes"], got["bytes"]) != (once, total): e.append(f"{x} 讀寫 {got} bytes，應為 {once}（不重複）、{total}")
     return dict(cycles=cyc, max_in_flight=most, errors=e, log=log)
 
 
@@ -552,13 +671,24 @@ def selftest():
                for w in llm.WORKLOADS for d, s, a in cfgs for p in [point(d, spad=s, acc=a)] for t in [tiles_of(w, p, "builtin")]))
     expect("4 個 64x64 的內建切塊和設計時試跑的 log 相同（5 個）", gemm(512, 1024, 512, 64, 2048, 256, 4) == (128, 1024, 128) and all(
         gemm(2, K, N, 64, 2048, 256, 4) == t for K, N, t in ((4096, 6144, (64, 4096, 128)), (4096, 4096, (64, 4096, 128)), (4096, 28672, (64, 4096, 128)), (14336, 4096, (64, 3584, 128)))))
-    for d, n, cap, acc in ((128, 1, 8192, 1024), (64, 1, 8192, 1024), (64, 4, 8192, 1024), (128, 1, 1024, 512), (64, 4, 1024, 512)):
-        worst = 1
-        for alloc in ("upstream", "fastest"):
-            p = point(d, n, cap, acc, q=6, merge=1); t = tiles_of_resnet(p, alloc); w = expected_resnet(p, alloc, t)
-            worst = max(worst, *(imbalance(w[l["name"]]["loads"]) for l in resnet.LAYERS))
-            assert sum(x["macs"] for x in w.values()) == resnet.MACS and (alloc == "fastest" or all(t[x]["P"] == 1 for x in PER_ROW))
-        expect(f"{n} 個 {d}x{d}、共 {cap}／{acc} KiB：ResNet-50 兩種分配都切得出來，最忙的陣列是平均的 {worst:.2f} 倍（上限 1.15）", worst <= 1.15)
+    some = [(tuple(commands(rows, width, d, merge)), blocks, d, q) for rows, width in ((56, 14), (14, 56), (7, 7), (1, 28), (19, 4)) for blocks in (5, 700) for d in (64, 128) for q in (6, 12, 24, 0) for merge in (0, 1)]
+    expect("搜尋切塊用的運算時間，和逐一計算每個指令的公式相差不到 0.1%", all(abs(pct(occupied(*x), block_ends(*x)[-1])) < 0.1 for x in some))
+    for name, (p, alloc, rule) in resnet_points().items():
+        t, d, how = tiles_of_resnet(p, alloc, rule), p["dim"], calls(alloc)
+        w = expected_resnet(p, alloc, t); compute, _ = resnet_formula(p, alloc, t); worst = max((imbalance(w[l["name"]]["loads"]), l["name"]) for l in resnet.LAYERS)
+        fits = True
+        for l in resnet.LAYERS:                                # scratchpad 一列 D bytes，accumulator 一列 4D bytes，各分兩半輪流用
+            x = t[l["name"]]; image = [x[i] * l["s"] + l["k"] - 1 if l["k"] > 1 else x[i] for i in "PQ"]
+            fits &= up(x["C"], d) * image[0] * image[1] + up(x["M"], d) * l["k"] ** 2 * x["C"] <= p["spad"] * 1024 // d // 2 and up(x["M"], d) * x["P"] * x["Q"] <= p["acc"] * 1024 // (4 * d) // 2
+        expect(f"{name} {name_of(p)} {alloc}，切塊{'與 R2～R7 共用' if rule else '用自己的'}：放得進兩種 SRAM 的一半；公式的運算時間 {compute / 1e3:.1f} 千 cycles，讀 {sum(sum(x['reads'].values()) for x in w.values()) / 1e6:.2f} MB；"
+               f"最忙的陣列是平均的 {worst[0]:.3f} 倍{'（' + worst[1] + '）' if worst[0] > 1 else ''}，上限 1.15",
+               fits and worst[0] <= 1.15 and sum(x["macs"] for x in w.values()) == resnet.MACS and all(t[n]["P"] == 1 for n in how if how[n] == "matmul_per_row"))
+    key = (20, 3, 1, 1, 128, 256)
+    a, b = (conv_compute(key, search_conv(key, 128, 8192, 1024, 225, 4, "loopconv", q), 128, 4, 6, 0, "loopconv") for q in (6, 0))
+    expect(f"搜尋有算到指令數上限：一個 20x20 的小卷積，搜尋時不算上限，切出來的在 Q = 6 要 {b:.0f} cycles，算上限是 {a:.0f}", a < 0.99 * b)
+    gain = own_tiles_gain()
+    print("      R2～R7 改用自己的切塊，公式的（運算時間, 搜尋成本）少：" + "，".join(f"{n} {x:.2f}%、{y:.2f}%" for n, (x, y) in gain.items()) + f"；超過 1%、要多跑一次的：{extra_runs(gain) or '沒有'}")
+    expect("差超過 1% 時會列出來", extra_runs({"a": (0, 0), "b": (1.1, 0), "c": (0, 1.1), "d": (-1.1, 0.9)}) == ["b", "c", "d"])
     how = [list(calls(a).values()) for a in ("upstream", "fastest")]
     expect("上游：33 層矩陣乘法、2 層逐列、18 層 LoopConv；最快：33、0、20", [[h.count(k) for k in MODES] for h in how] == [[18, 33, 2], [20, 33, 0]])
     return ok

@@ -96,10 +96,10 @@ def matmul_rows(pool):
     return judge(out)
 
 
-def l4():
+def l4(sim=None, tag=""):
     """prefill 512，1 個 128x128，大容量，內建切塊，Q = 6、合併 head：對照 P4b 沒有上限的結果。"""
     p = point(128, q=Q_GEMMINI, merge=1)
-    e, r, _, log = run_layer(p, llm.P512, "builtin")
+    e, r, _, log = run_layer(p, llm.P512, "builtin", tag, sim=sim)
     old = next(int(x["sim_cycles"]) for x in read(lib.HERE / "results.csv") if (x["workload"], x["config"]) == (llm.P512, llm.name_of(llm.pt(128))))
     x = pct(r["sim_cycles"], old) if not e else None
     if not e and abs(x) > LIMIT_L4: e = [f"和 P4b 的 {old} cycles 相差 {x:+.2f}%，超過 {LIMIT_L4}%"]

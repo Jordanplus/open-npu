@@ -83,7 +83,7 @@ matmul,64x256x64,128,6,0,589,593,-0.67,10.0,-1.25,2,,PASS,.work/p4d/onnxim/logs/
 matmul,64x64x256,128,6,0,589,593,-0.67,10.0,-1.04,2,,PASS,.work/p4d/onnxim/logs/p4d/matmul/64x64x256_128_q6.log
 matmul,1x256x256,128,6,0,785,791,-0.76,,-0.09,4,,PASS,.work/p4d/onnxim/logs/p4d/matmul/1x256x256_128_q6.log
 matmul,128x1024x64,128,6,0,1421,1430,-0.63,10.0,0.23,4,,PASS,.work/p4d/onnxim/logs/p4d/matmul/128x1024x64_128_q6.log
-p4b,L4 llama3-8b-prefill-p512-b1,128,6,1,7578465,,0.004,0.5,,4,,PASS,.work/p4d/onnxim/logs/p4d/llama3-8b-prefill-p512-b1/ws128_c1_hbm2x1_dma256_sp8192_acc1024_q6_merge_builtin.log
+p4b,L4 llama3-8b-prefill-p512-b1,128,6,1,7578932,,0.010,0.5,,4,,PASS,.work/p4d/onnxim/logs/p4d/llama3-8b-prefill-p512-b1/ws128_c1_hbm2x1_dma256_sp8192_acc1024_q6_merge_builtin.log
 arrays,4x r50_conv1,64,6,0,9933,,,,,4,,PASS,.work/p4d/onnxim/logs/p4d/conv/r50_conv1_4x64_q6.log
 arrays,4x r50_l1_3x3,64,6,0,9341,,,,,4,,PASS,.work/p4d/onnxim/logs/p4d/conv/r50_l1_3x3_4x64_q6.log
 arrays,4x r50_l2_3x3s2,64,6,0,21445,,,,,5,,PASS,.work/p4d/onnxim/logs/p4d/conv/r50_l2_3x3s2_4x64_q6.log

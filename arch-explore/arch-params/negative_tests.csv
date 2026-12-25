@@ -15,6 +15,16 @@ Q 應為 6，設成 5：log 印出的 Q,FAIL,FAIL,yes,"各陣列生效的（Q, m
 （對照組）4 個 64x64 各算一個卷積，每個陣列的 cycles,PASS,PASS,yes,
 （對照組）4 個 64x64 各算一個卷積，一個指令多列，每個陣列的 cycles,PASS,PASS,yes,
 4 個陣列共用一個 tag queue（算得太慢）,FAIL,FAIL,yes,陣列 0 由每個指令重算，同時進行 9 個，Simulator 印的是 5；陣列 0 243433 cycles，和手算的指令間隔相加 59248 不同；陣列 1 由每個指令重算，同時進行 6 個，Simulator 印的是 5；陣列 1 242537 cycles，和手算的指令間隔相加 59248 不同
+（對照組）attention，64x64，每個 head 一個指令：softmax 乘 V 的時間等於公式,PASS,PASS,yes,
+attention，64x64，每個 head 一個指令：softmax 乘 V 的時間等於公式（植入：每塊 weight 都等前一塊算完，也就是 ONNXim 原本的寫法）,FAIL,FAIL,yes,陣列 0 的 softmax 乘 V 用 4422 cycles，公式是 3990；陣列 1 的 softmax 乘 V 用 4422 cycles，公式是 3990；陣列 2 的 softmax 乘 V 用 4422 cycles，公式是 3990；陣列 3 的 softmax 乘 V 用 4422 cycles，公式是 3990
+（對照組）attention，64x64，合併 head：softmax 乘 V 的時間等於公式,PASS,PASS,yes,
+attention，64x64，合併 head：softmax 乘 V 的時間等於公式（植入：每塊 weight 都等前一塊算完，也就是 ONNXim 原本的寫法）,FAIL,FAIL,yes,陣列 0 的 softmax 乘 V 用 7615 cycles，公式是 2221；陣列 1 的 softmax 乘 V 用 7615 cycles，公式是 2221；陣列 2 的 softmax 乘 V 用 7615 cycles，公式是 2221；陣列 3 的 softmax 乘 V 用 7615 cycles，公式是 2221
+（對照組）attention，128x128，每個 head 一個指令：softmax 乘 V 的時間等於公式,PASS,PASS,yes,
+attention，128x128，每個 head 一個指令：softmax 乘 V 的時間等於公式（植入：每塊 weight 都等前一塊算完，也就是 ONNXim 原本的寫法）,FAIL,FAIL,yes,陣列 0 的 softmax 乘 V 用 2270 cycles，公式是 2123；陣列 1 的 softmax 乘 V 用 2270 cycles，公式是 2123；陣列 2 的 softmax 乘 V 用 2270 cycles，公式是 2123；陣列 3 的 softmax 乘 V 用 2270 cycles，公式是 2123
+（對照組）attention，128x128，合併 head：softmax 乘 V 的時間等於公式,PASS,PASS,yes,
+attention，128x128，合併 head：softmax 乘 V 的時間等於公式（植入：每塊 weight 都等前一塊算完，也就是 ONNXim 原本的寫法）,FAIL,FAIL,yes,陣列 0 的 softmax 乘 V 用 3439 cycles，公式是 1325；陣列 1 的 softmax 乘 V 用 3439 cycles，公式是 1325；陣列 2 的 softmax 乘 V 用 3439 cycles，公式是 1325；陣列 3 的 softmax 乘 V 用 3439 cycles，公式是 1325
+attention：不同序列依序算，前一個算完才開始下一個（ONNXim 原本的排程）,FAIL,FAIL,yes,不同序列的 attention 沒有重疊
+attention：兩塊都能送出指令時，繼續選上次那一塊（ONNXim 原本的順序），L4 和 P4b 比較,FAIL,FAIL,yes,FAIL: 和 P4b 的 7578160 cycles 相差 +0.72%，超過 0.5%
 （對照組）設計時的試跑 log，4 個 64x64，矩陣乘法 512x1024x512,PASS,PASS,yes,
 （對照組）設計時的試跑 log，4 個 64x64，LLM 一層（2 個 token、context 30）,PASS,PASS,yes,
 同一個 LLM 的 log，檢查程式的陣列數填成 1,FAIL,FAIL,yes,"陣列尖峰 32768 GFLOPS，應為 8192；各陣列的 scratchpad／accumulator 是 [('2048', '256'), ('2048', '256'), ('2048', '256'), ('2048', '256')]，應為 1 個 2048／256 KiB；attn.QKVgen 各陣列的（MAC 數, 運算指令數）是 [(0, 12582912), (1, 12582912), (2, 12582912), (3, 12582912)]、[(12582912, 1536)]，應為 [(50331648, 6144)]；attn.QKVgen 時間 140165 小於最忙的陣列最少需要的 393216 cycles"
@@ -34,13 +44,13 @@ Q 應為 6，設成 5：log 印出的 Q,FAIL,FAIL,yes,"各陣列生效的（Q, m
 4 個 64x64 的 scratchpad 每個都給整顆晶片的容量（合計 4 倍）,FAIL,FAIL,yes,"scratchpad／accumulator 是 8192／256 KiB，應為 2048／256；各陣列的 scratchpad／accumulator 是 [('8192', '256'), ('8192', '256'), ('8192', '256'), ('8192', '256')]，應為 4 個 2048／256 KiB；scratchpad／accumulator 是 8192／256 KiB，應為 2048／256"
 4 個 64x64 的 accumulator 合計 4 倍,FAIL,FAIL,yes,"scratchpad／accumulator 是 2048／1024 KiB，應為 2048／256；各陣列的 scratchpad／accumulator 是 [('2048', '1024'), ('2048', '1024'), ('2048', '1024'), ('2048', '1024')]，應為 4 個 2048／256 KiB；scratchpad／accumulator 是 2048／1024 KiB，應為 2048／256；讀寫 2097152／262144 bytes，應為 4194304／262144"
 4 個 64x64 的 DMA 寬度合計 4 倍,FAIL,FAIL,yes,DMA 寬度 256 bytes/cycle，應為 64；DMA 寬度 256 bytes/cycle，應為 64
-4 個 64x64 的向量單元合計 2 倍（ONNXim 預設每個陣列 D 個元素）,FAIL,FAIL,yes,向量單元不是每個陣列 32 個元素；attn.Attention.0 向量單元工作 480 cycles，應為 704；ffn.act 向量單元工作 448 cycles，應為 896
+4 個 64x64 的向量單元合計 2 倍（ONNXim 預設每個陣列 D 個元素）,FAIL,FAIL,yes,向量單元不是每個陣列 32 個元素；ffn.act 向量單元工作 448 cycles，應為 896；attention 向量單元合計工作 480 cycles，應為 704
 log：一半的 MAC 由陣列 0 移到陣列 1，總數不變,FAIL,FAIL,yes,"matmul 各陣列的（MAC 數, 運算指令數）是 [(0, 33554432), (1, 100663296), (2, 67108864), (3, 67108864)]、[(33554432, 256), (100663296, 256), (67108864, 256), (67108864, 256)]，應為 [(67108864, 256), (67108864, 256), (67108864, 256), (67108864, 256)]"
 log：同時進行的指令數改成 6,FAIL,FAIL,yes,同時進行 6 個運算指令，上限是 5
 log：4 個 64x64 的總時間改成比搬運下限少 1 cycle,FAIL,FAIL,yes,總時間小於搬運量 ÷ 尖峰頻寬；總時間小於搬運量 ÷ 尖峰頻寬；總時間小於搬運量 ÷ DMA 寬度
 attention：實際是每個 head 各自切，期望是合併 head,FAIL,FAIL,yes,"各陣列生效的（Q, merge_rows）是 [(6, 0)]，應為 1 個 (6, 1)；attn.Attention.0 各陣列的（MAC 數, 運算指令數）是 [(0, 131072000)]、[(131072000, 768)]，應為 [(131072000, 672)]；attn.Attention.1 各陣列的（MAC 數, 運算指令數）是 [(0, 131072000)]、[(131072000, 768)]，應為 [(131072000, 672)]"
-卷積網路：照上游分配的 log，當成最快分配來檢查,FAIL,FAIL,yes,"layer2.0.downsample 讀寫 {100: 50176, 101: 229376}／100352 bytes，應為 {100: 50176, 101: 32768}／100352；layer2.0.downsample 各陣列的（MAC 數, 運算指令數）是 [(0, 1605632), (1, 1605632), (2, 1605632), (3, 1605632)]、[(1605632, 14), (1605632, 14), (1605632, 14), (1605632, 14)]，應為 [(1605632, 56), (1605632, 56), (1605632, 56), (1605632, 56)]；DRAM 讀寫合計 5554400 bytes，應為 5357792"
-卷積網路：最快分配、多列的 log，當成上游、一列來檢查,FAIL,FAIL,yes,"各陣列生效的（Q, merge_rows）是 [(6, 1), (6, 1), (6, 1), (6, 1)]，應為 4 個 (6, 0)；conv1 各陣列的（MAC 數, 運算指令數）是 [(0, 29503488), (1, 29503488), (2, 29503488), (3, 29503488)]、[(29503488, 392), (29503488, 392), (29503488, 392), (29503488, 392)]，應為 [(29503488, 784), (29503488, 784), (29503488, 784), (29503488, 784)]；conv1 時間 22898 小於最忙的陣列最少需要的 24961 cycles；layer2.0.downsample 讀寫 {100: 50176, 101: 32768}／100352 bytes，應為 {100: 50176, 101: 229376}／100352"
+卷積網路：照上游分配的 log，當成最快分配來檢查,FAIL,FAIL,yes,"layer2.0.downsample 讀寫 {100: 50176, 101: 229376}／100352 bytes，應為 {100: 50176, 101: 32768}／100352；DRAM 讀寫合計 5595136 bytes，應為 5398528"
+卷積網路：最快分配、多列的 log，當成上游、一列來檢查,FAIL,FAIL,yes,"各陣列生效的（Q, merge_rows）是 [(6, 1), (6, 1), (6, 1), (6, 1)]，應為 4 個 (6, 0)；conv1 讀寫 {100: 252384, 101: 263424}／802816 bytes，應為 {100: 293120, 101: 263424}／802816；layer2.0.downsample 讀寫 {100: 50176, 101: 32768}／100352 bytes，應為 {100: 50176, 101: 229376}／100352；layer2.0.downsample 各陣列的（MAC 數, 運算指令數）是 [(0, 1605632), (1, 1605632), (2, 1605632), (3, 1605632)]、[(1605632, 8), (1605632, 8), (1605632, 8), (1605632, 8)]，應為 [(1605632, 14), (1605632, 14), (1605632, 14), (1605632, 14)]"
 （對照組）calibration.csv、unchanged.csv 沒有改過,PASS,PASS,yes,
 calibration.csv：一點的 cycle 數加 1,FAIL,FAIL,yes,calibration.csv 和由 log 重算的結果不同
 calibration.csv：一點的 Q 改成 12,FAIL,FAIL,yes,calibration.csv 和由 log 重算的結果不同

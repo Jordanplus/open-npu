@@ -147,6 +147,9 @@ P5a 確認：Gemmini 陣列內同時只能進行約 5 個運算指令，LoopConv
 
 - **2026-12-26 修正佔用時間（第一次新案例檢驗 FAIL 之後）：** 一塊 weight 的最後一個指令同時載入下一塊 weight，RTL 固定送滿 D 列，所以這個指令改用 2D + 1 + max(像素數, D)，其他指令不變。原因與結果見 `arch-explore/arch-params/README.md`。
   校正另外加一項：4 個 64×64 各算一個卷積，每個陣列的 cycles 都要等於 1 個 64×64。本節的條件與門檻沒有改，仍要用沒量過的新案例檢驗通過才能掃描。
+- **2026-12-26 修正 attention 的等待（寫第二次預測之前）：** ONNXim 的三種寫法會造成硬體不需要的等待，已在有設 Q 或 `merge_rows` 時拿掉：softmax 乘 V 寫回輸入的同一個位址、較早的一塊被較晚的一塊卡住、前一個序列算完才開始下一個。KV head 落在 HBM2 同一個 bank 是硬體也會有的現象，沒有改。依據與影響見 `arch-explore/arch-params/README.md`。條件與門檻沒有改，校正已全部重跑。
+  P4b 沒有上限的 LLM 仍包含這些等待，不能直接比，所以改用 Q = 1000 重跑，見「掃描的點」的 U1～U4。
+  「不同序列可以重疊」是對軟體的假設，不重疊時的對照見同一節的 S1～S8。
 - 不把 1×1 改寫成 MatMul 節點：讀寫量不變，也保留殘差相加（`GemmWS.cc` 沒有第 4 個輸入）。限制是切塊用 ONNXim 的卷積規則，不是上游 `tiled_matmul_auto()` 的。
 - 和現有兩種卷積算法的關係：「逐一載入 kernel 位置」和 LoopConv 只差兩點，LoopConv 會合併 kernel 同一列的像素，而且一個指令最多 D 個像素（原本最多 D × D）。「攤平 kernel」Gemmini 做不到，只當成沒有上限時的參考。兩種都沿用 P4b 結果，不重跑。
 - 切塊檔需要 `patches/experiments/given-tiling.patch`，weight 連續存放需要 `packed-weights.patch`，和新 patch 一起套用（P4b 的 `searched_packed` 已經同時用過這兩個）。
@@ -263,9 +266,29 @@ P5a 確認：Gemmini 陣列內同時只能進行約 5 個運算指令，LoopConv
 | O1、O2 | 128、4 個 64 | 大容量 | decode batch 1 | 6 | 合併 head | B | 只列出，最後才跑，時間不夠就不跑 | 15、21 |
 | O3、O4 | 128、4 個 64 | 大容量 | prefill 2048 | 6 | 合併 head | B | 同上 | 288、720 |
 
-- 沿用 P4b、不重跑：128 沒有上限的 LLM，以及 128 的輸出層（一般矩陣乘法，校正會確認加上限後不變；P4b 的內建與搜尋切塊相差不到 0.01%）。64×64 的 LLM 時間 ÷ 4 當作 4 個 64×64 的理想值（完全平行、不搶頻寬）。
-- LLM 不掃 Q = 12、24：公式上 Q = 12 已和不限相同，沿用 P4b 的不限。
+- 沿用 P4b、不重跑：128 與 64 的輸出層（一般矩陣乘法，校正會確認加上限後不變；P4b 的內建與搜尋切塊相差不到 0.01%）。
+  **2026-12-26 更正（還沒有掃描）：** 這一條原本也沿用 P4b 沒有上限的 128 LLM，以及 64×64 的 LLM 時間 ÷ 4（當作 4 個 64×64 完全平行、不搶頻寬的理想值）。這兩種改用下面的 U1～U4。
+- LLM 不掃 Q = 12、24：公式上 Q = 12 已和不限相同，不限用 U1、U2。
 - 內建與搜尋選出完全相同的切塊、存放方式也相同時，只跑一次。R2～R7 用同一組切塊，差別才只來自 Q 與每個指令的列數。
+
+**2026-12-26 補的對照，掃描前寫定。** 上面的點、門檻與「怎麼下結論」都沒有改；這 12 點只當對照，不參與選擇。都用 A 或 B 切塊，意思同上表。
+
+| 點 | 陣列 | 容量 | 工作負載 | Q | 每個指令 | 切塊 | 用途 | 每點秒數 |
+|---|---|---|---|---|---|---|---|---|
+| U1 | 128 | 大容量 | decode batch 32 | 1000 | 一個 head | A | 沒有上限；和 L1 比，看 attention 受上限影響多少 | 31 |
+| U2 | 128 | 大容量 | prefill 512 | 1000 | 合併 head | A | 沒有上限；和 L4 比 | 65 |
+| U3 | 1 個 64 | 大容量 | decode batch 32 | 1000 | 合併 head | A | ÷ 4 當作 4 個 64×64 的理想值；和 L6、L7 比 | 32 |
+| U4 | 1 個 64 | 大容量 | prefill 512 | 1000 | 合併 head | A | 同上；和 L8、L9 比 | 77 |
+| S1、S2 | 128 | 大容量 | decode batch 32 | 6 | 合併 head | A、B | 不同序列的 attention 不重疊；其餘和 L2、L3 相同 | 31、40 |
+| S3、S4 | 4 個 64 | 大容量 | decode batch 32 | 6 | 合併 head | A、B | 同上，對應 L6、L7 | 43、56 |
+| S5、S6 | 128 | 起點 | decode batch 32 | 6 | 合併 head | A、B | 同上，對應 L12、L13 | 50、50 |
+| S7、S8 | 4 個 64 | 起點 | decode batch 32 | 6 | 合併 head | A、B | 同上，對應 L16、L17 | 85、70 |
+
+- U3、U4 的設定同 P4b 的 1 個 64×64：scratchpad 8 MiB、accumulator 1 MiB、DMA 256、向量單元 64 個元素。理想值只有大容量，和原本相同；向量單元合計是 4 個 64×64 的 2 倍，所以理想值略為樂觀。
+- S1～S8 用 `patches/negative/attention-one-sequence.patch` 編的 Simulator，其餘設定不變。檢查也相同，只有「不同序列要重疊」反過來：這裡必須**沒有**重疊。
+- S1～S8 怎麼用：decode 改用這 8 點（A、B 取較快的），prefill 照舊，再算一次 T(N)，和正式結果並列。prefill 只有一個序列，有沒有重疊都一樣（384 tokens 試過，cycle 數完全相同），所以不重跑。
+  正式選擇仍用可以重疊的 T(N)。如果兩種算法在 N = 256 選出不同的陣列切法，結論要寫明「選擇取決於軟體能不能讓不同序列的 attention 重疊」。
+- 寫這張表時已看過 context 1024 的試跑（不是掃描點，內建切塊、大容量）：decode batch 32 整層的時間比，4 個 64×64 ÷ 1 個 128×128，重疊時 0.76，不重疊時 0.86。
 - 只在需要時補的點：(a) prefill 512 在 4 個 64×64 慢 10% 以上時，把每個的 accumulator 加到 1 MiB，看差距是不是容量造成的；(b) 起點比大容量慢 5% 以上時，加 scratchpad 2 MiB、accumulator 1 MiB 一點。
 
 | 步驟 | 機器時間 |
@@ -273,6 +296,7 @@ P5a 確認：Gemmini 陣列內同時只能進行約 5 個運算指令，LoopConv
 | 編譯、ONNXim 校正與 negative test | 約 10 分鐘（P5a 的 192 次卷積模擬合計 302 秒，P4b 的 6 點約 104 秒，`setup.sh` 2～3 分鐘） |
 | 新案例的 RTL，12 點 × 2 遍 | 合計約 70 分鐘，同時 2 個約 35 分鐘（P5a 同類案例的 `wall` 平均：64 是 106 秒、128 是 242 秒）；功能測試另計 |
 | 掃描 34 點 | 合計約 41 分鐘；同時最多 4 個，約 12～18 分鐘 |
+| 對照 U1～U4、S1～S8 | 合計約 11 分鐘；同時 4 個約 3～5 分鐘，另加編譯 2 個 Simulator |
 | 最後的 O1～O4 | 合計約 17 分鐘，下限是 O4 的約 12 分鐘 |
 
 #### 怎麼下結論
@@ -349,8 +373,8 @@ open-npu/
 │   │   ├── rtl_monitor/     接在 P3 RTL 上的 monitor
 │   │   └── tools/  cmake/   頻寬測試程式、取代 conan 的設定
 │   ├── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
-│   └── arch-params/         P4d：ONNXim 的 patch、校正、新案例的預測與 RTL 量測、掃描（待建立）、架構規格（待建立）；結論與限制見它的 README.md
-│       └── patches/         tag queue 上限與 LoopConv 指令順序；negative/ 給 negative test 用
+│   └── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次已固定預測、還沒有量）、掃描（待建立）、架構規格（待建立）；結論與限制見它的 README.md
+│       └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待；negative/ 給 negative test 用
 └── .work/                   下載、編譯產物、log；不進版控
 ```
 
