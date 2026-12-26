@@ -1,0 +1,26 @@
+--- a/src/Dram.cc
++++ b/src/Dram.cc
+@@ -4,12 +4,8 @@
+ #include "Hashing.h"
+ 
+ uint32_t Dram::get_channel_id(MemoryAccess* access) {
+-  uint32_t channel_id;
+-  if (_n_ch >= 16)
+-    channel_id = ipoly_hash_function((new_addr_type)access->dram_address/_config.dram_req_size, 0, _n_ch);
+-  else
+-    channel_id = ipoly_hash_function((new_addr_type)access->dram_address/_config.dram_req_size, 0, 16) % _n_ch;
+-  return channel_id;
++  // open-npu P5b：和 RTL 的 Ports.scala 相同，每 64 bytes 換一個通道；原本是每 32 bytes 用雜湊選
++  return access->dram_address / 64 % _n_ch;
+ }
+ 
+ /* FIXME: Simple DRAM has bugs */
+@@ -168,7 +164,7 @@
+   addr_type start_addr = target_addr - (target_addr % atomic_bytes);
+   assert(start_addr == target_addr);
+   assert(request->size == atomic_bytes);
+-  target_addr = (target_addr >> _tx_ch_log2) << _tx_log2;
++  target_addr = target_addr / (64 * _n_ch) * 64 + target_addr % 64;  // open-npu P5b：拿掉選通道的位元，保留 64 bytes 之內的位址
+   NDPSim::mem_fetch* mf = new NDPSim::mem_fetch();
+   mf->addr = target_addr;
+   mf->size = request->size;

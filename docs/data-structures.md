@@ -579,7 +579,7 @@ W = 1 用原本的 `Mesh.sv` 逐 cycle 比對；W = 2 把 `Mesh.sv` 複製到 `.
 
 ## 8. P5b：4 個 64x64 的 RTL（`arch-explore/rtl-multi/`）
 
-條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：** 8.5 使用中（步驟 0）；其餘待產生，程式還沒寫。
+條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：** 8.2、8.4、8.5、8.6 使用中（步驟 0、1；目前只有 16x16 的結果）；`predictions.csv`、`frozen.sha256`、`overall.csv` 到步驟 3、6 才產生。
 
 ### 8.1 資料流
 
@@ -633,7 +633,7 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
 | 檔案 | 欄位 |
 |---|---|
 | `functional.csv` | key、`compared_bytes`、`wrong_bytes`、`missing_bytes`、`outside_bytes`、`dram_match`（`yes`／`no`）、`checker`、`log`。沒有 cycle 數 |
-| `measurements.csv` | key、`cycles`（第 2 次重複，正式值）、`cycles_rep3`、`model_cycles`、`error_pct`（RTL ÷ 預期 − 1）、`last_array`（最晚結束的陣列）、`issue_cycles`（CPU 發完指令）、`barrier_cycles`、`switch_cycles`（換一次運算的代價，兩個空檔取大的）、`idle_cycles`、`bank_stall_cycles`（後兩個由 `.stall` 加總，最大的陣列）、`id_order_cycles`（M2 為了照 ID 順序多等的 cycles）、`read_bytes`、`write_bytes`、`runs_identical`、`condition`（§3.6 通過條件的編號，只列出的留空）、`checker`、`log` |
+| `measurements.csv` | key、`cycles`（第 2 次重複，正式值）、`cycles_rep3`、`model_cycles`、`error_pct`（RTL ÷ 預期 − 1）、`last_array`（最晚結束的陣列）、`issue_cycles`（CPU 發完指令）、`barrier_cycles`、`switch_cycles`（換一次運算的代價，兩個空檔取大的）、`idle_cycles`、`bank_stall_cycles`（後兩個由 `.stall` 加總，取有工作的陣列裡最大的；雙 port 時 `bank_stall_cycles` 依定義是 0）、`id_order_cycles`（M2 為了照 ID 順序多等的 cycles）、`read_bytes`、`write_bytes`、`runs_identical`、`condition`（§3.6 通過條件的編號，只列出的留空）、`checker`、`log` |
 | `supply.csv` | 一個陣列一列：key、`array`、`latency_cycles`（單獨一筆的延遲）、`window_cycles`（計算用的區間長度；4 個陣列時不到 12,000 就是 FAIL）、`bytes_per_cycle`（去掉頭尾各 1,024 cycles）、`min_window`（最低的 256-cycle 區間）、`formula_bytes_per_cycle`、`condition`、`checker`、`log` |
 | `overall.csv` | 換算成整體時間，一種 scratchpad 一列（`dp` 判斷、`sp` 只列出）：`scratchpad`、`ratio_b`、`ratio_c`、`ratio_d`、`switch_cycles`、`t256_before`、`t256_after`、`t256_one128`、`ratio_after`（`t256_after` ÷ `t256_one128`）、`result`（`keep`：不超過 1.10；`ask_user`） |
 | `negative_tests.csv` | 欄位同 5.3 的 `negative_tests.csv` |
@@ -648,6 +648,27 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
   各運算的 `cycles` 算到它最後一個指令完成，不含還在排隊的寫回，寫回的時間落在下一個運算或整層結束之前。所以 normalization 與 SiLU 單看自己會低於「讀加寫 ÷ 256」；各運算相加也比 `fit.csv` 的整層少：prefill 少 3,558～4,111 cycles，decode 少 495～512，輸出層少 5～68。
   步驟 6 換算時要把這個差額加回去：decode 算進「其餘不變」；prefill 的「全部的時間」用 `fit.csv` 的整層 cycles。
 - 沒跑或沒通過的點，`cycles` 留空，`checker` 是 `INCOMPLETE` 或 `FAIL: 原因`，`fit_ops.csv` 沒有它的列。log、模型與切塊檔在 `.work/p5b/step0/`。設了環境變數 `P5B_STEP0_DIR` 時，產物與兩個 CSV 都改放那裡，給複查者重跑用。
+
+### 8.6 步驟 1 的交接檔
+
+都在 `.work/p5b/`，不進版控。`<組>` 是 `q16`、`o64`、`q64`（4 個 16x16、1 個 64x64、4 個 64x64；scratchpad 雙 port 與單 port 共用），`<base>` 是不含陣列數的案例名稱（`B1`、`B4` 都用 `B`）。
+
+| 檔案 | 寫 | 讀 | 內容 |
+|---|---|---|---|
+| `cases/<組>/<base>.bin` | `cases.py` | `sw/build.sh` | 資料區的初始內容，載入到 `0x8100_0000`；輸出區先填滿 `0xA5` |
+| `cases/<組>/<base>.out.bin` | `cases.py` | `check.py` | 做完後輸出區應有的內容，長度和 `.dram` 相同，空隙是 `0xA5` |
+| `cases/<組>/<base>.layout.json` | `cases.py` | `run.py`、`check.py`、ONNXim | 形狀、切塊、下限、每個 tensor 的位置、每個陣列每次重複讀寫的範圍與 bytes、ONNXim 各運算元的位址。位址都是相對於 `0x8000_0000` 的整數 |
+| `cases/<組>/<base>.last.bin` | `cases.py` | `sw/build.sh` | 最後一塊輸出的正確值，只給植入錯誤「輸出由 CPU 寫」用（B、C、D 才有） |
+| `elf/<組>/<base>.elf` | `sw/build.sh` | 模擬器 | 功能測試、量測與 negative test 用同一個 ELF，差別由執行參數寫進符號 `p5b_args` |
+| `sim/<設定>/sim`、`sim.json` | `build_rtl.sh` | `run.py` | 模擬器，以及 RTL、monitor、記憶體模型、模擬器的 SHA-256 與工具版本。在 Modal 編的放 `sim/<設定>_modal/`，只有 `sim.json`；除了 `sim_sha256`、編譯器版本以外，雜湊要和 Mac 的相同 |
+| `m2/measure/<檔名>.trace`、`RAND.*` | 記憶體模型、`memory/accept_m2.py` | `memory/accept_m2.py`、`onnxim_rtl.py replay` | M2 驗收用的請求紀錄。`RAND` 是隨機位址的讀寫，不是 §3.6 的案例，只有 `.log`、`.rd`、`.wr`、`.stall`、`.trace` |
+| `runs-mac/measure/` | `run.py` | `check.py compare` | 和 `runs/measure/` 同名的案例在 Mac 上再跑一次，原始輸出要逐 byte 相同（第一行除外，因為模擬器的 SHA-256 與開始時間不同） |
+| `predict/predictions_q16.csv` | `predict.py` | `check.py` | 欄位同 8.3，16x16 縮小版的下限與模型值，只用來找問題，不是正式的預測 |
+| `step1/busdiag/<名稱>/` | `step1/busdiag/build.py`、`run.sh` | 人 | 找匯流排等待原因的對照，不參與判定：`diag.txt` 是讀寫回覆等匯流排的統計，`log.txt`、`out.*` 的格式同 8.2。用另外連結的模擬器，不可以放進 `runs/` |
+| `negative/` | `negative.py` | 同左 | 植入錯誤後的原始輸出，格式同 8.2，不可以和 `runs/` 放在一起 |
+| `.trace` 的格式 | 記憶體模型 | 重播工具 | 每筆 32 bytes 一行：`<送進 DRAM 的 cycle> <通道> <R 或 W> <位址，十六進位> <完成的 cycle>` |
+
+`.log` 除了 8.2 列的幾行，還有 `P5B args`、`P5B done`、記憶體模型的 `MEM` 行，最後一行是 `P5B-END rc=<n>`。
 
 ## 9. 交給 TPU 規格的參數（未定）
 

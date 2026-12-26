@@ -1,0 +1,109 @@
+--- a/src/Simulator.cc
++++ b/src/Simulator.cc
+@@ -109,6 +109,9 @@
+   ModelStat model_stat;
+   uint32_t tile_count;
+   bool is_accum_tile;
++  // open-npu P5b：環境變數 P5B_ADDR_TRACE 指定的檔案，一個記憶體請求一行 <陣列> <R 或 W> <位址>
++  const char* trace_path = std::getenv("P5B_ADDR_TRACE");
++  FILE* addr_trace = trace_path ? fopen(trace_path, "w") : nullptr;
+   while (running()) {
+     int model_id = 0;
+ 
+@@ -155,6 +158,7 @@
+             MemoryAccess *front = _cores[core_id]->top_memory_request();
+             front->core_id = core_id;
+             if (!_icnt->is_full(port_id, front)) {
++              if (addr_trace) fprintf(addr_trace, "%d %c %llx\n", core_id, front->write ? 'W' : 'R', (unsigned long long)front->dram_address);
+               _icnt->push(port_id, get_dest_node(front), front);
+               _cores[core_id]->pop_memory_request();
+               _nr_from_core++;
+@@ -200,6 +204,7 @@
+       _icnt->cycle();
+     }
+   }
++  if (addr_trace) fclose(addr_trace);
+   spdlog::info("Simulation Finished at {} cycle {} us", _core_cycles, _core_cycles / (_config.core_freq) );
+   /* Print simulation stats */
+   for (int core_id = 0; core_id < _n_cores; core_id++) {
+--- a/src/operations/GemmWS.cc
++++ b/src/operations/GemmWS.cc
+@@ -140,7 +140,17 @@
+             weight_sp_base_addr +
+             (Ms * mapping.tile_in_loop.C + Cs) * _config.precision;
+       std::set<addr_type> weight_set;
+-      for (int iter_m = 0; iter_m < m_loop; iter_m+=1) {
++      if (rtl_layout()) {
++        // open-npu P5b：和 RTL 相同，一塊 weight 是 c_in_loop 列、每列 width 個元素，一列接一列；塊與塊連續，先切 N（這裡的 M）再切 K（這裡的 C）
++        int width = std::min<int>(mapping.tile_in_loop.M, mapping.total_loop.M - tout_m_offset);
++        int share = std::max(1, elems_per_access / loop_size);      // 16x16 時 32 bytes 橫跨 2 個指令，輪流各載入一半的列，搬運量才不會加倍
++        assert(width % elems_per_access == 0);
++        for (int k = 0; k < c_in_loop; k++)
++          for (int n = 0; n < m_loop; n += elems_per_access)
++            if (k % share == Ms / loop_size % share)
++              weight_set.insert(second_addr + _config.align_address((tout_m_offset * mapping.total_loop.C + C_offset * width + k * width + Ms + n) * _config.precision));
++      }
++      else for (int iter_m = 0; iter_m < m_loop; iter_m+=1) {
+         for (int iter_c = 0; iter_c < c_in_loop; iter_c+=elems_per_access) {
+           int C = C_offset + iter_c;
+           int M = M_offset + iter_m;
+--- a/src/operations/Operation.cc
++++ b/src/operations/Operation.cc
+@@ -1,6 +1,7 @@
+ #include "Operation.h"
+ 
+ #include "../Model.h"
++#include <fstream>
+ 
+ Operation::Operation(SimulationConfig config, Model* model,
+                      onnx::NodeProto& node_proto, uint32_t target_core) {
+@@ -172,16 +173,28 @@
+   spdlog::trace("Parent");
+ }
+ 
++// open-npu P5b：環境變數 P5B_LAYOUT 指定的 layout.json 的 "onnxim"：{運算名稱: {運算元編號: 位址}}；沒設時是 nullptr，位址由 allocate_address() 決定
++const json* Operation::rtl_layout() {
++  static const json layout = [] {
++    json j;
++    if (const char* path = std::getenv("P5B_LAYOUT")) { std::ifstream f(path); j = json::parse(f).at("onnxim"); }
++    return j;
++  }();
++  return layout.is_null() ? nullptr : &layout;
++}
++
+ addr_type Operation::get_operand_addr(uint32_t operand_id) {
+   if (operand_id == _NO_OPERAND)
+     return GARBEGE_ADDR;
+   else if (operand_id >= _INPUT_OPERAND && operand_id < _OUTPUT_OPERAND) {
+     if ((operand_id - _INPUT_OPERAND) >= _inputs.size())
+       return (addr_type) 0;
++    if (rtl_layout()) return rtl_layout()->at(_name).at(std::to_string(operand_id)).get<addr_type>();
+     return get_input(operand_id - _INPUT_OPERAND)->get_address();
+   } else if (operand_id >= _OUTPUT_OPERAND) {
+     if ((operand_id - _OUTPUT_OPERAND) >= _outputs.size())
+       return (addr_type) 0;
++    if (rtl_layout()) return rtl_layout()->at(_name).at(std::to_string(operand_id)).get<addr_type>();
+     return get_output(operand_id - _OUTPUT_OPERAND)->get_address();
+   } else {
+     assert(0);
+--- a/src/operations/Operation.h
++++ b/src/operations/Operation.h
+@@ -42,6 +42,7 @@
+   virtual void initialize_instructions(Tile* tile, Mapping mapping) {}
+   addr_type make_address(std::vector<uint32_t> index, std::vector<uint32_t> dims);
+   addr_type get_operand_addr(uint32_t operand_id);
++  static const json* rtl_layout();  // open-npu P5b
+   std::string get_attribute(std::string key);
+  protected:
+   static const uint32_t _NO_OPERAND = 0;
+--- a/src/scheduler/Scheduler.cc
++++ b/src/scheduler/Scheduler.cc
+@@ -378,6 +378,8 @@
+                  _active_layers_map[layer_id].name, *_core_cycle);
+     spdlog::info("Total compute time {}",
+                  *_core_cycle - _active_layers_map[layer_id].start_cycle);
++    spdlog::info("[OPENNPU] LAYER id {} name {} tiles {} start {} finish {}", layer_id, _active_layers_map[layer_id].name,
++                 _active_layers_map[layer_id].total_tiles, _active_layers_map[layer_id].start_cycle, *_core_cycle);  // open-npu：同 Scheduler::finish_tile()
+     assert(model_finish);
+     _layer_stat_map[layer_id] = _active_layers_map[layer_id];
+     _active_layers_map.erase(layer_id);

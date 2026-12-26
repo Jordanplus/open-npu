@@ -50,7 +50,7 @@
 | Verilator（容器內，由原始碼編譯） | 5.054，和本機相同 | 編譯 RTL 模擬器 |
 | clang（容器內，Debian） | 19.1.7 | 編譯模擬器的 C++ |
 
-P5b 不需要其他新工具。計畫中的 HBM2 記憶體模型用 ONNXim 已經有的 ramulator2，只是另外包裝（`project-plan.md` §3.6），還沒有寫。
+P5b 步驟 1 沒有用到其他新工具。HBM2 記憶體模型是 ONNXim 已經有的 ramulator2 另外包裝（`arch-explore/rtl-multi/memory/`）。4 個 16×16 的模擬器在 Mac 與 Modal 各編一份，比對過的 7 個案例原始輸出都相同；**64×64 仍然沒有驗證**。步驟 1 在 Modal 花費約 2.2 美元。
 
 ## 3. 考慮過、尚未安裝
 

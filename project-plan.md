@@ -841,10 +841,11 @@ open-npu/
 │   ├── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
 │   ├── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查（sweep.py、check.py；58 點）、事後對照（followup*；31 點，不參與選擇）、架構規格（arch_spec.csv）；§3.5 每 cycle 載入兩列 weight 的模擬與判斷（wide*；126 點，結論是速度不能決定）、陣列的行為模型與 16×16 Verilog 檢查（split_load*）、硬體成本粗估（hw_cost*）；結論與限制見它的 README.md
 │   │   └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待、每 cycle 載入幾列 weight；negative/、wide-negative/ 給 negative test 用
-│   └── rtl-multi/           P5b：4 個 64×64 的 SoC 設定、多核心測試程式、模擬用記憶體模型、預測與量測（§3.6；目前有步驟 0 的 fit.py、fit_test.py、fit.csv、fit_ops.csv 與 README.md）
-│       ├── patches/         ONNXim 的通道對應；Q 選 12 時另加 tag queue 筆數的設定（預計）
-│       ├── memory/          固定延遲與 HBM2 兩種記憶體模型（預計）
-│       └── sw/              多核心啟動碼與測試程式（預計）
+│   └── rtl-multi/           P5b：4 個 64×64 的 SoC 設定、多核心測試程式、模擬用記憶體模型、monitor、執行腳本、checker、預測與量測（§3.6）。步驟 0（fit*）與步驟 1（4 個 16×16）已跑完；步驟 1 有一項沒過，檔案清單與結論見它的 README.md
+│       ├── patches/         ONNXim 的通道對應與位址；tag queue 筆數的設定（Q = 12，D19）待寫
+│       ├── memory/          固定延遲與 HBM2 兩種記憶體模型、單元測試、HBM2 的驗收
+│       ├── sw/              多核心啟動碼與測試程式
+│       └── tools/           把 RTL 錄到的記憶體請求重播給 ONNXim
 └── .work/                   下載、編譯產物、log；不進版控
 ```
 
@@ -875,7 +876,7 @@ open-npu/
 | `p4b_verify/` | P4b 獨立驗證時的暫存檔，含 ONNXim 副本，約 2.8 GB，沒有腳本引用 | 可 |
 | `p5a/` | P5a 的 ELF、輸入資料、log、加了 monitor 的模擬器；`colab/` 是沒有用在正式量測的遠端執行腳本 | **先不要刪**：結果 CSV 引用正式量測的 log，P4d 也會用到。之後要刪可以由 `arch-explore/rtl-scale/` 的腳本重建，重量約 1.5 小時 |
 | `p4d/` | P4d 的試算、ONNXim 副本、模擬與 RTL 的 log；`wide/` 是 §3.5 的 log 與暫存檔，`wide/hw_cost/` 是 yosys 的結果，`wide-verify/`、`wide-review*/`、`wide-final/` 是獨立重算、複查與重跑的程式與 log | P5b 決定前**先不要刪**：結果 CSV 引用這裡的 log。要刪可以由 `arch-explore/arch-params/` 的腳本重建 |
-| `p5b/` | P5b。`soc/`、`memory/`、`sw/`、`plan/` 是規劃 §3.6 時的試建與試跑，`review/`、`fix/` 是複查與修正時的試驗，`step0/` 是步驟 0 的正式 log 與模型檔，`step0-review/`、`step0-verify/` 是步驟 0 的複查與核對，`soc/chipyard/` 是 `gemmini/chipyard-big/` 的副本，合計約 13 GB；正式量測的 log 之後放 `runs/` | **先不要刪**：`arch-explore/rtl-multi/README.md`「量測前已經看過的數字」與 `fit.csv` 引用這裡的 log；正式程式寫好後，試建的部分可以刪 |
+| `p5b/` | P5b。`soc/`、`memory/`、`sw/`、`plan/` 是規劃 §3.6 時的試建與試跑，`review/`、`fix/` 是複查與修正時的試驗，`step0/` 是步驟 0 的正式 log 與模型檔，`step0-review/`、`step0-verify/` 是步驟 0 的複查與核對，`soc/chipyard/` 是 `gemmini/chipyard-big/` 的副本。步驟 1：`runs/`、`runs-mac/`、`m2/`、`negative/` 是正式的 log，`cases/`、`elf/`、`rtl/`、`sim/`、`memlib/`、`onnxim/`、`predict/` 是產物，`step1/` 是找原因的對照與檢查輸出，`step1-review-*/` 是複查。合計約 25 GB | **先不要刪**：`arch-explore/rtl-multi/README.md`「量測前已經看過的數字」與 `fit.csv` 引用這裡的 log；正式程式寫好後，試建的部分可以刪 |
 | `modal/` | 在 Modal 上編譯與執行 RTL、ONNXim 的腳本，以及和 Mac 比對的結果（D17） | P5b 會用到，**先不要刪** |
 | `p5_probe/` | P5a 評估 64×64、128×128 能不能建置的試建腳本與 log | 可 |
 | `logs/` | demo 與 regression 的 log | 可 |

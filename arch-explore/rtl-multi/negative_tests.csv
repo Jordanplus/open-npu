@@ -1,0 +1,33 @@
+injected,expected,checker,as_expected,reason
+（對照組）B4，沒有植入錯誤,PASS,PASS,yes,
+（對照組）AI4，沒有植入錯誤,PASS,PASS,yes,
+（對照組）D2，沒有植入錯誤,PASS,PASS,yes,
+程式植入：漏發一塊,FAIL,FAIL,yes,陣列 3 讀了 391680 bytes，手算是 417792
+程式植入：陣列 1 用到陣列 0 的 A,FAIL,FAIL,yes,陣列 1 第 1 次重複讀的位址和案例清單不同
+程式植入：最後一個陣列沒有工作,FAIL,FAIL,yes,陣列 3 讀了 0 bytes，手算是 417792
+程式植入：拿掉 barrier，4 個陣列先後執行,FAIL,FAIL,yes,第 1 次重複，各陣列開始的時間差 29395 cycles，不是同時工作
+程式植入：DMA 用 L2 的位址，沒有走別名,FAIL,FAIL,yes,26308 筆 DMA 不在 L2 別名的範圍
+程式植入：最後一塊輸出由 CPU 寫、留在快取，DRAM 是舊的,FAIL,FAIL,yes,模擬結束時 DRAM 的輸出區不對
+期望值改 1 bit,FAIL,FAIL,yes,輸出有 byte 值不對
+搬運量少一個 beat,FAIL,FAIL,yes,陣列 3 讀了 417728 bytes，手算是 417792
+記憶體延遲沒有生效：紀錄都寫 100，實際是 50,FAIL,FAIL,yes,單獨一筆讀取的延遲和 L_mem 不符，記憶體延遲可能沒有生效
+設定名稱被改過：雙 port 的結果改名成單 port,FAIL,FAIL,yes,rtl 的 SHA-256 和現在的檔案不同
+功能測試的輸出裡有 cycle 數,FAIL,FAIL,yes,功能測試的 .log 有不准出現的行，共 32 行
+（對照組）結果表和 log 相同,PASS,PASS,yes,
+結果表的 cycle 數被改過,FAIL,FAIL,yes,measurements.csv 第 1 列的 cycles 是 9656，重算是 9657
+RTL：N 設成 16，名稱寫 128,FAIL,FAIL,yes,FAIL，不符的是 讀取在途筆數 N、寫入在途筆數、同時追蹤的 mvin
+RTL：單 port 的 RTL，名稱寫雙 port,FAIL,FAIL,yes,FAIL，不符的是 scratchpad 的 port
+RTL：只有一半的記憶體通道,FAIL,FAIL,yes,FAIL，不符的是 記憶體通道數
+（對照組）RTL：沒有改的 quad16_dp,PASS,PASS,yes,
+（對照組）切塊 32x256x448，64x64,PASS,PASS,yes,
+切塊違反 bank 規則：32x512x448，64x64,FAIL,FAIL,yes,切塊 (32， 512， 448) 不符合容量或 bank 規則（方塊數， 上限）：{'weight': (56， 32)}
+切塊放不下：32x896x256，64x64,FAIL,FAIL,yes,切塊 (32， 896， 256) 不符合容量或 bank 規則（方塊數， 上限）：{'spad': (70， 64)， 'weight': (56， 32)}
+（對照組）預測已經 commit 並 push,PASS,PASS,yes,
+預測檔的 SHA-256 不符,FAIL,FAIL,yes,拒絕執行：arch-explore/rtl-multi/predictions.csv 的 SHA-256 和固定時不同
+預測還沒有 push 就想量,FAIL,FAIL,yes,拒絕執行：預測還沒有 push 到遠端的 main
+現在就想量 64x64,FAIL,FAIL,yes,拒絕執行：步驟 1 還沒有全部通過，不可以執行 64x64
+（對照組）4 個陣列都是 64 bytes/cycle（編造的 log）,PASS,PASS,yes,
+只有一個陣列不到 57.6，平均仍有過（編造的 log）,FAIL,FAIL,yes,陣列 2 只有 53.33 bytes/cycle（4 個平均 61.3）
+4 個陣列先後開始，共同區間太短（編造的 log）,FAIL,FAIL,yes,4 個陣列共同的區間只有 11335 cycles，至少要 12000
+"（對照組）D2 等於重疊的模型值加 1,024",PASS,PASS,yes,
+D2 等於不重疊的模型值,FAIL,FAIL,yes,41198 超過 10% 或中點 40，272
