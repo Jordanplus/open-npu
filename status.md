@@ -14,7 +14,7 @@
 | P4c 虛擬平台接 HBM | 延到 P5b 之後（D13），開始前再問使用者 |
 | P5a 64×64 與卷積的 RTL 對照 | **完成**：184 個正式量測都在本機完成，結果比對全部通過；兩位獨立複查者由原始 log 重算並重跑 6 個點，cycle 數完全相同，提出的問題都已處理。§3.2 的條件有兩項判 FAIL：矩陣乘法 5%（16×16、32×32 的 3 個小案例，量測前就知道）與卷積 10%（44 點有 17 點）。矩陣乘法的估算在 64×64、128×128 成立；卷積在大陣列最多低估 61%，已找到原因並更正 P4 的結論。見 [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md) |
 | P4d 架構參數探討 | **完成**（多陣列、attention 與 HBM2 端到端只有模型依據）：建議 4 個 64×64，回答 256 tokens 的平均時間是 1 個 128×128 的 0.76 倍；1 個 HBM2 stack 時合計 scratchpad 2 MiB、accumulator 1 MiB。模型第一次檢驗 FAIL，修正後第二次 24 點全部 PASS。正式掃描 58 點經兩位獨立複查；依複查意見加的事後對照 31 點也都 PASS。追加評估「1 個 128×128、每 cycle 載入兩列 weight」（D16）也已完成：126 點全部 PASS，依事先寫定的規則，速度不能決定要選哪一種。結論、前提與限制見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md) |
-| P5b 多陣列 RTL | **規劃中**：使用者已決定繼續改 Gemmini，用 4 個 64×64、2 個 8 GB 的 stack、合計 DMA 256（D18） |
+| P5b 多陣列 RTL | **計畫已寫並依兩位獨立複查者的意見修正，還沒有開始量測**：設定、工作負載與通過條件在 `project-plan.md` §3.6。只做過可行性試建：4 個 16×16 編譯並執行過，4 個 64×64 只產生過 Verilog。試驗發現 Gemmini 預設的單 port scratchpad 會讓載入擋住運算，計畫改用雙 port 判斷 |
 
 ## 卡住的事
 
@@ -28,13 +28,17 @@
 
 ## 下一步
 
-1. 規劃 P5b：確認 Chipyard 能不能把 4 個 Gemmini 接在一起、記憶體怎麼模擬、軟體怎麼分工，寫定設定與通過條件並公開。
-2. 產生 4 個 64×64 的 RTL，量每個陣列能不能持續每 cycle 收 64 bytes。`max_in_flight_mem_reqs` 要先由 16 加大。
-3. 同時驗證 Modal 上的 cycle 數和 Mac 完全相同（D17）；通過後，P5b 的量測用 Modal 跑。
+1. 條件已寫定並公開（`project-plan.md` §3.6、`arch-explore/rtl-multi/README.md`）。
+2. 步驟 0，不需要 RTL：寫 `fit.py`，用 Gemmini 硬體迴圈放得下、A 與 weight 不在同一個 bank 的切塊重跑模型。**D18 依據的切塊有些放不下**（decode 的 3 個全連接層與兩種 attention）。4 個 64×64 比 1 個 128×128 慢超過 10% 時停下來，由使用者決定要不要繼續。
+3. 步驟 1：在 `arch-explore/rtl-multi/` 寫 SoC 設定、記憶體模型、ONNXim 的通道對應 patch、monitor、測試程式與 checker，用 4 個 16×16（雙 port、單 port 各一份）走通。
+4. 步驟 2～5：1 個 64×64，再 4 個 64×64。先固定並公開預測，才看 cycle 數。
+5. 步驟 6：不論過不過，都用量到的差距重算整體時間；比 1 個 128×128 慢超過 10% 就交給使用者。
+6. Modal 的 cycle 數和 Mac 完全相同，已在 16×16、128×128 與 ONNXim 驗證（D17）；64×64 要先重跑 P5a 至少 3 點。P5b 第一步估計約 2～3 美元，超過 20 美元就停下來回報。
 
 ## 待使用者決定
 
-- **指令數上限或多列**（`arch_spec.csv` 目前留空），不影響 P5b 的第一步。建議一個指令一列、Q 加到 12，只改參數；另一個選項是一個指令跨多列、Q 維持 6，再快 2.6%～4.1%，但要改 LoopConv。
+- **scratchpad 用雙 port 或單 port**，不擋第一步：兩份都會量。Gemmini 預設是單 port（同一個 bank 一個 cycle 只能讀或寫），16×16 的試驗中，邊載入邊運算因此慢 9%～36%；模型沒有算這件事。建議先用雙 port 判斷，等 4 個 64×64 的數字與面積粗估都有了，再決定要不要接受較大的 SRAM。
+- **指令數上限或多列**（`arch_spec.csv` 目前留空），不影響 P5b 的第一步：正式量測用 Q = 6，選 12 時照 §3.6 寫 patch 再驗一次。建議一個指令一列、Q 加到 12，只改參數；另一個選項是一個指令跨多列、Q 維持 6，再快 2.6%～4.1%，但要改 LoopConv。
 
 HBM2 stack、DMA 寬度、陣列切法與 RTL 路線已決定（D18）；當時比較過的選項見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)。
 

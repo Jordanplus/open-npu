@@ -577,7 +577,75 @@ W = 1 用原本的 `Mesh.sv` 逐 cycle 比對；W = 2 把 `Mesh.sv` 複製到 `.
 - 四個數值欄都是整顆晶片合計。沒有估的留空，合計時當成 0，`total` 的 `note` 會列出來。
 - 現有 RTL 沒辦法讓 1 個 128x128 每 cycle 收 256 bytes，要多少硬體取決於做法，所以合計有兩種：「DMA 做法一」多 1 份 BeatMerger 與 1 條寫入路徑；「DMA 做法二」改成 4 條各 64 bytes/cycle 的讀取通道。兩種都是假設，不是真正的上下限。引用時兩種都要寫。
 
-## 8. 交給 TPU 規格的參數（未定）
+## 8. P5b：4 個 64x64 的 RTL（`arch-explore/rtl-multi/`）
+
+條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：全部待產生**，程式還沒寫。
+
+### 8.1 資料流
+
+```
+fit.py（切塊搜尋、ONNXim）─► fit.csv、fit_ops.csv ──────────────────────────────────────────────────────┐
+cases.py ─► A、B、期望值 ─► ELF ─┐                                                                     │
+                                 ├─► RTL 模擬（Mac 或 Modal）─► .log、.rd、.wr、.stall、.dram ─► check.py ─► functional.csv、measurements.csv、
+Verilog + 記憶體模型 ─► 模擬器 ──┘                                                              ▲          supply.csv、overall.csv
+predict.py（公式、ONNXim）─► predictions.csv ─► frozen.sha256（先 commit 並 push）──────────────┘
+```
+
+### 8.2 原始輸出：`.work/p5b/runs/<階段>/<設定>_<案例>_<記憶體>_run<遍>.*`
+
+`<設定>` 是 `quad16_dp`、`quad16_sp`、`one64_dp`、`quad64_dp`、`quad64_sp`；`dp`、`sp` 是 scratchpad 雙 port、單 port。Q 不是 6 時後面加 `_q12`。`<記憶體>` 是 `m1_l50`、`m1_l100`、`m1_l200`、`m2`。
+cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測試）或 `measure`（正式量測）。
+
+| 檔案 | 寫 | 內容 |
+|---|---|---|
+| `.log` | 測試程式、執行腳本 | 第一行：RTL、ELF、資料、模擬器的 SHA-256，實際生效的記憶體設定，預測的 commit、`frozen.sha256` 的雜湊、UTC 開始時間。每次重複、每個陣列一行 `P5B rep=<n> hart=<h> start=<c> issued=<c> end=<c> barrier=<c>`。另有一行 `P5B sync hart=<h> cpu=<c>`，和 monitor 核對時間起點 |
+| `.rd` | `dma_monitor.sv` | 一筆讀取一行：`<陣列> <發出的 cycle> <完整位址，十六進位> <bytes> <最後一個 beat 收到的 cycle>` |
+| `.wr` | 同上 | 一個寫入 beat 一行：`<陣列> <cycle> <完整位址，十六進位> <byte 遮罩> <資料>`；寫入回覆另一行 `<陣列> ack <cycle>`。位址不可截成 32 bits，否則看不出有沒有走 L2 別名 |
+| `.stall` | 同上 | 每 256 cycles、每個陣列一行：`<陣列> <第幾個區間> <各 bank 要讀但被寫入擋住的 cycles，4 個> <沒有運算也沒有搬資料的 cycles>` |
+| `.dram` | 記憶體模型 | 模擬結束時輸出區的內容，binary；起點與長度取自 ELF 的符號 |
+
+- 每次重複的界線：用 `.log` 的 `start`、`end` 切開 `.rd`、`.wr`。資料供應、第一筆讀取與最後一筆寫入回覆的先後、位址範圍、換一次運算的代價，都由這兩個檔的精確 cycle 算出，不用固定區間的平均。
+- **功能測試（`func`）不可以有任何 cycle 數：** `.log` 的 cycle 欄位、`.rd` 與 `.wr` 的 cycle 欄位都寫 `-`，不寫 `.stall`；Verilator 結尾印的模擬時間與速度在存檔前刪掉。
+
+大小：一筆讀取約 40 bytes，B4 三次重複約 15 MB（推測）。每個檔的上限 200 MB，超過就停止並判 FAIL；`.log` 上限 10 MB。都不進版控。
+
+### 8.3 `predictions.csv`、`frozen.sha256`
+
+寫：`predict.py`，量測前固定，之後不修改；要重新固定時另存 `predictions2.csv`、`frozen2.sha256`。讀：`check.py`、`run.py`。key 是 `config, case, memory, active_arrays`。
+
+| 欄位 | 內容 |
+|---|---|
+| `config`、`case`、`memory` | 同 8.2；`case` 是 §3.6 的編號，`T` 後面加形狀，例如 `T_64x64x64` |
+| `active_arrays` | 1 或 4：同時工作的陣列數 |
+| `array_min_cycles`、`dma_min_cycles` | 物理下限，公式 |
+| `model_cycles`、`model` | 預期值與來源：`onnxim`、`formula`、`p5a_rtl` |
+| `model_cycles_hash` | 只有 `onnxim`：用 ONNXim 原本的通道雜湊的值，只列出 |
+| `supply_bytes_per_cycle` | 只有 A 類：每個陣列的預期值 |
+| `read_bytes`、`write_bytes` | 每個陣列的搬運量，手算 |
+| `tile`、`tile_ok` | 切塊 M x K x N（attention 兩段各一個，用 `;` 分開）；是否符合 §3.6 的容量與 bank 規則 |
+
+`frozen.sha256` 一行一個 `<SHA-256>  <路徑>`，內容是預測、`fit.csv`、`fit_ops.csv`、程式、RTL 清單與模擬器；最後兩行是 `project-plan.md#3.6`（由標題到下一個同級或更高級標題之前的文字）與 `arch-explore/rtl-multi/README.md#量測前已經看過的數字`。
+
+### 8.4 `functional.csv`、`measurements.csv`、`supply.csv`、`overall.csv`、`negative_tests.csv`
+
+寫：`check.py`（前四個）、`negative.py`。`checker` 不是 PASS 的列，cycle 與頻寬欄位留空（§0 第 2 條）。key 同 8.3 再加 `run`。
+
+| 檔案 | 欄位 |
+|---|---|
+| `functional.csv` | key、`compared_bytes`、`wrong_bytes`、`missing_bytes`、`outside_bytes`、`dram_match`（`yes`／`no`）、`checker`、`log`。沒有 cycle 數 |
+| `measurements.csv` | key、`cycles`（第 2 次重複，正式值）、`cycles_rep3`、`model_cycles`、`error_pct`（RTL ÷ 預期 − 1）、`last_array`（最晚結束的陣列）、`issue_cycles`（CPU 發完指令）、`barrier_cycles`、`switch_cycles`（換一次運算的代價，兩個空檔取大的）、`idle_cycles`、`bank_stall_cycles`（後兩個由 `.stall` 加總，最大的陣列）、`id_order_cycles`（M2 為了照 ID 順序多等的 cycles）、`read_bytes`、`write_bytes`、`runs_identical`、`condition`（§3.6 通過條件的編號，只列出的留空）、`checker`、`log` |
+| `supply.csv` | 一個陣列一列：key、`array`、`latency_cycles`（單獨一筆的延遲）、`window_cycles`（計算用的區間長度；4 個陣列時不到 12,000 就是 FAIL）、`bytes_per_cycle`（去掉頭尾各 1,024 cycles）、`min_window`（最低的 256-cycle 區間）、`formula_bytes_per_cycle`、`condition`、`checker`、`log` |
+| `overall.csv` | 換算成整體時間，一種 scratchpad 一列（`dp` 判斷、`sp` 只列出）：`scratchpad`、`ratio_b`、`ratio_c`、`ratio_d`、`switch_cycles`、`t256_before`、`t256_after`、`t256_one128`、`ratio_after`（`t256_after` ÷ `t256_one128`）、`result`（`keep`：不超過 1.10；`ask_user`） |
+| `negative_tests.csv` | 欄位同 5.3 的 `negative_tests.csv` |
+
+### 8.5 `fit.csv`、`fit_ops.csv`
+
+寫：`fit.py`（步驟 0，不需要 RTL）。讀：`predict.py`、`check.py`。
+
+- `fit.csv` 一列一個點：`point`（key）、`array`（`4x64` 或 `1x128w2`）、`workload`、`tile_rule`（`capacity_bank` 或 `capacity`）、`role`（`decide` 或 `listed`）、`cycles`、`checker`、`log`。T(256) 與比值由 `fit.py report` 印出，不另存。
+- `fit_ops.csv` 一列一個（點、op），key 是 `point, op`：`cycles`、`tile`、`spad_blocks`、`acc_blocks`、`act_blocks`、`weight_blocks`（一塊各佔幾個方塊）、`read_bytes`、`write_bytes`。各序列的 attention 合成一列，算法同 7.3。
+
+## 9. 交給 TPU 規格的參數（未定）
 
 P4d 的 `arch_spec.csv`（7.4）已產生。留空的欄位，以及陣列切法（§3.5 的結論是速度不能決定），由使用者決定後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
 寫入那個 repo 之前要先取得使用者同意。

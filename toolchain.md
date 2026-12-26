@@ -40,6 +40,18 @@
 | Python venv（ONNXim 用） | 3.13.12；套件版本在 `arch-explore/onnxim/requirements.lock.txt` | 寫 ONNX 檔；P5a 的卷積資料與結果比對用其中的 numpy | `.work/onnxim/venv/` |
 | 公開的 ResNet-50 ONNX 檔 | `onnx-community/resnet-50-ONNX` commit `b6ef686fe842`（檢查 SHA-256） | 核對模型形狀，不執行 | `.work/onnxim/public_model/` |
 
+## 2a. 遠端執行（Modal）
+
+使用者帳號下的付費雲端容器，用來編譯與執行大型 RTL 模擬（D17）。2026-12-26 驗證：16×16 與 128×128 的 RTL 共 31 個模擬、ONNXim 8 點，cycle 數與 Mac 完全相同，執行結果的 log 也相同。**64×64 還沒有驗證**，要先重跑 P5a 的 64×64 至少 3 點才能用在 P5b 的正式量測。驗證花費 1.36 美元。
+
+| 工具 | 版本 | 用途 |
+|---|---|---|
+| Modal client（本機，uv 安裝） | 1.7.1 | 送工作、取回 log |
+| Verilator（容器內，由原始碼編譯） | 5.054，和本機相同 | 編譯 RTL 模擬器 |
+| clang（容器內，Debian） | 19.1.7 | 編譯模擬器的 C++ |
+
+P5b 不需要其他新工具。計畫中的 HBM2 記憶體模型用 ONNXim 已經有的 ramulator2，只是另外包裝（`project-plan.md` §3.6），還沒有寫。
+
 ## 3. 考慮過、尚未安裝
 
 | 工具 | 用途 | 什麼時候才需要 |

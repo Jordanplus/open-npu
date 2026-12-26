@@ -49,7 +49,7 @@
 | P4c 虛擬平台接 HBM | 用 DRAMSys（SystemC/TLM-2.0）提供記憶體時間 | 延到 P5b 之後（D13）；會動到另一個 repo，做之前先問使用者 |
 | P5a 大陣列與卷積的 RTL 對照 | Gemmini 64×64（可行時加 128×128）的 MatMul；16×16 起各種陣列的卷積 | 預測在量測之前固定；符合 §3.2 的條件，或說明不符合的原因並更正 P4 的結論 |
 | P4d 架構參數探討 | 在模型加入「同時進行的運算指令數」並掃描；比較三種做法：加大這個上限、每個指令多餵幾列、用 4 個 64×64 取代 1 個 128×128 | P5a 校正完才開始；模型先重現 P5a 的 RTL cycle 數；更正 P4 的結論並定出架構規格 |
-| P5b 多陣列 RTL | 用 Gemmini 產生 4 個 64×64，量多陣列的資料供應與 cycle 數，再依結果修改 | 使用者已決定路線（D18）；設定與通過條件寫定並公開之後才量測 |
+| P5b 多陣列 RTL | 用 Gemmini 產生 4 個 64×64，量多陣列的資料供應與 cycle 數，再依結果修改 | 使用者已決定路線（D18）；設定與通過條件（§3.6）寫定並公開之後才量測 |
 
 ### 3.1 P4 的設定與通過條件
 
@@ -506,6 +506,307 @@ decode batch 1 沒有 prefill，直接比一步的 cycles。同容量的正式�
 - 不論結果如何都要寫明：除了陣列本身，W = 2 沒有 RTL 對照；硬體成本另外粗估。
 - 搜尋切塊沒有替 4 個 64×64、大容量找到最快的切塊。單獨模擬 decode 的 4 個全連接層，換別的切塊可以少 2%～16% 的時間，整個 T(256) 約少 2.5%；2 MiB／1 MiB 只少約 0.3%。1 個 128×128、W = 2 只少約 0%～2%。所以規則一的大容量略為偏向 1 個 128×128；規則二用 2 MiB／1 MiB，幾乎不受影響。§3.4 的正式數字不改。
 
+### 3.6 P5b：4 個 64×64 Gemmini 的 RTL，設定與通過條件
+
+2026-12-26 寫，同一天依兩位獨立複查者的意見修正（D18 的第一步）。**沒有跑過任何 64×64 的 P5b 程式。** 本節 commit 並 push 之後才開始步驟 0；看到正式結果後不放寬條件；§3.2～§3.5 都不改。
+
+**摘要：**
+
+- **要回答：** 每個陣列能不能每 cycle 收 64 bytes；4 個一起算的 cycle 數和模型差多少；差距會不會改變「用 4 個 64×64」的決定。
+- **量什麼：** 只載入資料（A）、decode 的矩陣乘法（B）、prefill 的矩陣乘法（C）、attention（D）。先量 1 個陣列，再量 4 個。
+- **怎麼算過：** 每個陣列至少 57.6 bytes/cycle；B、C、D 和模型相差 10% 以內；attention 重疊至少有模型一半的好處。不論過不過，都用量到的差距重算整體時間，比 1 個 128×128 慢超過 10% 就交給使用者。
+- **已經知道會有問題的地方：** 上游的 scratchpad 是單 port（同一個 bank 一個 cycle 只能讀或寫），邊載入邊運算時，16×16 的試驗比讀寫各一個 port 慢 9%～36%。改成讀寫各一個 port（雙 port）後，和陣列或 DMA 的下限只差 2%～5%，只要改一個參數，但 SRAM 會變大。
+- **費用：** Modal 約 2～3 美元，超過 20 美元就停。
+
+這裡的「第一步」只量幾個矩陣乘法與 attention，不是整層或整個模型。
+`wide.py run` 會把 §3.5 到 §4 之間的文字一起算雜湊，加了本節之後會拒絕執行；126 點都已跑完，`check` 與 `report` 不受影響，要重跑時用 commit `fed61af`。
+
+**名詞：**
+
+| 名詞 | 意思 |
+|---|---|
+| tile | 一個 Rocket CPU 加它專用的一個 Gemmini |
+| 方塊 | scratchpad 或 accumulator 裡 64 列的一段，放一塊 64×64 的矩陣；不滿 64 列也佔一個 |
+| bank | scratchpad 分成 4 份獨立的 SRAM，每份 32 個方塊 |
+| beat | 匯流排一個 cycle 送的一份資料；DMA 最多 64 bytes，記憶體通道 32 bytes |
+| N | `max_in_flight_mem_reqs`：一個 Gemmini 最多同時等幾筆 DMA 讀取的回覆。寫入另有自己的 N 筆 |
+| L、L_mem | L：一筆讀取由發出到收完的 cycles。L_mem：其中記憶體模型固定加上的延遲 |
+| Q | 陣列記錄還沒算完的指令的筆數（tag queue），見 §3.4 |
+| mvin／mvout | 把資料由記憶體載入晶片／寫回記憶體的 Gemmini 指令 |
+| fence、barrier | fence：CPU 等到自己的 Gemmini 全部做完。barrier：4 個 CPU 都到齊才繼續 |
+| LoopMatmul | Gemmini 把一塊矩陣乘法展開成載入、運算、寫回指令的硬體 |
+| L2 別名 | 同一塊 DRAM 的另一組位址（原位址加 `0x10_0000_0000`），由系統匯流排直接到記憶體通道，不經過 L2，也不維持快取一致性 |
+| monitor | 只看訊號、不改變 RTL 行為的記錄程式 |
+| S | attention 第一段 Q × Kᵀ 的結果，第二段再乘 V |
+
+**條件不是盲測。** 寫之前看過的試跑與試建數字全部列在 [`arch-explore/rtl-multi/README.md`](arch-explore/rtl-multi/README.md) 的「量測前已經看過的數字」，那一節和本節一起算進雜湊。門檻 90% 依本機紀錄是在試建之前選的，但沒有公開紀錄可以證明，而且當時已經看過 HBM2 模型在 N = 128 是 64.0 bytes/cycle。
+
+#### 切塊的兩個限制，模型都沒有算
+
+**(1) 容量。** LoopMatmul 同時保留兩塊，一塊只能用一半：64×64、512／256 KiB 時是 64 個 scratchpad 方塊、8 個 accumulator 方塊。ONNXim 只算實際列數，所以 D18 用到的切塊有些放不下：
+
+| 切塊（M×K×N） | 方塊數，scratchpad／accumulator | 放得下嗎 |
+|---|---|---|
+| decode 的 fc1，32×512×448 | 64／7 | 可以，但違反 (2) |
+| decode 的 QKV、proj、fc2，32×896×256 | **70**／4 | 不行 |
+| decode 的 attention，context 每塊 704 | 24／**11** | 不行；每塊最多 512 |
+| prefill 的 2 MiB／1 MiB 切塊，128×640×256 | 60／8 | 可以，但違反 (2) |
+| prefill 的 attention，57 列 × 4 個 query head、context 512 | 24／**32** | 不行，要重新搜尋 |
+
+**(2) A 與 weight 不可以在同一個 bank。** LoopMatmul 把 A 放在半區開頭、weight 放在半區結尾（`LoopMatmul.scala` 178、1128、1148 行）。兩者落在同一個 bank 時，陣列要輪流讀，那一塊 weight 由 64 cycles 變成 128（`ExecuteController.scala` 316～357 行）。
+32×512×448 的 56 塊 weight 有 24 塊會撞到，陣列下限由 28,672 變成 40,960 cycles；128×640×256 是 40 塊有 8 塊，由 40,960 變成 45,056。16×16 的 RTL 實測，增加的 cycles 和這個公式相差 3% 以內。
+
+所以本節所有的切塊都要符合下面的規則，由程式檢查，D = 64：
+
+- scratchpad：⌈M÷D⌉⌈K÷D⌉ + ⌈K÷D⌉⌈N÷D⌉ ≤ 64；accumulator：⌈M÷D⌉⌈N÷D⌉ ≤ 8。
+- A 的 ⌈M÷D⌉⌈K÷D⌉ 與 weight 的 ⌈K÷D⌉⌈N÷D⌉ **各不超過 32**（1 個 bank）。
+- attention 的兩段各檢查一次：第一段 K = 128、N = context；第二段 K = context、N = 128。
+
+#### scratchpad 要用雙 port
+
+照上面的規則切塊之後，**載入與運算同時進行時仍然會慢**。原因已在 16×16 用 monitor 查到：
+
+- 上游預設 `sp_singleported = true`，同一個 bank 一個 cycle 只能讀或寫，而且寫入優先（`Scratchpad.scala` 119～120、176 行）。
+- 前一塊的最後幾個運算指令還沒算完，LoopMatmul 就開始把下下一塊載入同一個半區。載入每 cycle 寫一列時，這幾個指令一直讀不到資料，陣列停到載入結束。
+- 只換成讀寫各一個 port，cycles：DMA 每 cycle 16 bytes 時，由 68,436 降到 50,359（陣列下限 49,152）、由 30,923 降到 26,919（DMA 下限 26,112）。
+  DMA 每 cycle 64 bytes 時（用參數真的產生 RTL），三種形狀由 29,634、55,332、55,110 降到 25,859、50,618、50,171，輸出的加權總和都和 host 算的相同。
+
+64×64 每 cycle 收 64 bytes 也剛好是一列，指令順序相同，所以推測會有同樣的現象；**沒有在 64×64 上量過**。做法：
+
+- **判斷用雙 port**（`sp_singleported = false`），因為 ONNXim 沒有算這種等待。這只改參數，沒有改 Gemmini 原始碼。
+- **單 port（上游預設）也產生一份**，量 B4、C4、D2，只列出，用來回答「省下雙 port SRAM 要慢多少」。結論一定要寫明用的是雙 port。
+- 雙 port 仍然只有一個讀 port，所以限制 (2) 不能省。
+- 雙 port SRAM 要多少面積沒有估；§3.5 的成本粗估用的也不是雙 port。要不要接受這個成本由使用者決定。之後想省回單 port，可以試「等前一塊算完才載入同一個 bank」，要改 RTL，效果是推測，這一步不做。
+
+#### RTL 設定
+
+RTL 路徑相對於 Chipyard 的 `generators/`；`gemmini/` 開頭的檔案在 `gemmini/src/main/scala/gemmini/`，`rocket-chip/` 開頭的在 `rocket-chip/src/main/scala/`。上游預設值取自 Chipyard 1.15.0。
+
+| 參數 | 上游預設 | 本案 | 理由 | 依據 |
+|---|---|---|---|---|
+| 接法 | 1 個 tile | 4 個相同的 tile：`DefaultGemminiConfig ++ WithNHugeCores(4)` | 每個 Gemmini 有自己的 CPU 與指令介面，可以同時收指令。1 個 CPU 配 4 個時，指令共用一個佇列，fence 會等全部 4 個 | `gemmini/Configs.scala` 256～266、`rocket-chip/tile/LazyRoCC.scala` 85、`rocket-chip/tile/RocketTile.scala` 260 |
+| 陣列、scratchpad／accumulator | 16×16、256／64 KiB | 64×64、每個 512／256 KiB，4 個與 2 個 bank | D18 | 容量限制：`gemmini/GemminiConfigs.scala` 273～278 |
+| `sp_singleported` | true | **false**；另建一份 true | 見上一節 | `gemmini/Configs.scala` 47 |
+| `dma_buswidth` | 128 bits | 512 | 每 cycle 64 bytes | `gemmini/Configs.scala` 69 |
+| 系統匯流排 | 128 bits（P5a） | 512 | 和 DMA 不同寬時中間會自動轉換寬度，不報錯、只變慢 | `gemmini/Scratchpad.scala` 224；`chipyard/.../SubsystemFragments.scala` 17 |
+| `dma_maxbytes` | 64 | 64，不改 | 一筆剛好是一列，也剛好是一條 cache line | `gemmini/Configs.scala` 68 |
+| `max_in_flight_mem_reqs`（N） | 16 | **128** | 讀取上限是 64 × min(1, N ÷ L)。要達到 90%，N = 64 時 L 不能超過 71，N = 128 是 142；16×16 試建的 L 約是 L_mem 加 34。N 也決定同時追蹤幾個 mvin：N ÷ 64 + 1，64 是 2 個、128 是 3 個 | `gemmini/Configs.scala` 66、`XactTracker.scala` 67～71、`LoadController.scala` 84 |
+| DMA 走的路 | 經過 L2 | **L2 別名**（`WithExtMemSbusBypass`），CPU 照常用 L2 | 試建時經過 L2，4 個一起只有 36～53 bytes/cycle；模型裡也沒有 L2 | `rocket-chip/subsystem/Configs.scala` 255、`Ports.scala` 85～108 |
+| L2 | 1 個 bank，512 KiB | 8 個 bank，512 KiB | 只有 CPU 會用到 | `rocket-chip/subsystem/BankedCoherenceParams.scala` 42 |
+| serial TileLink 的 `sinkBits` | 8 | 10 | 8 個 bank 需要 9 bits，不改會產生失敗。和量測無關 | `testchipip/.../serdes/TLSerdes.scala` 14 |
+| 記憶體通道 | 1 個，8 bytes | 16 個，各 32 bytes（256 bits），每 64 bytes 換一個通道 | 2 個 HBM2 stack 是 16 個 channel、每個每 cycle 32 bytes（1 GHz），一對一。合計 512 bytes/cycle，是 DMA 的 2 倍 | `AbstractConfig.scala` 80、`rocket-chip/subsystem/Configs.scala` 50～60、217、`Ports.scala` 63～64 |
+| 每通道的 AXI ID | 4 bits | 6 bits | 同一個 ID 的回覆必須照順序，ID 越多，被迫排隊的越少。它**不是**在途筆數的上限：每個 ID 另有約 32 筆的佇列。上游的來源編號有 11 bits，約 32 個來源共用一個 ID | `chipyard/.../PeripheralFragments.scala` 146；`rocket-chip/amba/axi4/IdIndexer.scala`、`UserYanker.scala` |
+| 時脈 | 匯流排 500 MHz | 六個匯流排都 1 GHz | D18。模擬只算 cycle，重點是全部同頻，沒有跨時脈的等待 | `AbstractConfig.scala` 144～149 |
+| 記憶體大小 | 256 MiB | 不改 | 所有測試資料合計不到 100 MiB | `rocket-chip/subsystem/Configs.scala` 57 |
+| TLB | 4 筆 | 不改 | 沒有開虛擬記憶體時不會 miss。單獨讀取時，跨 4 KiB 不損失 cycle；讀與寫在同一個 cycle 都跨頁時，才可能有一邊重送一次 | `gemmini/FrontendTLB.scala` 118～149 |
+
+- **通道寬度不可以用 512 bits：** 上游 `SimDRAM.v` 118 行的寫入遮罩只有 32 bits，部分寫入會寫錯 byte 而且不報錯。用 256 bits 就沒有這個問題。
+- 產生之後要由 Verilog 核對，不只看設定檔：PE 數、XactTracker 筆數（128）、mvin 追蹤數（3）、tag queue 筆數、scratchpad 的 port 數、DMA 與系統匯流排寬度（512）、L2 bank 數、記憶體通道數與寬度。任何一項不符就不編譯。
+
+**要改 RTL 的只有一處，而且第一步不啟用：** 把 tag queue 筆數改成可由外層設定。`MeshWithDelays.scala` 36、49～56 已有 `n_simultaneous_matmuls`，只差在 `GemminiConfigs.scala` 加欄位、`ExecuteController.scala` 186～187 傳進去；預設 −1，也就是原本的 Q = 6。
+**Q 要 6 還是 12 還沒決定，兩種都不擋：** 正式量測用 Q = 6。這裡的工作都是矩陣乘法，一個指令至少佔 64 cycles，同時不超過 5 個，Q 不影響時間（P5a 結論 6）。使用者選 12 時，再寫 patch、重跑功能測試與 B4、C4、D2，cycle 數要和 Q = 6 相差 1% 以內。
+
+不是 RTL、但要自己寫的：模擬用的記憶體模型（下一節）、多核心啟動碼（上游 `crt.S` 125 行寫死只有 1 個核心）、barrier、monitor。
+
+#### 記憶體模型分兩層
+
+同一個模擬器，用執行參數切換，不必重編。
+
+| 層 | 內容 | 用來回答 |
+|---|---|---|
+| M1 固定延遲 | 每個通道每 cycle 收送一個 32 bytes 的 beat，讀取固定延後 L_mem = 50、100 或 200 cycles | Gemmini 與匯流排自己最多能收多少，不受 DRAM 影響 |
+| M2 HBM2 | ONNXim 正在用的 ramulator2（同一版本、patch、時序檔），經 DPI（Verilog 呼叫 C++ 的介面）接到 16 個通道，一個 64 bytes 的請求拆成兩筆 32 bytes | 和模型比 cycle 數 |
+
+**兩邊的記憶體要相同，差距才能歸給 Gemmini，所以有三件事要對齊：**
+
+1. **選通道的方式。** RTL 在匯流排上就決定通道：每 64 bytes 換一個，也就是位址的 [9:6]（`Ports.scala` 64 行）。ONNXim 是每 32 bytes 用雜湊選（`Dram.cc` 6～13 行）。**做法：寫一個 ONNXim 的 patch，讓它用和 RTL 相同的對應**（通道與通道內的位址都改），判斷用的模型值都由它產生；原本雜湊的值也列出。
+   M2 不改 RTL 的對應。連續讀取時兩種都是 64 bytes/cycle，但每列隔 4 KiB 時是 59.8 對 38.7（沒有 RTL 的試算）。
+2. **同一個 AXI ID 的讀取回覆要照請求的順序，同一筆的兩個 beat 要連續。** RTL 靠「同 ID 先進先出」還原是誰的請求，HBM2 模型卻會重排；照完成順序直接回覆，資料會寫到錯的位址而不報錯。M2 要自己排好順序，並記錄因此多等的 cycles。模型沒有這一段等待，要列出。
+3. **資料的位址排列。** 模型的 cycle 數會隨位址改變：同一個 B，4 個陣列時 K = 4096 是 33,567 cycles，拆成兩個 K = 2048 合計 31,844。所以每個陣列的 A、weight、輸出在 RTL 的位址，要和 ONNXim 該次模擬的相同，只差一個固定的起點；起點要是「HBM2 所有通道、bank、row 內位置都輪過一次」的倍數。D 的 S 在模型裡不寫回記憶體，沒有對應，另外列出位置。
+
+- **判斷資料供應用 L_mem = 50。** ONNXim 的 HBM2 單筆約 12 cycles、4 個陣列連續讀取時約 25 cycles；它沒有 refresh，時序也偏樂觀，所以取 2 倍。100、200 只和公式比較。
+- **M2 的驗收，不通過就不能用。** 分三項：
+  1. DRAM 內部：由 4 個 16×16 的 RTL 錄下至少 10 萬筆請求（位址、通道、時間；連續、隨機、讀寫混合都要有），重播給 M2 的 DRAM 與加了 patch 的 ONNXim 的 DRAM，每一筆的通道與完成 cycle 都相同。
+  2. AXI 端：同一個 ID 的回覆順序正確、兩個 beat 連續、資料內容正確；列出排序多等的 cycles。
+  3. negative test：少推進一次、兩邊的通道對應不同、延遲少算、故意不照順序回覆，各要判 FAIL。
+- M1 也要驗收：讀取延遲、每 cycle beat 數、寫入遮罩（只寫一條 line 的一部分）各有單元測試。
+- 不用 DRAMSim2 的 DDR3，也不另外加 DRAMsim3：時序和 ONNXim 不同，會分不清差距是誰造成的。
+
+#### 軟體規則
+
+1. 自己直接發 LoopMatmul 指令，不呼叫 `tiled_matmul_*()`：它每次結尾都會 fence（`gemmini.h` 857 行）。上游檔案不改。
+2. 切塊符合「切塊的兩個限制」；A 與 weight 用同一個半區，不指定 `a_spad_id`、`b_spad_id`。
+3. 同一段連續工作中不重新設定 Gemmini。重新設定要等前面的迴圈展開完（`LoopMatmul.scala` 994 行），試跑幾乎抵銷全部重疊的好處。
+4. mvin 的縮放倍率一律 1.0；其他倍率每 cycle 只能處理 4 個元素。
+5. 所有矩陣對齊 64 bytes；weight 依切塊連續存放。
+6. S 寫回記憶體，之後 fence 一次、重新設定一次，才讀回來。Gemmini 不檢查記憶體位址的相依性。不能把 S 留在 accumulator 當第二段的輸入：試跑時 RTL 會停住，原因是 accumulator 讀出的資料沒有給運算用的路徑（`Scratchpad.scala` 752～764 行）。
+7. DMA 位址全部用 L2 別名。輸入放在 ELF 裡，由模擬器直接寫進 DRAM，CPU 不可以碰這些資料，才不會有新的值留在快取。
+8. PE 陣列內累加只有 20 bits。期望值在 host 先算好，並確認每一個部分和都放得下。
+
+#### 工作負載
+
+都是 64×64、INT8、Q = 6。「1」是只有一個陣列工作，「4」是 4 個同時，每個陣列做自己的一份、資料各自獨立（D1 除外）。每支程式連續做 3 次，每次之前都 barrier 並重新設定；第 1 次暖機，**第 2 次是正式值**，第 3 次列出。
+時間由「全部陣列過了 barrier 之後最早的開始」到「最後一個陣列 fence 完成」。
+
+| 編號 | 每個陣列的工作 | 記憶體 | 物理下限，cycles | ONNXim 試跑值（原本的雜湊） |
+|---|---|---|---|---|
+| A1、A4 | 只載入：256 個 64×64 的 mvin，連續位址，共 1 MiB | A1：M1 三種延遲、M2；A4：M1（50、100）、M2 | 16,384 | — |
+| B1、B4 | decode：32×4096×448，切塊 32×256×448，16 塊連續排入 | M2 | 陣列 28,672、DMA 30,944 | 31,153／33,567 |
+| C1、C4 | prefill：128×2560×512，切塊 128×512×256，10 塊 | M2 | 陣列 40,960、DMA 31,744 | 42,305／42,394 |
+| D2 | attention，重疊：每個陣列服務 1 個使用者的 8 個 KV head，query 4 列、context 1024、每塊 512。先做完全部 head 的第一段，fence 一次，再做第二段 | M2 | 陣列 32,768、DMA 33,984（含 S 來回） | 37,298（向量單元不花時間） |
+| D1 | 同樣的工作，不重疊，**和模型的做法相同**：4 個陣列合做 1 個使用者，每個陣列 2 個 KV head，做完 barrier 再換下一個，共 4 個使用者 | M2 | 同上 | 41,198（同上） |
+| D0（只列出） | 同 D2 的分工，但照上游函式庫，每個 head 的每一段都 fence 並重新設定 | M2 | 同上 | 模型沒有對應 |
+| T | P5a 的 MatMul（資料已在 scratchpad），1 個陣列：64×64×64、128×128×128、128×1024×64。任何一個沒過，就跑全部 9 個 | 無關 | — | P5a 的 64×64 量測值：273、728、2,262 |
+| V1、V2（先保留） | 48×3072×384、切塊 48×256×384；192×1920×256、切塊 192×640×128；4 個陣列 | M2 | 陣列 18,432、23,040；DMA 21,024、19,968 | **現在不跑** |
+
+- 正式的預期值以步驟 3 固定的 `predictions.csv` 為準，由加了 patch 的 ONNXim 產生；和試跑不同時說明原因。
+- D 的 DMA 下限：每個 head 讀 K 131,072、Q 512 × 2（context 分兩塊，各載入一次）、S 4,096、V 131,072，寫 S 4,096、輸出 512，合計 271,872 bytes；× 8 ÷ 64 = 33,984。
+- **S 的修正值：** 模型把 S 留在晶片內，RTL 要多搬 8,192 bytes × 8 個 head，也就是 1,024 cycles。
+- V1、V2 只在模型修正過之後才用，當作沒看過的新案例。
+- 模擬時間（推測）：每支程式約 9～18 萬 cycles，含開機與輸出約 4 萬。速度由 4 個 16×16 的 410～590 cycles/s 推測約 200～450，每支約 4～15 分鐘。ResNet-50 的卷積這一步不做。
+
+#### 步驟
+
+前一步沒通過，不做下一步。
+
+| 步驟 | 內容 | 通過條件 |
+|---|---|---|
+| 0. 重跑模型，不用 RTL | 見下表 | 判斷用的 T(256) 比值不超過 1.10。超過就停，列出數字，由使用者決定要不要繼續 |
+| 1. 4 個 16×16，雙 port 與單 port 各一份 | 全部程式的縮小版；M1、M2 與 monitor 的驗收；同一個案例在 Mac 與 Modal 各跑一次 | 功能測試全部 PASS、negative test 全部判 FAIL；Mac 與 Modal 的 cycle 數完全相同；雙 port 時 int32 載入 accumulator（一列 64 bytes）在 L_mem = 50，4 個同時、每個陣列都達到 57.6 bytes/cycle；雙 port 時 B、C 的縮小版不超過 max(陣列下限, DMA 下限) 的 1.10 倍，超過就先用 monitor 查明原因，不編譯 64×64 |
+| 2. 1 個 64×64，雙 port | 只做功能測試，不輸出任何 cycle 數 | 功能測試全部 PASS |
+| 3. 固定預測 | 產生 4 個 64×64 的 Verilog（不編譯）；`predict.py` 寫出每一點的預測；預測、程式、RTL 的雜湊、本節與 README「量測前已經看過的數字」的文字一起記 SHA-256 | **commit 並 push 之後**才能看任何 64×64 的 cycle 數，由執行腳本檢查 |
+| 4. 量 1 個 64×64 | T、A1、B1、C1 | 下一節的條件 1～3 |
+| 5. 4 個 64×64 | 先功能測試（不輸出 cycle 數），再量雙 port 的 A4、B4、C4、D2、D1、D0，單 port 的 B4、C4、D2 | 下一節的條件 4～7 |
+| 6. 換算 | 不論步驟 4、5 過不過都做：用量到的比值重算 T(256) | 見「換算成整體時間」 |
+
+**步驟 0 要跑的點**，都是 2 個 stack、合計 DMA 256、2 MiB／1 MiB、Q = 6、一個指令多列（同 D18 的試跑）、搜尋切塊、weight 連續存放、原本的雜湊：
+
+| 硬體 | 工作 | 切塊規則 | 用途 |
+|---|---|---|---|
+| 4 個 64×64 | prefill 512、decode batch 32 各一層；輸出層 batch 1、32 | 容量加 bank | **判斷** |
+| 同上 | prefill 512、decode batch 32 各一層 | 只有容量 | 列出 bank 規則的代價 |
+| 1 個 128×128、每 cycle 兩列 | 同第一列 | 只有容量，方塊改成 128×128，上限同樣是 64 與 8 個 | **判斷**。不套用 bank 規則，對它有利，因為這個硬體不存在，scratchpad 怎麼接可以另外設計 |
+
+- T(256) 照 §3.4 的定義，包含輸出層；另列只算 32 層的比值，才能和 D18 的 1.006 比。
+- 由 `arch-explore/rtl-multi/fit.py` 搜尋切塊、檢查上面的公式並跑模擬，結果寫 `fit.csv`、`fit_ops.csv`；模擬檢查沿用 P4d 的 `check_layer()`。
+- negative test：把 32×896×256、32×512×448、每塊 context 704 塞進切塊檔，各要判 FAIL；少跑一個 op 要判 FAIL。
+- 16×16 的 int8 一列只有 16 bytes，驗證不了每 cycle 64 bytes 的 int8 載入，所以步驟 1 的 cycle 數只用來找問題，不當結果。
+- **整支重跑一遍的只有 T 的 1 個、A4（M2）、B4、D2。** 模擬是確定性的，重跑用來抓沒有初始化的狀態與執行環境的差別。
+- 步驟 4 沒通過而修改設定時，步驟 5 的預測要重新固定；舊的預測與結果都保留。
+
+#### 通過條件
+
+百分比是「RTL ÷ 預期 − 1」的絕對值，剛好等於門檻算通過。都用雙 port 的 RTL。
+
+| # | 檢查 | 條件 | 理由 |
+|---|---|---|---|
+| 0 | 功能 | 每次量測、每個陣列的輸出逐元素相同；沒過就沒有 cycle 數。重跑的 cycle 數完全相同 | 同 §3.2 |
+| 1 | 單一陣列的運算和 P5a 相容 | T 和 `rtl-scale/matmul_measurements.csv` 的 64×64 相差 4 cycles 或 1% 以內（取較大的） | 陣列沒有改；超過就表示換設定時改到別的東西 |
+| 2 | 單一陣列的資料供應 | A1，M1（50）與 M2：去掉第一個 beat 之後的 1,024 cycles 與最後一個 beat 之前的 1,024 cycles，平均**至少 57.6 bytes/cycle（64 的 90%）** | 少 10% 最多讓受 DMA 限制的工作慢 11%，和 D18 用的 10% 門檻相當 |
+| 3 | 單一陣列對模型 | B1、C1：和 ONNXim 相差 10% 以內 | §3.1 對運算時間用的門檻，也是 §3.4 選陣列切法的門檻 |
+| 4 | 4 個陣列的資料供應 | A4，M1（50）與 M2：**每一個**陣列都至少 57.6 bytes/cycle。區間由「最晚開始的陣列的第一個 beat 之後 1,024 cycles」到「最早結束的陣列的最後一個 beat 之前 1,024 cycles」。**這個共同區間至少要 12,000 cycles，不足就判 FAIL**（理想值 14,336） | 只看平均會漏掉某個陣列一直搶不到；沒有最短長度，4 個陣列先後執行也會看起來都有 64 |
+| 5 | 4 個陣列對模型 | B4、C4、D2：**每一個**都和 ONNXim 相差 10% 以內，不可以用平均。**D2 另外不可以超過「重疊」與「不重疊」兩個模型值各加 1,024 之後的中點**（用試跑值是 40,272） | 10% 的上限（41,028）幾乎等於模型不重疊的 41,198，只用它分不出有沒有重疊。D2、D1 和「向量單元不花時間」的 ONNXim 比，因為 RTL 沒有 softmax |
+| 6 | 多陣列的代價 | B、C：4 個陣列的 cycles ÷ 1 個陣列的 cycles，這個比值 RTL 和 ONNXim 相差 5% 以內 | 單一陣列本身的誤差會抵銷，剩下的就是互相搶資源；5% 同 §3.1 的加速比條件 |
+| 7 | attention 重疊的好處 | D1 ÷ D2 至少是 1 + 0.5 ×（模型的不重疊 ÷ 重疊 − 1）；用試跑值是 1.052 | D18 的已知代價是要寫軟體讓 attention 重疊。好處不到模型的一半，就表示模型高估了它 |
+
+另外兩個假設給出數字，不判 PASS／FAIL：
+
+- **scratchpad 讀寫互相卡住：** monitor 數出每個 bank「要讀但被寫入擋住」的 cycles，單 port 與雙 port 都列；單 port 版的 B4、C4、D2 比雙 port 慢幾 %。
+- **CPU 發指令與同步：** 換一次運算的代價，等於上一次的最後一筆寫入回覆，到下一次的第一筆讀取發出（跨 4 個陣列取最晚與最早），由連續 3 次之間的兩個空檔量到，已含 fence、barrier、重新設定。
+  「陣列閒置」定義成沒有運算、也沒有資料在搬的 cycles，由 monitor 數。
+
+#### 換算成整體時間
+
+步驟 0 容許 10%，條件 3、5 又容許 10%，疊起來可能慢 20% 仍然全部通過，所以**不論過不過都要換算**：
+
+1. r_B、r_C、r_D 是 B4、C4、D2 的「RTL ÷ ONNXim」，小於 1 時用 1。g 是上面量到的換一次運算的代價。
+2. decode 一層 = 4 個全連接層的時間 × r_B + attention 的時間 × r_D + 其餘不變 + g × 這一層的運算數。prefill 一層 = 全部的時間 × r_C + g × 運算數。各運算的時間與運算數取自步驟 0 的 `fit_ops.csv`；輸出層不變。
+3. 用這兩個數字重算 4 個 64×64 的 T(256)，除以步驟 0 的 1 個 128×128。1 個 128×128 用沒有修正的模型值，因為它的硬體不存在、沒有辦法量，這對它有利。
+4. **比值不超過 1.10，才可以寫「D18 維持」；超過就停下來，把數字交給使用者重新決定。**
+
+單 port 也用同一個公式算一次，只列出。限制：prefill 的 attention 沒有 RTL 量測，暫時套用 r_C；B、C、D 各只有一種形狀；g 有一部分模型可能已經算過，所以偏向高估。
+
+#### 結論怎麼寫
+
+| 結果 | 結論 |
+|---|---|
+| 0～7 全部通過，換算的比值不超過 1.10 | 「在這些工作上，用雙 port scratchpad 的 4 個 64×64 達到模型假設的資料供應，cycle 數和模型相差 10% 以內」。D18 維持，進行下一步 |
+| 0～7 全部通過，換算的比值超過 1.10 | 寫明各項都在容許範圍內，但合起來比 1 個 128×128 慢超過 10%；由使用者決定 |
+| 0、1 通過，2～7 有任何一項沒過 | 「沒有達到」，寫明是哪一項、差多少、原因，照下一節處理。不可以寫成「大致符合」 |
+| 停在步驟 4 | 只能寫「單一陣列沒有達到，多陣列沒有量」 |
+| 0 或 1 沒通過 | 沒有結論，先修 |
+
+不論結果如何都要寫明：scratchpad 用雙 port，不是上游預設；這是幾個矩陣乘法與 attention，不是整層或整個模型；HBM2 是模型；沒有 softmax 與 normalization；時脈 1 GHz 是假設。
+
+#### 沒過時怎麼辦
+
+先找原因，再決定改哪裡。每一項都用 monitor 或對照點證明，不能只靠推論。
+
+| 看到什麼 | 先查 | 怎麼處理 |
+|---|---|---|
+| A1 沒過 | 量單獨一筆的 L，代入 64 × min(1, N ÷ L) | 公式能解釋：N 改成 256，只改參數。不能解釋：看指令發得夠不夠快、同時追蹤的 mvin 夠不夠 |
+| A1 過、A4 沒過 | 哪一段滿載：系統匯流排、記憶體通道、仲裁不公平；再比 M1 與 M2 | 改匯流排或通道的參數。只有 M2 沒過，先看是不是 4 個陣列撞到 HBM2 的同一個 bank |
+| A 都過，B 或 C 沒過 | bank 被擋住的 cycles、CPU 發指令、兩塊之間的空檔、同 ID 排序的等待；用 M1（50）重跑分出是不是記憶體 | 先改軟體（放置、順序）；再不行照下面的規則 |
+| D2 沒過，或重疊沒有好處 | fence 與重新設定的空檔、S 的搬運 | 同上 |
+| 誤差反過來，RTL 比模型快 10% 以上 | 模型多算了等待，或 RTL 少做了工作（比對 DMA 位元組數） | 改模型 |
+
+**改 RTL 還是改模型：**
+
+1. 設定、軟體或測試程式的錯：修正後，那一步的**全部**點重跑，並記錄原因。不可以只重跑結果不好的點。
+2. Gemmini 本身的限制：先把它加進 ONNXim，重現已量的點（10% 以內），再用 V1、V2 檢驗，要先固定預測；兩點都在 10% 以內才能用這個模型。
+3. 用修正後的模型重算 T(256)。**比修正前慢 5% 以上，才提出改 RTL**，列出要改的檔案，由使用者決定；5% 以內就不改 RTL，由模型帶著這個限制（5% 同 §3.4 選硬體的門檻）。
+4. **要不要回到陣列切法（D18）：** 照「換算成整體時間」的 1.10，改用修正後的模型。
+
+同一個原因最多修正兩輪；兩輪後仍沒過，停下來回報，不再繼續試。
+
+#### checker 與 negative test
+
+| checker | 做法 |
+|---|---|
+| 輸出 | monitor 記下每個 Gemmini 寫出的每個 beat（位址、遮罩、資料），host 重組後逐元素比對：每個 byte 都要寫到、值要對、不可以寫到範圍外。另外在模擬結束時把 DRAM 的輸出區存檔再比一次，確認記憶體真的收對 |
+| 搬運量與位址 | monitor 記下每一筆讀取的位址；bytes 等於手算（例如 B 每個陣列讀 1,966,080、寫 14,336），位址集合等於案例清單，也等於 ONNXim 的位址加固定的起點 |
+| 走的路 | 每一筆 DMA 位址都在 L2 別名的範圍內 |
+| 先後 | D2 第二段的第一筆讀取發出，晚於第一段最後一筆寫入的回覆 |
+| 同一個時間起點 | 每個 CPU 各發一筆已知的 mvin，monitor 看到的 cycle 減去 CPU 讀到的 cycle，4 個陣列要相同（容許 16 cycles） |
+| 下限 | 任何 cycle 數都不小於陣列下限與「搬運 bytes ÷ 64」 |
+| A 的內容 | 載入的資料全部寫回比對；scratchpad 只放得下一半，所以功能測試分兩半各做一次 |
+| 結果表 | CSV 由 log 重算；記錄 RTL、程式、資料與模擬器的 SHA-256，和固定時不同就不採計 |
+| 先預測後量測 | 正式 log 第一行有預測的 commit、`frozen.sha256` 的雜湊、UTC 開始時間；開始時間要晚於該 commit。**功能測試的輸出不含任何 cycle 數**：monitor 不寫 cycle，Verilator 結尾印的模擬時間與速度在存檔前刪掉（1 GHz 時模擬時間就等於 cycle 數） |
+
+negative test，每一種都要判 FAIL：期望值改 1 bit；漏發一塊；一個陣列用到別人的位址；一個陣列沒有工作；**拿掉 barrier，4 個陣列先後執行**；DMA 走錯路（用了 L2 的位址）；輸出被 CPU 改過又留在快取，DRAM 是舊的；N 設成 16 但名稱寫 128；單 port 的 RTL 名稱寫雙 port；切塊違反 bank 規則；記憶體延遲沒有生效；記憶體通道少一半；搬運量少一個 beat；cycle 數、設定名稱被改過；功能測試的輸出裡有 cycle 數；預測檔的 SHA-256 不符；還沒有 push 就想量；4 個陣列的資料供應只有一個不到 57.6；只有平均通過；D2 等於「不重疊」的模型值。
+**漏掉 S 前面的 fence 不列為 negative test：** 試跑時結果仍正確，比對輸出抓不到，所以改用上表的「先後」檢查。
+
+#### 不做的事
+
+| 不做 | 原因 |
+|---|---|
+| 整層或整個 LLM、ResNet-50 的 RTL 模擬 | 太慢；一層 decode 約 157 萬 cycles，只能用模型 |
+| 卷積、softmax、normalization | 卷積的多陣列分工與指令數上限等 Q 決定後再做；目前的設定沒有 softmax 硬體 |
+| 改 LoopConv、每 cycle 載入兩列 weight、DMA 加到 512 | D18：先確認現有做法能不能達到假設 |
+| N = 64 的 64×64、經過 L2 的對照、只寫與讀寫混合、每個 mvin 只有 32 列、CPU 逐個發指令 | 不影響任何結論；找原因時真的需要才加，加的時候另外寫明 |
+| 1 個 CPU 配 4 個 Gemmini、rerocc（遠端加速器）、`WithMultiRoCC` | 前者共用指令佇列與 fence；rerocc 一個指令要送 3 次；後者只有各 tile 要裝不同加速器時才需要 |
+| 拿掉 L2 | 試過的做法不是產生失敗，就是 Verilog 變成 2 倍以上；別名已經能繞過它 |
+| 面積、功耗、時脈 | 同 §3.4。雙 port SRAM 的面積要另外估 |
+| 虛擬記憶體 | bare-metal 不需要；之後要開時，4 筆 TLB 會是限制 |
+
+#### 需要的運算資源與費用
+
+正式編譯與量測用 Modal（D17）。**前提是 Modal 與 Mac 的 cycle 數完全相同。** 2026-12-26 已驗證 P3、P5a 的 16×16 與 128×128（31 個模擬）與 ONNXim（8 點），全部相同；**64×64 還沒有驗證**，所以步驟 2 編譯新的 64×64 之前，先在 Modal 重跑 P5a 的 64×64 至少 3 點（已公開的量測值），必須完全相同。沒通過就改在這台 Mac 上跑 1 個 64×64，4 個 64×64 等找到原因再說。
+單價用 Modal 2026-12-26 的公開價格：每核心每秒 0.0000131 美元、每 GiB 每秒 0.00000222 美元。
+
+| 工作 | 在哪裡 | 估計 |
+|---|---|---|
+| 產生 Verilog | Mac，2～3 核心 | 每個設定約 2.5 分鐘；4 個 64×64 的記憶體尖峰約 10 GB |
+| 4 個 16×16，2 份 | Mac，2 核心 | 每份產生 143 秒、編譯 1,441 秒（試建實測，機器有負載），記憶體尖峰 7.5 GB；每個程式約 2～15 分鐘 |
+| 1 個 64×64，1 份 | Modal，8 核心、16 GiB | 不超過約 30 分鐘、0.3 美元（推測） |
+| 4 個 64×64，2 份 | Modal，8 核心、**32 GiB** | 每份約 40 分鐘（128×128 在 Modal 實測 1,363 秒 × 1.8，依 C++ 大小外推）；Verilator 約 17 GB；約 0.45 美元。Mac 只有 24 GB，不在本機編譯 |
+| 模擬，約 25 個工作 | Modal，每個 1 核心、4 GiB | 合計約 2～6 核心小時，不到 0.5 美元；同時跑時約 20～30 分鐘（推測） |
+| 步驟 0 與預測的 ONNXim | Mac 或 Modal | 步驟 0 約 1 小時（推測），預測約 10 分鐘 |
+
+整個第一步約 2～3 美元；重建與重跑 5 輪約 10～15 美元。超過 20 美元就停下來回報。以上時間都不含寫程式與找原因。
+
+- 編譯與模擬變慢，主要是 16 個通道各一份的 AXI 轉換器（試建的 131 MB Verilog 佔約 75 MB）與匯流排協定檢查器 `TLMonitor`（約 27 MB）。太慢時，可以用 `WithoutTLMonitors` 關掉後者：先在 4 個 16×16 確認關掉前後 cycle 數完全相同，而且開著時沒有報錯。不可以為了變快而減少通道數或 N。
+
 ## 4. 專案目錄結構
 
 ```
@@ -537,8 +838,12 @@ open-npu/
 │   │   ├── rtl_monitor/     接在 P3 RTL 上的 monitor
 │   │   └── tools/  cmake/   頻寬測試程式、取代 conan 的設定
 │   ├── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
-│   └── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查（sweep.py、check.py；58 點）、事後對照（followup*；31 點，不參與選擇）、架構規格（arch_spec.csv）；§3.5 每 cycle 載入兩列 weight 的模擬與判斷（wide*；126 點，結論是速度不能決定）、陣列的行為模型與 16×16 Verilog 檢查（split_load*）、硬體成本粗估（hw_cost*）；結論與限制見它的 README.md
-│       └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待、每 cycle 載入幾列 weight；negative/、wide-negative/ 給 negative test 用
+│   ├── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查（sweep.py、check.py；58 點）、事後對照（followup*；31 點，不參與選擇）、架構規格（arch_spec.csv）；§3.5 每 cycle 載入兩列 weight 的模擬與判斷（wide*；126 點，結論是速度不能決定）、陣列的行為模型與 16×16 Verilog 檢查（split_load*）、硬體成本粗估（hw_cost*）；結論與限制見它的 README.md
+│   │   └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待、每 cycle 載入幾列 weight；negative/、wide-negative/ 給 negative test 用
+│   └── rtl-multi/           P5b：4 個 64×64 的 SoC 設定、多核心測試程式、模擬用記憶體模型、預測與量測（§3.6；目前只有 README.md）
+│       ├── patches/         ONNXim 的通道對應；Q 選 12 時另加 tag queue 筆數的設定（預計）
+│       ├── memory/          固定延遲與 HBM2 兩種記憶體模型（預計）
+│       └── sw/              多核心啟動碼與測試程式（預計）
 └── .work/                   下載、編譯產物、log；不進版控
 ```
 
@@ -569,6 +874,8 @@ open-npu/
 | `p4b_verify/` | P4b 獨立驗證時的暫存檔，含 ONNXim 副本，約 2.8 GB，沒有腳本引用 | 可 |
 | `p5a/` | P5a 的 ELF、輸入資料、log、加了 monitor 的模擬器；`colab/` 是沒有用在正式量測的遠端執行腳本 | **先不要刪**：結果 CSV 引用正式量測的 log，P4d 也會用到。之後要刪可以由 `arch-explore/rtl-scale/` 的腳本重建，重量約 1.5 小時 |
 | `p4d/` | P4d 的試算、ONNXim 副本、模擬與 RTL 的 log；`wide/` 是 §3.5 的 log 與暫存檔，`wide/hw_cost/` 是 yosys 的結果，`wide-verify/`、`wide-review*/`、`wide-final/` 是獨立重算、複查與重跑的程式與 log | P5b 決定前**先不要刪**：結果 CSV 引用這裡的 log。要刪可以由 `arch-explore/arch-params/` 的腳本重建 |
+| `p5b/` | P5b。`soc/`、`memory/`、`sw/`、`plan/` 是規劃 §3.6 時的試建與試跑，`review/`、`fix/` 是複查與修正時的試驗，`soc/chipyard/` 是 `gemmini/chipyard-big/` 的副本，合計約 13 GB；正式量測的 log 之後放 `runs/` | **先不要刪**：`arch-explore/rtl-multi/README.md`「量測前已經看過的數字」引用這裡的 log；正式程式寫好後，試建的部分可以刪 |
+| `modal/` | 在 Modal 上編譯與執行 RTL、ONNXim 的腳本，以及和 Mac 比對的結果（D17） | P5b 會用到，**先不要刪** |
 | `p5_probe/` | P5a 評估 64×64、128×128 能不能建置的試建腳本與 log | 可 |
 | `logs/` | demo 與 regression 的 log | 可 |
 | `verify_run/` | P2 獨立驗證時的暫存檔，沒有腳本引用 | 可 |
@@ -580,5 +887,8 @@ open-npu/
 | SCALE-Sim 的假設和 Gemmini 不同：每塊矩陣不重疊計算、WS 沒有 accumulator | 絕對 cycle 數可能差很多 | 預測在量 RTL 之前就固定；P3 逐項找原因 |
 | P3 的端到端結果受限於很窄的記憶體匯流排 | 不能推論到使用 HBM 的設計 | 報告中標明；由 P4 回答 |
 | Gemmini 的 PE 陣列內累加只有 20 bit，超過會 wrap | OS 在 K 較大時可能算錯 | 每個案例逐元素比對，不通過就不採計 cycle 數；要改 Gemmini 時先檢討位寬 |
+| Gemmini 走 L2 別名時不維持快取一致性 | 軟體漏掉一步就會讀到舊資料，看起來像硬體錯誤 | 輸入由模擬器直接寫進 DRAM，CPU 不碰；輸出由 monitor 與 DRAM 內容各比對一次（§3.6） |
+| P5b 的 HBM2 只是模型，而且時序偏樂觀 | 真的記憶體延遲較長時，每個陣列可能收不到 64 bytes/cycle | 另外掃固定延遲，列出各延遲需要的在途筆數（§3.6） |
+| Gemmini 預設的 scratchpad 是單 port，邊載入邊運算會互相卡住；模型沒有算這件事 | 16×16 的試驗慢 9%～36%；維持單 port 時，D18 依據的模型時間偏樂觀 | P5b 用雙 port 判斷，單 port 另外列出；雙 port 的面積要另外估（§3.6） |
 | MPACT 只算指令數，不是 cycle 數 | 不能當 Coral NPU 的效能 | 文件與輸出都標明 |
 | Gemmini 授權沒有明文的專利授權 | 商用前有法律疑慮 | P5 決定前請法務確認 |
