@@ -1,0 +1,11 @@
+point,array,workload,tile_rule,role,cycles,checker,log
+4x64-prefill,4x64,llama3-8b-prefill-p512-b1,capacity_bank,decide,7324901,PASS,.work/p5b/step0/logs/4x64-prefill.log
+4x64-decode,4x64,llama3-8b-decode-b32,capacity_bank,decide,1595074,PASS,.work/p5b/step0/logs/4x64-decode.log
+4x64-output1,4x64,lm_head-b1,capacity_bank,decide,2080244,PASS,.work/p5b/step0/logs/4x64-output1.log
+4x64-output32,4x64,lm_head-b32,capacity_bank,decide,2213869,PASS,.work/p5b/step0/logs/4x64-output32.log
+1x128w2-prefill,1x128w2,llama3-8b-prefill-p512-b1,capacity,decide,7353325,PASS,.work/p5b/step0/logs/1x128w2-prefill.log
+1x128w2-decode,1x128w2,llama3-8b-decode-b32,capacity,decide,1699349,PASS,.work/p5b/step0/logs/1x128w2-decode.log
+1x128w2-output1,1x128w2,lm_head-b1,capacity,decide,2059285,PASS,.work/p5b/step0/logs/1x128w2-output1.log
+1x128w2-output32,1x128w2,lm_head-b32,capacity,decide,2133374,PASS,.work/p5b/step0/logs/1x128w2-output32.log
+4x64-capacity-prefill,4x64,llama3-8b-prefill-p512-b1,capacity,listed,7326036,PASS,.work/p5b/step0/logs/4x64-capacity-prefill.log
+4x64-capacity-decode,4x64,llama3-8b-decode-b32,capacity,listed,1595921,PASS,.work/p5b/step0/logs/4x64-capacity-decode.log

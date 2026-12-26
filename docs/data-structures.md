@@ -579,7 +579,7 @@ W = 1 用原本的 `Mesh.sv` 逐 cycle 比對；W = 2 把 `Mesh.sv` 複製到 `.
 
 ## 8. P5b：4 個 64x64 的 RTL（`arch-explore/rtl-multi/`）
 
-條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：全部待產生**，程式還沒寫。
+條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：** 8.5 使用中（步驟 0）；其餘待產生，程式還沒寫。
 
 ### 8.1 資料流
 
@@ -644,6 +644,10 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
 
 - `fit.csv` 一列一個點：`point`（key）、`array`（`4x64` 或 `1x128w2`）、`workload`、`tile_rule`（`capacity_bank` 或 `capacity`）、`role`（`decide` 或 `listed`）、`cycles`、`checker`、`log`。T(256) 與比值由 `fit.py report` 印出，不另存。
 - `fit_ops.csv` 一列一個（點、op），key 是 `point, op`：`cycles`、`tile`、`spad_blocks`、`acc_blocks`、`act_blocks`、`weight_blocks`（一塊各佔幾個方塊）、`read_bytes`、`write_bytes`。各序列的 attention 合成一列，算法同 7.3。
+  attention 在 Gemmini 上是兩次矩陣乘法，四個方塊欄位寫成「第一段;第二段」（第一段 M×K×N 是 4q×128×s，第二段是 4q×s×128；`tile` 是 q x s，q 是 query 數、s 是 context 長度）。normalization 與 SiLU 不是矩陣乘法，方塊欄位留空。
+  各運算的 `cycles` 算到它最後一個指令完成，不含還在排隊的寫回，寫回的時間落在下一個運算或整層結束之前。所以 normalization 與 SiLU 單看自己會低於「讀加寫 ÷ 256」；各運算相加也比 `fit.csv` 的整層少：prefill 少 3,558～4,111 cycles，decode 少 495～512，輸出層少 5～68。
+  步驟 6 換算時要把這個差額加回去：decode 算進「其餘不變」；prefill 的「全部的時間」用 `fit.csv` 的整層 cycles。
+- 沒跑或沒通過的點，`cycles` 留空，`checker` 是 `INCOMPLETE` 或 `FAIL: 原因`，`fit_ops.csv` 沒有它的列。log、模型與切塊檔在 `.work/p5b/step0/`。設了環境變數 `P5B_STEP0_DIR` 時，產物與兩個 CSV 都改放那裡，給複查者重跑用。
 
 ## 9. 交給 TPU 規格的參數（未定）
 

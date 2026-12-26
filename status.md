@@ -14,7 +14,7 @@
 | P4c 虛擬平台接 HBM | 延到 P5b 之後（D13），開始前再問使用者 |
 | P5a 64×64 與卷積的 RTL 對照 | **完成**：184 個正式量測都在本機完成，結果比對全部通過；兩位獨立複查者由原始 log 重算並重跑 6 個點，cycle 數完全相同，提出的問題都已處理。§3.2 的條件有兩項判 FAIL：矩陣乘法 5%（16×16、32×32 的 3 個小案例，量測前就知道）與卷積 10%（44 點有 17 點）。矩陣乘法的估算在 64×64、128×128 成立；卷積在大陣列最多低估 61%，已找到原因並更正 P4 的結論。見 [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md) |
 | P4d 架構參數探討 | **完成**（多陣列、attention 與 HBM2 端到端只有模型依據）：建議 4 個 64×64，回答 256 tokens 的平均時間是 1 個 128×128 的 0.76 倍；1 個 HBM2 stack 時合計 scratchpad 2 MiB、accumulator 1 MiB。模型第一次檢驗 FAIL，修正後第二次 24 點全部 PASS。正式掃描 58 點經兩位獨立複查；依複查意見加的事後對照 31 點也都 PASS。追加評估「1 個 128×128、每 cycle 載入兩列 weight」（D16）也已完成：126 點全部 PASS，依事先寫定的規則，速度不能決定要選哪一種。結論、前提與限制見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md) |
-| P5b 多陣列 RTL | **計畫已寫並依兩位獨立複查者的意見修正，還沒有開始量測**：設定、工作負載與通過條件在 `project-plan.md` §3.6。只做過可行性試建：4 個 16×16 編譯並執行過，4 個 64×64 只產生過 Verilog。試驗發現 Gemmini 預設的單 port scratchpad 會讓載入擋住運算，計畫改用雙 port 判斷 |
+| P5b 多陣列 RTL | **步驟 0（只用模型）完成並通過，已經獨立核對；RTL 還沒有開始量**：T(256) 是 1 個 128×128（每 cycle 兩列）的 0.961 倍，條件是不超過 1.10，見 [`arch-explore/rtl-multi/README.md`](arch-explore/rtl-multi/README.md)。設定、工作負載與通過條件在 `project-plan.md` §3.6。只做過可行性試建：4 個 16×16 編譯並執行過，4 個 64×64 只產生過 Verilog。試驗發現 Gemmini 預設的單 port scratchpad 會讓載入擋住運算，計畫改用雙 port 判斷 |
 
 ## 卡住的事
 
@@ -29,8 +29,8 @@
 ## 下一步
 
 1. 條件已寫定並公開（`project-plan.md` §3.6、`arch-explore/rtl-multi/README.md`）。
-2. 步驟 0，不需要 RTL：寫 `fit.py`，用 Gemmini 硬體迴圈放得下、A 與 weight 不在同一個 bank 的切塊重跑模型。**D18 依據的切塊有些放不下**（decode 的 3 個全連接層與兩種 attention）。4 個 64×64 比 1 個 128×128 慢超過 10% 時停下來，由使用者決定要不要繼續。
-3. 步驟 1：在 `arch-explore/rtl-multi/` 寫 SoC 設定、記憶體模型、ONNXim 的通道對應 patch、monitor、測試程式與 checker，用 4 個 16×16（雙 port、單 port 各一份）走通。
+2. 步驟 0 已完成：D18 依據的切塊有些放不下，改用放得下、A 與 weight 不在同一個 bank 的切塊後，比值 0.961，沒有超過 1.10。獨立核對者重算並重跑 10 點，數字相同。只有模型依據。
+3. **接著做**步驟 1：在 `arch-explore/rtl-multi/` 寫 SoC 設定、記憶體模型、ONNXim 的通道對應 patch、monitor、測試程式與 checker，用 4 個 16×16（雙 port、單 port 各一份）走通。
 4. 步驟 2～5：1 個 64×64，再 4 個 64×64。先固定並公開預測，才看 cycle 數。
    之後寫 Q = 12 的 patch，重跑功能測試與 B4、C4、D2，cycle 數要和 Q = 6 相差 1% 以內（D19）。單 port 與雙 port 的 SRAM 面積粗估也在這時做，供使用者決定。
 5. 步驟 6：不論過不過，都用量到的差距重算整體時間；比 1 個 128×128 慢超過 10% 就交給使用者。
