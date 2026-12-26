@@ -470,6 +470,7 @@ scratchpad 變小時變慢，是容量真的不夠，還是 ONNXim 的做法造�
 - `run_single_layer: true` 時只跑 1 層；`precision` 設 1。log 沒有不認得的運算，op 清單也逐一核對。
 - decode 的寫法是 request 清單中「已有 2048 tokens、prompt 1 token、再產生 1 token」，剛好跑一步，K、V 長度是 2049，和 P4a 相同。
 - query 不能被切塊整除時，ONNXim 最後一塊仍照滿的算。基準設定下，2048 tokens 分成 33 批、每批 63，多算 1.5%；512 tokens 分成 3 批、每批 252，**attention 多算 48%**。
+  context 不能被切塊整除時也一樣，例子見 [`arch-params/`](../arch-params/README.md) 的「這一節的限制」。
   attention 在 128x128、512 tokens 只佔 7% 的時間，所以整體多約 2%。`mac_ops` 與 PE 利用率用手算值，不含多算的部分。
 - accumulator 切 attention 的塊時，ONNXim 以每個 score 1 byte 計算容量，沒有用 4 bytes，所以 attention 的塊可能比實際放得下的大。
 

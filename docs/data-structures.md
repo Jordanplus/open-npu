@@ -500,7 +500,7 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 
 ### 7.6 `wide*.csv`、`wide_frozen.sha256`（每 cycle 載入兩列 weight）
 
-條件與點的清單見 `project-plan.md` §3.5。寫：`wide.py`。讀：`wide.py check`、`wide.py report`，跑完後還有 `README.md`。**W = 2 沒有 RTL 對照**（只有陣列本身，見 7.7）；模型假設 1 個 128x128 每 cycle 能寫兩列進 scratchpad，現有的 Gemmini 做不到。
+條件與點的清單見 `project-plan.md` §3.5。寫：`wide.py`。讀：`wide.py check`、`wide.py report`、`README.md` 的表格。**W = 2 沒有 RTL 對照**（只有陣列本身，見 7.7）；模型假設 1 個 128x128 每 cycle 能寫兩列進 scratchpad，現有的 Gemmini 做不到。
 
 設定檔的 `core_config.core_<i>` 多一個欄位 `weight_rows_per_cycle`（由 `patches/wide-weight-load.patch` 加入）：
 
@@ -516,8 +516,8 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 |---|---|---|
 | `wide_tests.csv` | 使用中 | `wide.py selftest` 寫。模型的通過條件與 negative test，一列一項 |
 | `wide_frozen.sha256` | 使用中 | `wide.py selftest` 全部 PASS 才寫，一行一個 `<SHA-256>  <路徑>`，路徑相對於 repo 根目錄。內容是程式、patch、對照用的 CSV 與 Simulator；最後一行的路徑寫成 `project-plan.md#3.5`，是 §3.5 由標題到 §4 之前的文字，所以不能直接用 `shasum -c`。`wide.py run` 開始前逐一核對，有一個不同就停止；`.work/` 以外的檔案、`project-plan.md` 與這個檔案本身，還要和目前分支的遠端分支（本機記錄的位置）相同，也就是已經 commit 並 push |
-| `wide.csv` | 還沒有（正式點還沒跑） | `wide.py run` 寫。一列一個模擬點，key 是 `point`（`W1`～`W126`）；每跑完一點就重寫，沒跑的 `checker` 是 `INCOMPLETE` |
-| `wide_ops.csv` | 還沒有（同上） | 同上。欄位與意思同 7.3 的 `sweep_ops.csv`；`array_min_cycles` 用 W 對應的公式 |
+| `wide.csv` | 使用中 | `wide.py run` 寫，126 點都已跑完。一列一個模擬點，key 是 `point`（`W1`～`W126`）；每跑完一點就重寫，沒跑的 `checker` 是 `INCOMPLETE` |
+| `wide_ops.csv` | 使用中 | 同上。欄位與意思同 7.3 的 `sweep_ops.csv`；`array_min_cycles` 用 W 對應的公式 |
 
 `wide_tests.csv`：`group`（第幾項條件）、`injected`（測什麼；對照組會註明）、`expected`、`checker`、`as_expected`、`reason`，後五欄同 `negative_tests.csv`。
 
@@ -579,5 +579,5 @@ W = 1 用原本的 `Mesh.sv` 逐 cycle 比對；W = 2 把 `Mesh.sv` 複製到 `.
 
 ## 8. 交給 TPU 規格的參數（未定）
 
-P4d 的 `arch_spec.csv`（7.4）已產生，留空的欄位由使用者決定後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
+P4d 的 `arch_spec.csv`（7.4）已產生。留空的欄位，以及陣列切法（§3.5 的結論是速度不能決定），由使用者決定後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
 寫入那個 repo 之前要先取得使用者同意。

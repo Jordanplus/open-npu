@@ -33,7 +33,8 @@
 | D13 | 2026-12-25 | P4c 延到 P5 方向確定之後；開始前仍要先問使用者 | 會改到 `arvinsa-virtual-sim`，而且要接什麼規格取決於 P5 |
 | D14 | 2026-12-25 | 先把模型與架構探討完，再決定 RTL。P5a 的 RTL 只用來校正模型，不改 Gemmini；接著做 P4d；P5b 延到架構規格定案之後 | 使用者決定。準備 P5a 時讀 RTL 發現，Gemmini 同時進行的運算指令數有固定上限，ONNXim 沒有算進去；這是架構參數，要先在模型裡探討 |
 | D15 | 2026-12-25 | P4d 選陣列切法時，用「問 512 tokens、回答 256 tokens」的總時間判斷；以 Llama 3 8B 為準，ResNet-50 只列出 | 使用者在看到任何掃描結果之前決定。prefill 與 decode 可能各有勝負，要先定好怎麼合成一個數字；256 接近一般聊天 |
-| D16 | 2026-12-26 | 決定 RTL 之前，先評估「1 個 128×128，每 cycle 載入兩列 weight」：在模型裡模擬，並粗估硬體成本。只在這台 Mac 上做，不改 Gemmini，不租 Colab。設定與判斷規則見 §3.5 | 使用者同意。4 個 64×64 的優勢主要來自合計每 cycle 載入的 weight 是兩倍；公式推算 128×128 也加寬後兩者差不多快，沒有模擬就定案的依據不足 |
+| D16 | 2026-12-26 | 決定 RTL 之前，先評估「1 個 128×128，每 cycle 載入兩列 weight」：在模型裡模擬，並粗估硬體成本。只在這台 Mac 上做，不改 Gemmini，不租 Colab。設定與判斷規則見 §3.5 | 使用者同意。4 個 64×64 的優勢主要來自合計每 cycle 載入的 weight 是兩倍；公式推算 128×128 也加寬後兩者差不多快，沒有模擬就定案的依據不足。**結果（2026-12-26）：** 126 點全部 PASS，依規則是「速度不能決定，由使用者決定」（規則一 1.060、1.221，規則二 1.083）；如果每 cycle 只能寫一列進 scratchpad，則維持 4 個 64×64。陣列切法和 P5b 一起決定 |
+| D17 | 2026-12-26 | 幾百點以上的模擬掃描與 RTL 量測改用 Modal（一個模擬一個小容器）；小工作仍在這台 Mac 上跑。正式使用前，要先確認 Modal 上的 cycle 數和 Mac 完全相同 | 使用者同意。這些是很多件互不相關的單執行緒工作，適合同時開很多小容器 |
 
 ## 3. 階段
 
@@ -109,7 +110,8 @@ P5a 確認：Gemmini 陣列內同時只能進行約 5 個運算指令，LoopConv
 4. **端到端**：把這個上限加進 ONNXim，重跑 ResNet-50 的 HBM2 掃描。128×128 對 64×64 還快幾倍？DMA 256、scratchpad 1 MiB、accumulator 512 KiB 是否仍是合適的起點？
 
 **答案（2026-12-26）：** 建議 4 個 64×64；1 個 HBM2 stack 時合計 scratchpad 2 MiB、accumulator 1 MiB。同時進行的指令數（Q = 12）或多列（Q = 6）只差不到 5%，由使用者決定。
-這些只有模型依據，而且取決於每個陣列每 cycle 只載入一列 weight。四個問題的答案、什麼情況會改變選擇，見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)。
+這些只有模型依據，而且取決於每個陣列每 cycle 只載入一列 weight。
+如果 1 個 128×128 改成每 cycle 載入兩列（§3.5），兩邊都用 2 MiB／1 MiB 時它快 8.3%，在 10% 門檻以內，**速度不能決定，由使用者決定**；前提是它每 cycle 也能寫兩列進 scratchpad，否則仍選 4 個 64×64。四個問題的答案、什麼情況會改變選擇，見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)。
 
 先決條件：模型要先重現 P5a 的 RTL cycle 數（`conv_measurements.csv` 44 點、`conv_wide_rows.csv`、`matmul_measurements.csv`）；通過條件在跑模型之前寫定，見 §3.4。
 
@@ -534,7 +536,7 @@ open-npu/
 │   │   ├── rtl_monitor/     接在 P3 RTL 上的 monitor
 │   │   └── tools/  cmake/   頻寬測試程式、取代 conan 的設定
 │   ├── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
-│   └── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查（sweep.py、check.py；58 點）、事後對照（followup*；31 點，不參與選擇）、架構規格（arch_spec.csv）；§3.5 每 cycle 載入兩列 weight 的模擬與判斷（wide*，正式點還沒跑）、陣列的行為模型與 16×16 Verilog 檢查（split_load*）、硬體成本粗估（hw_cost*）；結論與限制見它的 README.md
+│   └── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查（sweep.py、check.py；58 點）、事後對照（followup*；31 點，不參與選擇）、架構規格（arch_spec.csv）；§3.5 每 cycle 載入兩列 weight 的模擬與判斷（wide*；126 點，結論是速度不能決定）、陣列的行為模型與 16×16 Verilog 檢查（split_load*）、硬體成本粗估（hw_cost*）；結論與限制見它的 README.md
 │       └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待、每 cycle 載入幾列 weight；negative/、wide-negative/ 給 negative test 用
 └── .work/                   下載、編譯產物、log；不進版控
 ```
@@ -565,7 +567,7 @@ open-npu/
 | `p4_verify/`、`p4_final/` | P4a 獨立驗證與收尾時的暫存檔，沒有腳本引用 | 可 |
 | `p4b_verify/` | P4b 獨立驗證時的暫存檔，含 ONNXim 副本，約 2.8 GB，沒有腳本引用 | 可 |
 | `p5a/` | P5a 的 ELF、輸入資料、log、加了 monitor 的模擬器；`colab/` 是沒有用在正式量測的遠端執行腳本 | **先不要刪**：結果 CSV 引用正式量測的 log，P4d 也會用到。之後要刪可以由 `arch-explore/rtl-scale/` 的腳本重建，重量約 1.5 小時 |
-| `p4d/` | P4d 的試算、ONNXim 副本、模擬與 RTL 的 log；`wide/` 是 §3.5 的 log 與暫存檔，`wide/hw_cost/` 是 yosys 的結果，`wide-review*/` 是獨立複查的程式與 log | P5b 決定前**先不要刪**：結果 CSV 引用這裡的 log。要刪可以由 `arch-explore/arch-params/` 的腳本重建 |
+| `p4d/` | P4d 的試算、ONNXim 副本、模擬與 RTL 的 log；`wide/` 是 §3.5 的 log 與暫存檔，`wide/hw_cost/` 是 yosys 的結果，`wide-verify/`、`wide-review*/`、`wide-final/` 是獨立重算、複查與重跑的程式與 log | P5b 決定前**先不要刪**：結果 CSV 引用這裡的 log。要刪可以由 `arch-explore/arch-params/` 的腳本重建 |
 | `p5_probe/` | P5a 評估 64×64、128×128 能不能建置的試建腳本與 log | 可 |
 | `logs/` | demo 與 regression 的 log | 可 |
 | `verify_run/` | P2 獨立驗證時的暫存檔，沒有腳本引用 | 可 |
