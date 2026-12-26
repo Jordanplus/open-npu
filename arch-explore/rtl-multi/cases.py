@@ -315,6 +315,10 @@ def selftest():
     reject("兩個陣列讀同一份 A", lambda: check_layout(l))
     l = json.loads(json.dumps(layouts["q16"]["B"])); l["arrays"][1]["writes"][0]["off"] += LINE
     reject("寫到範圍外", lambda: check_layout(l))
+    def refuse(l): raise AssertionError("有呼叫 check_layout()")
+    keep = check_layout; globals()["check_layout"] = refuse
+    try: reject("產生案例時一定會檢查位址排列", lambda: make("q16", "B"))
+    finally: globals()["check_layout"] = keep
     print("PASS" if all(ok) else "FAIL", f" selftest {sum(ok)}/{len(ok)}"); return all(ok)
 
 

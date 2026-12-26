@@ -1,6 +1,7 @@
 """由產生出來的 Verilog 核對 project-plan.md §3.6「RTL 設定」的參數，不看 Scala 設定檔。任何一項不符就是 FAIL，回傳值不是 0。
   check_rtl.py <短名>...     核對；短名是 quad16_dp、quad16_sp、one64_dp、quad64_dp、quad64_sp
-  check_rtl.py selftest      negative test：拿 quad16_dp、quad16_sp 的 Verilog 改成錯的，每一種都要 FAIL，而且只有該項 FAIL
+  check_rtl.py selftest      negative test：拿 quad16_dp、quad16_sp 的 Verilog 改成錯的，每一種都要 FAIL，而且只有該項 FAIL。
+                             有修正前的 Verilog（.work/p5b/before-fix/verilog/）時，五份也都要因為 TLToAXI4 那一項 FAIL
 數量都是由 TestHarness 往下逐層數實例得到的整個 SoC 的總數，所以檔案存在但沒有用到的模組不會被算進去。64x64 只讀文字，不編譯也不模擬。
 沒有在這裡核對、要在執行時檢查的：DMA 有沒有真的走 L2 別名（monitor 看位址 bit 36）、AXI port 和通道的對應（記憶體模型）。"""
 import re, sys
@@ -9,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CHIPYARD = ROOT / ".work/p5b/soc/chipyard"
+BEFORE = ROOT / ".work/p5b/before-fix/verilog"          # 修 TLToAXI4（D20）之前的五份 Verilog
 #            tile, 陣列邊長, 雙 port
 CONFIGS = {"quad16_dp": (4, 16, True), "quad16_sp": (4, 16, False), "one64_dp": (1, 64, True), "quad64_dp": (4, 64, True), "quad64_sp": (4, 64, False)}
 # §3.6 寫死的值；「同時追蹤的 mvin」是 N ÷ D + 1，計畫寫的 3 是 64x64
@@ -16,14 +18,29 @@ N, Q, CHANNELS, L2_BANKS, BUS_BITS, CHANNEL_BITS, AXI_ID_BITS = 128, 6, 16, 8, 5
 CAPACITY_KIB = {16: (32, 16), 64: (512, 256)}
 
 
-def load(short):
+def generated(short):
+    return CHIPYARD / "sims/verilator/generated-src/chipyard.harness.TestHarness.ArchExploreMulti{}Config".format("".join(w.capitalize() for w in short.split("_")))
+
+
+def load(short, top=None):
     """回傳 {檔名: 去掉註解的內容}：模擬器會用到的 Verilog，加上測試程式用的標頭檔。"""
-    name = "ArchExploreMulti" + "".join(w.capitalize() for w in short.split("_")) + "Config"
-    top = CHIPYARD / f"sims/verilator/generated-src/chipyard.harness.TestHarness.{name}"
+    top = top or generated(short)
     files = [Path(l) for l in (top / "sim_files.common.f").read_text().split()]
     src = {f.name: re.sub(r"[ \t]*//.*", "", (top / "gen-collateral" / f.name).read_text()) for f in files if f.suffix in (".sv", ".v")}
     src["header"] = (CHIPYARD / f"generators/gemmini/software/gemmini-rocc-tests/include/gemmini_params_multi_{short}.h").read_text()
     return src
+
+
+def b_delay_next(text):
+    """由 TLToAXI4 的 Verilog 算出寫入回覆等不到時，b_delay 由 0～7 各會變成多少。上游是 1～7、0（繞回去，寫入可能一直輪不到）；修正後是 1～7、7。
+    仲裁的其他部分和上游不同時也算讀不到（ValueError）。"""
+    one = lambda p: (lambda v: v[0] if len(v) == 1 else (_ for _ in ()).throw(ValueError(p[:20])))(re.findall(p, text))
+    text = text.replace("~(&b_delay)", "b_delay != 3'h7")                # 同一件事，firtool 有兩種寫法
+    if one(r"wire\s+r_wins = (.*?);") != "auto_out_r_valid & b_delay != 3'h7 | r_holds_d": raise ValueError("r_wins 和上游不同")
+    e = one(r"\bb_delay <= auto_out_b_valid & ~nodeOut_b_ready \? (.*?) : 3'h0;")
+    e = re.sub(r"\{2'h0, (.*?)\}", r"(\1)", e); e = re.sub(r"3'h(\d)", r"\1", e)
+    if not re.fullmatch(r"(b_delay|[ ()+0-7]|!=)+", e): raise ValueError(f"看不懂 {e}")
+    return [eval(e, {}, {"b_delay": i}) % 8 for i in range(8)]
 
 
 class Design:
@@ -97,6 +114,8 @@ def check(short, src):
     item("每個通道：bits、AXI ID bits、Hz、bytes、起點", {(str(CHANNEL_BITS), str(AXI_ID_BITS), "1000000000", str(256 << 20), str(0x80000000))},
          lambda: {tuple(p[k] for k in ("DATA_BITS", "ID_BITS", "CLOCK_HZ", "MEM_SIZE", "MEM_BASE")) for p in params()})
     item("各匯流排的時脈來源", {"uncore"}, lambda: set(re.findall(r"assign auto_clock_group_combiner_out_member_allClocks_\w+_clock =\s*auto_clock_group_combiner_in_member_allClocks_(\w+)_clock;", d.body["ClockGroupCombiner"])))
+    item("TLToAXI4：個數、寫入回覆等到第 7 個 cycle 之後計數停住（D20）", (CHANNELS, {(1, 2, 3, 4, 5, 6, 7, 7)}),
+         lambda: (d.total(H, r"TLToAXI4(_\d+)?"), {tuple(b_delay_next(d.body[m])) for m in d.modules(H, r"TLToAXI4(_\d+)?")}))
     h = dict(re.findall(r"^#define (\w+) (\d+)$", src["header"], re.M))
     item("標頭檔的 DIM、BANK_NUM、BANK_ROWS、ACC_ROWS、MAX_BYTES", (dim, 4, spad_kib * 256 // dim, acc_kib * 256 // dim, 64), lambda: tuple(int(h[k]) for k in ("DIM", "BANK_NUM", "BANK_ROWS", "ACC_ROWS", "MAX_BYTES")))
     return out
@@ -136,6 +155,9 @@ def selftest():
         ("只有 3 個 tile", sub("DigitalTop.sv", r"^  TilePRCIDomain (tile_prci_domain_3 \()", r"  Removed \1", 1), ["tile（"]),
         ("scratchpad 大一倍", sub("mem.sv", r"\[8:0\]( +[RW]0_addr)", r"[9:0]\1", 2), ["scratchpad：bank 數"]),
         ("記憶體匯流排用另一個時脈", sub("ClockGroupCombiner.sv", r"(allClocks_mbus_0_clock =\s*auto_clock_group_combiner_in_member_allClocks_)uncore_clock", r"\1mbus_0_clock", 1), ["各匯流排的時脈來源"]),
+        ("只有一個 TLToAXI4 沒有修", sub("TLToAXI4_7.sv", r"(b_delay <= auto_out_b_valid & ~nodeOut_b_ready \? ).*?( : 3'h0;)", r"\1b_delay + 3'h1\2", 1), ["TLToAXI4"]),
+        ("TLToAXI4 的計數停在 6", {k: re.sub(r"(b_delay <= auto_out_b_valid & ~nodeOut_b_ready \? ).*?( : 3'h0;)", r"\1b_delay + {2'h0, b_delay != 3'h6}\2", v) for k, v in dp.items() if k.startswith("TLToAXI4")}, ["TLToAXI4"]),
+        ("TLToAXI4 不管一筆讀取有沒有送完", sub("TLToAXI4.sv", r"(wire +r_wins = .*?) \| r_holds_d;", r"\1;", 1), ["TLToAXI4"]),
         ("標頭檔是別的陣列大小", sub("header", r"^#define DIM 16$", "#define DIM 64", 1), ["標頭檔"])]
     for name, change, want in cases:
         got = report("quad16_dp", dp | change, quiet=True)
@@ -143,6 +165,10 @@ def selftest():
         bad += not ok; print("PASS" if ok else "FAIL", f"{name}：{'全部符合' if not got else '判為 FAIL，不符的是 ' + '、'.join(got)}", flush=True)
     got = report("one64_dp", dp, quiet=True); ok = {g.split("（")[0].split("：")[0] for g in got} >= {"tile", "每個 Gemmini 的 PE", "同時追蹤的 mvin"}      # 拿錯設定
     bad += not ok; print("PASS" if ok else "FAIL", f"把 quad16_dp 當成 one64_dp：{len(got)} 項不符")
+    for short in CONFIGS:                                    # 修 TLToAXI4 之前真的產生過的 Verilog
+        if not (BEFORE / short).exists(): print(f"略過  {short} 修正前的 Verilog：沒有 {(BEFORE / short).relative_to(ROOT)}"); continue
+        got = report(short, load(short, BEFORE / short), quiet=True); ok = len(got) == 1 and got[0].startswith("TLToAXI4"); bad += not ok
+        print("PASS" if ok else "FAIL", f"{short} 修正前的 Verilog：{'判為 FAIL，不符的是 ' + '、'.join(got) if got else '全部符合'}", flush=True)
     print("全部 PASS" if not bad else f"{bad} 項 FAIL"); return bad
 
 

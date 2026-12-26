@@ -4,8 +4,8 @@
 用法（.work/p4d/onnxim/venv/bin/python）：
   predict.py selftest   公式的測試，不模擬
   predict.py small      4 個 16x16 縮小版 → .work/p5b/predict/predictions_q16.csv。只用來找問題，不固定；D 沒有模型值
-  predict.py make       步驟 3：64x64 的正式預測 → predictions.csv。步驟 1 沒有開放（run.py 的 OPEN_64），而且 D 的模型值還沒寫，現在一律拒絕
-  predict.py freeze     步驟 3：把預測、程式、RTL 清單、模擬器與兩節條件文字的 SHA-256 寫進 frozen.sha256。之後要 commit 並 push 才能量
+  predict.py make       步驟 3：64x64 的正式預測 → predictions.csv。D 的模型值還沒寫，現在一律拒絕
+  predict.py freeze     步驟 3：把預測、程式、ELF、RTL 清單、模擬器與兩節條件文字的 SHA-256 寫進 frozen.sha256。之後要 commit 並 push 才能量
 """
 import json, sys
 from fractions import Fraction
@@ -18,8 +18,7 @@ EXTRA = 34                                         # 一筆讀取在記憶體模
 HBM2_LATENCY = 25                                  # M2：4 個陣列連續讀取時 HBM2 模型自己的延遲（§3.6「記憶體模型分兩層」）
 SMALL = c.W / "predict/predictions_q16.csv"
 POINTS = {"quad16_dp": [(a, m) for a in ("A1", "A4", "AI1", "AI4") for m in ("m1_l50", "m1_l100", "m1_l200", "m2")] + [(a, "m2") for a in ("B1", "B4", "C1", "C4", "D2", "D1", "D0")] + [(t, "m1_l50") for t in c.STEP1_T],
-          "one64_dp": [(t, "m1_l50") for t in c.STEP4_T] + [("A1", m) for m in c.MEMORIES] + [("B1", "m2"), ("C1", "m2")],
-          "quad64_dp": [("A4", m) for m in ("m1_l50", "m1_l100", "m2")] + [(a, "m2") for a in ("B4", "C4", "D2", "D1", "D0")]}
+          **c.POINTS_64}
 
 
 def supply(memory, row_bytes):
@@ -68,20 +67,20 @@ def small():
 
 
 def make():
-    if not run.OPEN_64: raise run.Refused("步驟 1 還沒有全部通過，不產生 64x64 的正式預測")
     if (c.HERE / "predictions.csv").exists(): raise run.Refused("predictions.csv 已經固定，不可以覆蓋；要重新固定時另存 predictions2.csv（§8.3）")
     raise run.Refused("D2、D1 的模型值還沒寫：要用語言模型模式、向量單元不花時間、和 RTL 相同的通道與位址，重疊與不重疊各一種 Simulator。寫好才可以固定")
 
 
 def freeze():
-    if not run.OPEN_64: raise run.Refused("步驟 1 還沒有全部通過，不固定預測")
     if (c.ROOT / c.FROZEN).exists(): raise run.Refused("frozen.sha256 已經存在，不可以覆蓋")
-    want = {(conf, *p) for conf in ("one64_dp", "quad64_dp") for p in POINTS[conf]}; rows = c.predictions(c.HERE / "predictions.csv")
-    if set(rows) != want or any(not r["model_cycles"] for r in rows.values() if r["case"][0] in "BCDT" and r["case"] != "D0"): raise run.Refused("predictions.csv 不完整")
+    want, path = {(conf, *p) for conf, points in c.POINTS_64.items() for p in points}, c.HERE / "predictions.csv"
+    if e := c.missing_predictions(path): raise run.Refused("；".join(e))
+    if set(c.predictions(path)) != want: raise run.Refused("predictions.csv 有不該有的點")
     code = sorted(c.rel(f) for f in c.HERE.rglob("*") if f.suffix in (".py", ".sh", ".sv", ".v", ".scala", ".c", ".cc", ".S", ".ld", ".patch", ".txt"))
     rtl = [f".work/p5b/rtl/{x}.sha256" for x in ("one64_dp", "quad64_dp", "quad64_sp")]
     sims = sorted(c.rel(f) for f in (c.W / "sim").glob("*/sim.json"))        # 模擬器的 SHA-256 記在 sim.json
-    names = [c.PREDICTIONS, "arch-explore/rtl-multi/fit.csv", "arch-explore/rtl-multi/fit_ops.csv", *code, *rtl, *sims, *c.SECTIONS]
+    need = [n for n in c.must_freeze() if n not in c.SECTIONS]
+    names = [*need, *(n for n in (*code, *rtl, *sims) if n not in need), *c.SECTIONS]
     (c.ROOT / c.FROZEN).write_text("".join(f"{c.frozen_hash(c.ROOT, n)}  {n}\n" for n in names)); print(f"{c.FROZEN}：{len(names)} 項。commit 並 push 之後才能量"); return True
 
 

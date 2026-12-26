@@ -51,7 +51,7 @@ def split_case(case):
     """案例 → (ELF 的名稱, 同時工作的陣列數)。"""
     if case in FOUR: return case, 4
     if re.fullmatch(r"T_\d+x\d+x\d+", case): return case, 1
-    if m := re.fullmatch(r"(AI|A|B|C)([14])", case): return m[1], int(m[2])
+    if m := re.fullmatch(r"(AI|A|B|C)([14])|(ACHK)(1)", case): return m[1] or m[3], int(m[2] or m[4])      # ACHK1 給只有 1 個陣列的 one64_dp
     raise ValueError(f"不認得的案例 {case}")
 
 
@@ -121,7 +121,7 @@ def has_cycles(prefix):
     """功能測試的輸出裡有沒有 cycle 數。回傳錯誤清單。"""
     p, e = str(prefix), []
     if bad := [l for l in Path(p + ".log").read_text(errors="replace").splitlines() if not any(q.fullmatch(l) for q in QUIET)]: e.append(f"功能測試的 .log 有不准出現的行，共 {len(bad)} 行")
-    if Path(p + ".stall").exists(): e.append("功能測試不可以有 .stall")
+    e += [f"功能測試不可以有 {x}" for x in (".stall", ".trace") if Path(p + x).exists()]
     for ext, pat in ((".rd", re.compile(r"\d+ - [0-9a-f]+ \d+ -")), (".wr", re.compile(r"\d+ (- [0-9a-f]+ [0-9a-f]+ [0-9a-f]+|ack -)"))):
         if Path(p + ext).exists():
             with open(p + ext) as f:
@@ -416,19 +416,39 @@ def frozen_hash(root, name):
 FROZEN = "arch-explore/rtl-multi/frozen.sha256"
 PREDICTIONS = "arch-explore/rtl-multi/predictions.csv"
 SECTIONS = ("project-plan.md#3.6", "arch-explore/rtl-multi/README.md#量測前已經看過的數字")
+# 會影響結果或判斷的程式。predict.py freeze 會列這個目錄的全部程式，這裡是少了就不准量的
+PROGRAMS = tuple("arch-explore/rtl-multi/" + n for n in ("ArchExploreMultiConfigs.scala", "build_rtl.sh", "cases.py", "check.py", "check_rtl.py", "dma_monitor.sv", "memory/build.sh", "memory/p5b_mem.cc", "memory/p5b_simdram.v",
+           "onnxim_rtl.py", "patches/rtl-addresses.patch", "patches/rtl-channel-map.patch", "patches/tltoaxi4-b-delay.patch", "predict.py", "run.py", "simulate.py", "sw/build.sh", "sw/crt.S", "sw/p5b.c", "sw/p5b.ld", "sw/t1.c"))
+
+
+def must_freeze():
+    """frozen.sha256 至少要有的項目。4 個 64x64 的模擬器要等步驟 4 通過才編譯，固定時還沒有，所以只列 RTL 清單；run.py 會確認模擬器是用它編的。"""
+    elf = sorted({f".work/p5b/elf/{config_of(conf)['group']}/{split_case(case)[0]}.elf" for conf, points in POINTS_64.items() for case, _ in points})
+    return [PREDICTIONS, "arch-explore/rtl-multi/fit.csv", "arch-explore/rtl-multi/fit_ops.csv", *PROGRAMS, *(f".work/p5b/rtl/{x}.sha256" for x in ("one64_dp", "quad64_dp", "quad64_sp")), ".work/p5b/sim/one64_dp_modal/sim.json", *elf, *SECTIONS]
+
+
+def missing_predictions(path):
+    """64x64 每一個要預測的點都要有一列，而且有數字：A 是資料供應，其餘是模型 cycle 數。D0 只列出，模型沒有對應，有那一列就好。"""
+    try: rows = predictions(path)
+    except KeyError: return ["predictions.csv 的欄位不對"]
+    def good(conf, case, memory):
+        r = rows.get((conf, case, memory)); v = r and r.get("supply_bytes_per_cycle" if split_case(case)[0] == "A" else "model_cycles")
+        return r is not None and (case == "D0" or bool(re.fullmatch(r"\d+(\.\d+)?", v or "")) and float(v) > 0)
+    bad = [f"{conf} {case} {m}" for conf, points in POINTS_64.items() for case, m in points if not good(conf, case, m)]
+    return [f"predictions.csv 少了 {len(bad)} 點的預測：{'、'.join(bad[:3])}{'…' if len(bad) > 3 else ''}"] if bad else []
 
 
 def frozen_errors(root=ROOT):
-    """frozen.sha256 列的每一項都要和現在相同，而且一定要有預測、步驟 0 的兩個 CSV 與兩節條件文字。"""
+    """frozen.sha256 列的每一項都要和現在相同，must_freeze() 的每一項都要列，而且預測要完整。"""
     f = Path(root) / FROZEN
     if not f.exists(): return ["還沒有固定預測（沒有 frozen.sha256）"]
     rows = [l.split("  ", 1) for l in f.read_text().splitlines() if l]
-    e = [f"frozen.sha256 沒有 {n}" for n in (PREDICTIONS, "arch-explore/rtl-multi/fit.csv", "arch-explore/rtl-multi/fit_ops.csv", *SECTIONS) if n not in {r[1] for r in rows}]
+    e = [f"frozen.sha256 沒有 {n}" for n in must_freeze() if n not in {r[1] for r in rows}]
     for h, n in rows:
         try: good = frozen_hash(Path(root), n) == h
         except (OSError, ValueError): good = False
         if not good: e.append(f"{n} 的 SHA-256 和固定時不同")
-    return e
+    return e + missing_predictions(Path(root) / PREDICTIONS)
 
 
 def push_state(root=ROOT):
@@ -505,10 +525,10 @@ def condition_of(config, case, memory):
     return {"B1": "3;6", "C1": "3;6", "B4": "5;6", "C4": "5;6", "D2": "5;7", "D1": "7"}.get(case, "") if memory == "m2" else ""
 
 
-def scan(stage, root=None):
-    """一個階段的全部模擬，依檔名排序。有原始輸出但沒有 .log 的（中途失敗）也要列出來。"""
+def scan(stage, root=None, config=""):
+    """一個階段的全部模擬（可以只看一個設定），依檔名排序。有原始輸出但沒有 .log 的（中途失敗）也要列出來。"""
     d = Path(root or RUNS) / stage
-    stems = sorted({f.name.rsplit(".", 1)[0] for f in d.glob("*") if f.suffix in (".log", ".rd", ".wr", ".stall", ".dram")}) if d.exists() else []
+    stems = sorted({f.name.rsplit(".", 1)[0] for f in d.glob(f"{config}*") if f.suffix in (".log", ".rd", ".wr", ".stall", ".dram")}) if d.exists() else []
     out = []
     for s in stems:
         r = check_run(d / s)
@@ -569,6 +589,11 @@ STEP4_T = ("T_64x64x64", "T_128x128x128", "T_128x1024x64")
 TWICE = {"quad16_dp": (("T_32x32x32", "m1_l50"), ("AI4", "m2"), ("B4", "m2"), ("D2", "m2")), "one64_dp": (("T_128x128x128", "m1_l50"),), "quad64_dp": (("A4", "m2"), ("B4", "m2"), ("D2", "m2"))}
 
 
+# 64x64 要先固定預測的點。單 port 的預測和雙 port 相同
+POINTS_64 = {"one64_dp": [(t, "m1_l50") for t in STEP4_T] + [("A1", m) for m in MEMORIES] + [("B1", "m2"), ("C1", "m2")],
+             "quad64_dp": [("A4", m) for m in ("m1_l50", "m1_l100", "m2")] + [(a, "m2") for a in ("B4", "C4", "D2", "D1", "D0")]}
+
+
 def judge_step1(rows, results, layouts):
     """步驟 1 的 cycle 數條件，不含功能測試、negative test 與 Mac 對 Modal。回傳 [(條件, 說明, True／False／None)]，None 是沒有可採計的結果。
     B、C 用兩種 DMA 下限各算一次：①bytes ÷ 64（§3.6 的公式）②讀進 scratchpad 的列數。16x16 一列只有 16 bytes，②才是物理下限。"""
@@ -621,6 +646,19 @@ def judge_64(rows, results, pred):
         out.append((f"6 {c}：4 個陣列 ÷ 1 個陣列，和模型相差 5% 以內", f"{a / b:.4f}，模型 {ma / mb:.4f}" if a and b else "沒有結果", cond6(a, b, ma, mb) if a and b else None))
     out.append(("7 D1 ÷ D2 至少有模型一半的好處", f"{d1 / d2:.4f}，至少 {1 + (apart / over - 1) / 2:.4f}" if d1 and d2 else "沒有結果", cond7(d1, d2, over, apart) if d1 and d2 else None))
     return out
+
+
+def judge_step4(rows, results, pred):
+    """步驟 4 的條件：0～3，只看 1 個 64x64。"""
+    one = lambda v: [x for x in v if x["config"] == "one64_dp"]
+    return [x for x in judge_64(one(rows), one(results), pred) if x[0][0] in "0123" and "quad64" not in x[0]]
+
+
+def step4_errors(root=ROOT):
+    """步驟 4 通過才准執行 4 個 64x64。由 log 重算，不看 CSV。"""
+    pred, res = predictions(Path(root) / PREDICTIONS), scan("measure", config="one64_dp")
+    bad = [what for what, _, ok in judge_step4(measure_rows(res, pred)[0], res, pred) if not ok]
+    return [f"步驟 4 還沒有通過，不可以量 4 個 64x64；沒過或沒有結果的有 {len(bad)} 條，例如「{bad[0]}」"] if bad else []
 
 
 # ---------- 換算成整體時間（§3.6） ----------

@@ -1,7 +1,9 @@
 # P5b：4 個 64x64 Gemmini 的 RTL
 
-> **狀態（2026-12-26）：步驟 0（只用模型）通過。步驟 1（4 個 16x16 的 RTL）沒通過**：B 縮小版的 cycle 數超過下限的 1.10 倍，其餘條件都通過。原因已經查過，要不要進步驟 2 等使用者決定。
-> 64x64 的 RTL 只產生過 Verilog，沒有編譯、沒有模擬。比對位址排列時，用 ONNXim（模型，不是 RTL）跑過 64x64 的 B4、C4。
+> **狀態（2026-12-27）：步驟 0（只用模型）通過。步驟 1（4 個 16x16 的 RTL）沒通過**：B 縮小版的 cycle 數超過下限的 1.10 倍，其餘條件都通過。原因已經查過，使用者決定接受並往下做（D20），判斷不改。
+> **已重跑（D20）：** 修了 rocket-chip 的 `TLToAXI4`（下面「另外看到兩件事」第 2 點），五份 RTL 都改用修正過的版本，步驟 1 全部重跑。每一條的判斷都和修正前相同，B1、B4 的 cycle 數沒有變，沒有觸發 D20 的停止條件。修正前的結果表保留在 `step1_before_fix/`。
+> **步驟 2（1 個 64x64，只做功能測試）通過**：14 個模擬的輸出、位址與搬運量都正確。依規定不輸出 cycle 數，所以 64x64 的速度還沒有任何 RTL 結果。4 個 64x64 只產生過 Verilog，沒有編譯、沒有模擬。
+> 比對位址排列時，用 ONNXim（模型，不是 RTL）跑過 64x64 的 B4、C4。
 
 把 4 個 64x64 的 Gemmini 放進同一個 SoC，用 RTL 模擬回答兩件事：每個陣列能不能持續每 cycle 收 64 bytes；4 個一起工作的 cycle 數和模型（ONNXim）差多少。
 P4d 選 4 個 64x64 的依據都是模型，多陣列的部分沒有 RTL 對照（`project-plan.md` 的 D18）。
@@ -11,7 +13,15 @@ P4d 選 4 個 64x64 的依據都是模型，多陣列的部分沒有 RTL 對照�
 
 ## 結論
 
-**步驟 0 通過（只有模型依據）。步驟 1 沒通過，沒過的是一項：4 個 16x16 做 B 縮小版要 9,604 cycles，上限是 9,574（依列數）或 9,011（依 bytes）。** 步驟 1 用的是 16x16，只用來找問題，不能當成 64x64 的結果。
+**步驟 0 通過（只有模型依據）。步驟 1 沒通過，沒過的是一項：4 個 16x16 做 B 縮小版要 9,604 cycles，上限是 9,574（依列數）或 9,011（依 bytes）。** 步驟 1 用的是 16x16，只用來找問題，不能當成 64x64 的結果。**步驟 2 通過，只證明 1 個 64x64 算得對，不表示夠快。**
+
+| 步驟 1，第 2 次重複的 cycles，HBM2 | 修正 `TLToAXI4` 前 | 修正後 | 結論 |
+|---|---|---|---|
+| B 縮小版，1 個陣列／4 個陣列 | 9,565／9,604 | 9,565／9,604 | 仍然**沒過** |
+| C 縮小版，1 個陣列／4 個陣列 | 10,949／11,238 | 10,949／11,238 | PASS，上限 11,264 |
+| attention 重疊（D2），只列出 | 24,593 | 19,345 | 快 21.3%；之前慢在匯流排的寫入回覆，不在 Gemmini |
+
+其他原本通過的條件，重跑後都仍然通過。接下來是步驟 3（固定並公開預測），還缺的東西列在「步驟 3 之前還缺什麼」。
 
 ### 步驟 0：只用模型，切塊改成 Gemmini 放得下的
 
@@ -54,19 +64,32 @@ P4d 選 4 個 64x64 的依據都是模型，多陣列的部分沒有 RTL 對照�
 
 ### 步驟 1：4 個 16x16 的 RTL
 
-用 Q = 6。數字是第 2 次重複，HBM2 指記憶體模型 M2，scratchpad 沒有特別寫就是雙 port。
+用 Q = 6。數字是第 2 次重複，HBM2 指記憶體模型 M2，scratchpad 沒有特別寫就是雙 port。下表是用修正過 `TLToAXI4` 的 RTL 重跑的結果；表後面找原因的分析與對照實驗是修正前做的，沒有重做。
 
 | 條件（§3.6） | 結果 | 判斷 |
 |---|---|---|
 | 功能測試 | 52 個模擬，輸出、位址、搬運量、DRAM 內容都和 host 算的相同 | PASS |
-| negative test | 23 項植入的錯誤全部判 FAIL，9 個對照組全部 PASS | PASS |
-| Mac 與 Modal 相同 | T 32x32x32、AI4、B4、D2（後三個用 HBM2），原始輸出逐 byte 相同。D2 是驗收 M2 時在 Mac 跑的。複查時加跑 B1、C4 與單 port 的 B4，也相同 | PASS |
+| negative test | 31 項植入的錯誤全部判 FAIL，9 個對照組全部 PASS（其中 7 項是步驟 2 複查後補的，檢查什麼情況不准量 64x64） | PASS |
+| Mac 與 Modal 相同 | T 32x32x32、AI4、B1、B4、C4、D2 與單 port 的 B4（除了 T 都用 HBM2），原始輸出逐 byte 相同 | PASS |
 | 資料供應：int32 載入 accumulator，固定延遲 50，4 個同時 | 每個陣列都是 64.0 bytes/cycle（至少要 57.6） | PASS |
 | B 縮小版不超過下限的 1.10 倍 | B1 是 9,565、B4 是 9,604 | **沒過** |
 | C 縮小版不超過下限的 1.10 倍 | C1 是 10,949、C4 是 11,238，上限 11,264 | PASS，C4 只差 26 cycles |
-| 記憶體模型 M1、M2 與 monitor 的驗收 | M1、M2 的單元測試 40 項符合預期；RTL 錄到的 679,592 筆請求（連續、讀寫混合、隨機）重播給 ONNXim，通道與完成 cycle 全部相同；monitor 的單元測試全部 PASS | PASS |
+| 記憶體模型 M1、M2 與 monitor 的驗收 | M1、M2 的單元測試 40 項符合預期；RTL 錄到的 679,594 筆請求（連續、讀寫混合、隨機）重播給 ONNXim，通道與完成 cycle 全部相同；monitor 的單元測試全部 PASS | PASS |
 
 T 的 4 個形狀（81、200、1,097、4,169 cycles）和 P5a 完全相同。
+
+**修正 `TLToAXI4` 前後：** 量了 32 種組合（另有 4 個重跑），只有下面 6 種的正式值不同，其餘 26 種連 cycle 數都相同，包括全部的 B 與 T、雙 port 的 C，以及 AI4（HBM2）以外的資料載入。
+
+| 第 2 次重複的 cycles，HBM2 | 修正前 | 修正後 | 差距 |
+|---|---|---|---|
+| D2 | 24,593 | 19,345 | −21.3% |
+| D1 | 29,324 | 24,213 | −17.4% |
+| D0 | 36,164 | 28,655 | −20.8% |
+| D2，單 port | 22,861 | 21,356 | −6.6% |
+| C4，單 port | 11,864 | 11,867 | +0.03% |
+| AI4 | 20,938 | 20,936 | −0.01% |
+
+D2 三次重複由 19,151／24,593／27,526 變成 19,314／19,345／19,332，不再差很多；D2、D1 的每一次重複都和下面第 2 點的對照完全相同。
 
 RTL 送出的 1,100,832 個寫入 beat 全部是完整的 64 bytes，所以「只寫一條 line 的一部分」只有記憶體模型的單元測試驗過。之後的案例如果有一列輸出不是 64 bytes 的倍數，要先補一個 RTL 的功能測試。
 
@@ -101,7 +124,7 @@ RTL 送出的 1,100,832 個寫入 beat 全部是完整的 64 bytes，所以「�
 
 B 的模型值比依列數的下限還小，因為模型沒有「每 cycle 只能寫一列」的限制；64x64 一列剛好 64 bytes，沒有這個差別。D 縮小版還沒有模型值。
 
-**單 port 比雙 port**（HBM2，只列出）：B4 慢 10.2%（10,579）、C4 慢 5.6%（11,864）。D2 反而快 7.0%（22,861 對 24,593），但 D2 用 HBM2 時每次重複差很多（見下面第 2 點），這個比較不能用。
+**單 port 比雙 port**（HBM2，只列出）：B4 慢 10.2%（10,579）、C4 慢 5.6%（11,864）。D2 慢 10.4%（21,356 對 19,345）。修正 `TLToAXI4` 之前 D2 看起來反而快 7.0%，是寫入回覆的等待造成的（見下面第 2 點），不能用。
 
 **另外看到兩件事，會影響步驟 5。兩件都發生在匯流排把回覆送回陣列的路上，不是 HBM2 慢：**
 
@@ -116,7 +139,7 @@ B 的模型值比依列數的下限還小，因為模型沒有「每 cycle 只�
 - 以上由請求紀錄與通道的計數得到，沒有改匯流排做對照。
 - **對 64x64 的影響（推測，要量）：** 匯流排與通道相同，所以 A4 用 HBM2 可能也不到 57.6。§3.6 寫的「N 改成 256」對這個原因可能沒有用，要先看匯流排與通道的緩衝和仲裁。ONNXim 的匯流排模型沒有這種等待。
 
-**2. D2、D1 的寫入回覆要等很久，所以比較慢，而且每次重複差很多。** 原因是匯流排轉 AXI 的電路（rocket-chip 的 `TLToAXI4`，`tilelink/ToAXI4.scala` 216～228 行），固定延遲的記憶體也一樣：
+**2. 修正前，D2、D1 的寫入回覆要等很久，所以比較慢，而且每次重複差很多（已修正，D20）。** 原因是匯流排轉 AXI 的電路（rocket-chip 的 `TLToAXI4`，`tilelink/ToAXI4.scala` 216～228 行），固定延遲的記憶體也一樣：
 
 - 讀取回覆優先。寫入回覆每等 8 個 cycles 才輪到 1 個 cycle；那個 cycle 匯流排剛好不能收，計數就回到 0 重新等，所以可能一直輪不到。
 - HBM2 時，寫入在 DRAM 裡最長約 330 cycles，做完之後等匯流排收走卻是中位 1,151、最長 11,012 cycles。D2 要等 S 寫完才能做第二段，所以整體跟著變慢。
@@ -131,38 +154,86 @@ B 的模型值比依列數的下限還小，因為模型沒有「每 cycle 只�
 | C4，HBM2 | 11,636／11,238／11,160 | 完全相同 |
 
 - 所以 B4 沒過和這件事無關。對照只改 Verilator 產生的 C++ 裡的這個計數，不改正式的 RTL 與模擬器，不參與判定。D2 固定延遲 50 的「原本」取自 negative test 的對照組，不在 `measurements.csv`。
+- **修正後的限制：** 寫入回覆的等待有了上限，但反過來，讀取回覆在特定情況下會一直輪不到：匯流排每 8 個 cycles 以上才收一次，而且同一個通道的寫入回覆一直沒有斷。修正前只在固定每 8、16 個 cycles 收一次時會這樣，修正後 8 個 cycles 以上試過的間隔都會。這是複查者單獨模擬一個 `TLToAXI4` 看到的，`tltoaxi4_test.py` 沒有測這個情況。步驟 1 的 36 個量測都沒有發生，讀取延遲最長 1,121 cycles（修正前 1,052）。步驟 4、5 要另外看讀取延遲的最大值，突然變成幾千 cycles 時先查這裡；寫入很多的工作也要特別看。
 - **對 64x64 的影響（推測，要量）：** 16x16 的 int8 每 cycle 只能收 16 bytes，匯流排大部分時間都不能收，才容易一直輪不到；64x64 一列剛好 64 bytes，影響可能小很多。
+
+### 步驟 2：1 個 64x64 的功能測試
+
+只回答「算得對不對」。輸出裡沒有任何 cycle 數，要等步驟 3 固定並公開預測之後才能量。
+
+| 檢查 | 結果 | 判斷 |
+|---|---|---|
+| 編譯前，先在 Modal 重跑 P5a 已公開的 64x64 | 6 點：矩陣乘法 64x64x64、128x128x128、128x1024x64 是 273、728、2,262 cycles；卷積 `syn_5x5`、`r50_l1_3x3`、`r50_conv1` 是 13,854、9,406、10,065。都和公開值相同，log 去掉路徑與執行時間後也逐字相同 | PASS |
+| 由 Verilog 核對參數 | `one64_dp`、`quad64_dp`、`quad64_sp` 各 21 項 | PASS |
+| monitor 的接線，Verilator lint | 三份都沒有錯誤，monitor 沒有警告；故意接錯一個訊號名稱時會報錯 | PASS |
+| 功能測試，固定延遲 50 與 HBM2 各一次 | 14 個模擬：A 分兩半載入再全部寫回（`ACHK1`）、A1、B1、C1，以及 T 的 3 個形狀。輸出逐元素相同；A、B、C 另外比對讀取位址、搬運量與 DRAM 內容 | PASS |
+| negative test | 7 項植入的錯誤都判 FAIL：漏一塊、陣列沒有工作、DMA 沒有走 L2 別名、最後一塊由 CPU 寫、期望值改 1 bit（B1、`ACHK1` 各一項）、輸出裡有 cycle 數；2 個對照組 PASS | PASS |
+
+- attention 沒有做：案例定義固定要 4 個陣列，沒有 1 個陣列的版本。64x64 的 attention 要到步驟 5 才第一次測。
+- T 的 DMA 照 P5a 經過 L2，由 CPU 逐元素比對，沒有 monitor 的紀錄，所以不檢查位址與搬運量。輸出也沒有另外存檔，事後不能由原始輸出重算，證據比 A、B、C 弱；複查者只確認了期望值正確、log 寫 PASS。
+- 複查者另寫程式，由 ELF 裡的輸入自己算期望值，A、B、C 的 8 個模擬在輸出、DRAM 內容、位址與搬運量上全部相符。
+- **執行時間沒有完全藏住。** 輸出檔與 log 沒有 cycle 數，但 Modal 後台看得到每次執行的開始與停止時間、費用，本機的檔案時間原本也看得出來。執行的人與複查者都回報沒有拿來推算。存檔的檔案時間已改成同一個固定值，之後的 64x64 功能測試由 `run.py` 自動改；後台的紀錄改不掉，所以步驟 4 之前，查費用只看總額，功能測試用 `run.py batch` 合併成一次執行。
+- 寫入的 beat 仍然全部是完整的 64 bytes，「只寫一條 line 的一部分」還是只有記憶體模型的單元測試驗過。
+- 第一次執行時，`ACHK` 用了 4 個陣列的案例名稱，測試程式拒絕執行。改名 `ACHK1` 後補跑，RTL 與測試程式都沒有改；`run.py` 現在會先擋下這種組合。
+
+### 步驟 3 之前還缺什麼
+
+步驟 3 是固定並公開預測，之後才能看 64x64 的 cycle 數。A、B、C、T 的預測已經有公式或模型可以產生，attention（D2、D1）還沒有：
+
+1. **attention 的 ONNXim 模型值。** `onnxim_rtl.py` 的 `simulate()` 只會跑矩陣乘法。要改用語言模型模式跑 4 個使用者、context 1,024、每塊 512，向量單元放寬到幾乎不花時間（RTL 沒有 softmax）。
+   - D2（重疊）可以用現有的 Simulator；D1（不重疊）要加上 `arch-params/patches/negative/attention-one-sequence.patch` 另外編。兩種各要一份「和 RTL 相同的通道」與一份「原本的雜湊」。
+2. **attention 的位址比對。** `cases.py` 已經把 Q、K、V、輸出的位址寫進 `layout.json`（名稱 `u0`～`u3`），但從來沒有送進 ONNXim，也沒有和 ONNXim 比對過。已知要處理的：
+   - `rtl-addresses.patch` 只改了矩陣乘法的 weight 順序，沒有改 `Attention.cc`。RTL 的 K 是一塊一塊轉置後連續存放，ONNXim 照 context 的順序讀。一塊佔的範圍應該相同，但先後不同（由程式碼推測，還沒有跑）。
+   - 運算名稱要對得上 `u0`～`u3`，否則找不到位址。
+   - S 在模型裡不寫回記憶體，RTL 會寫出再讀回，比對時要分開列；cycle 數另加 1,024（§3.6）。
+   - D1 是 4 個陣列合做一個使用者。模型把哪個 head 分給哪個陣列還沒有確認，可能只能比對 4 個陣列合起來的位址。
+   - 和 B、C 一樣要有 negative test：兩個使用者的 K 對調、輸出差 64 bytes，都要判 FAIL。
+3. **先用 16x16 試一次。** D2、D1 縮小版已經有 RTL 的值（19,345、24,213），可以先看模型差多少。這不是盲測，也不當成通過條件，只用來找模型或位址的錯。
+4. **寫 `predict.py make`**，產生全部 17 點。之後 `freeze`、commit、push，再用 `run.py gate` 確認 `one64_dp` 可以量、`quad64_dp` 仍被拒絕。
+5. **固定之後就不能再改程式**，否則雜湊不符，全部不能量。所以下面這些要在固定之前改好：
+   - `run.py` 還沒有步驟 4、5 要跑的清單。
+   - `run.py` 的 `FUNC_64` 與 `build_rtl.sh` 寫死拒絕 4 個 64x64，要改成「步驟 4 通過才開放」，可以用 `check.py` 的 `step4_errors()`。
+   - Modal 的腳本也拒絕 64x64 的量測與 4 個 64x64。它在 `.work/`，不在固定的清單裡，但步驟 4、5 之前要改。
+   - Q = 12（D19）要改 `build_rtl.sh` 與 SoC 設定，兩個都在固定的清單裡，所以要先寫好，或等步驟 5 做完再另外固定一次。
+6. 固定之後，也不可以重新編譯 1 個 64x64 的模擬器或測試程式；雜湊不同就不採計。
+
+步驟 5 之前另外要記得：64x64 的 attention 還沒有做過功能測試；「只寫一條 line 的一部分」還是沒有 RTL 的功能測試。
 
 ## 設定摘要
 
 每個 tile 是 1 個 Rocket CPU 加 1 個 64x64 Gemmini（scratchpad 512 KiB、accumulator 256 KiB），共 4 個；DMA 與系統匯流排 64 bytes/cycle；16 個 32 bytes 的記憶體通道，對應 2 個 HBM2 stack。
-Gemmini 的 DMA 用 DRAM 的另一組位址繞過 L2，不維持快取一致性，由軟體規則保證正確。Gemmini 原始碼不改。
+Gemmini 的 DMA 用 DRAM 的另一組位址繞過 L2，不維持快取一致性，由軟體規則保證正確。Gemmini 原始碼不改；rocket-chip 只改 `TLToAXI4` 的一行：寫入回覆等到第 7 個 cycle 之後，計數停住，直到送出（D20）。
 scratchpad 用雙 port（讀、寫各一個），不是上游預設的單 port：單 port 時，邊載入邊運算會互相卡住。單 port 也建一份，只列出差多少。
 
 ## 檔案
 
 | 檔案 | 用途 | 狀態 |
 |---|---|---|
-| `ArchExploreMultiConfigs.scala` | SoC 設定：4 個 16x16、4 個 64x64（雙 port、單 port 各一份）、1 個 64x64（雙 port） | 五份 Verilog 都產生過；只編譯過 16x16 的兩份 |
+| `ArchExploreMultiConfigs.scala` | SoC 設定：4 個 16x16、4 個 64x64（雙 port、單 port 各一份）、1 個 64x64（雙 port） | 五份 Verilog 都產生過；編譯過 16x16 的兩份與 1 個 64x64，4 個 64x64 還沒有編譯 |
 | `fit.py`、`fit.csv`、`fit_ops.csv` | 步驟 0：搜尋 LoopMatmul 放得下、A 與 weight 不同 bank 的切塊，用 ONNXim 重跑 D18 的比較。`fit_test.py` 是它的測試 | 完成 |
-| `build_rtl.sh`、`check_rtl.py` | 在 chipyard 的副本產生 Verilog、編譯模擬器；由 Verilog 核對每個參數，不只看設定檔 | 完成；拒絕編譯 64x64，步驟 2 要改 |
+| `build_rtl.sh`、`check_rtl.py` | 在 chipyard 的副本套用 patch、產生 Verilog、編譯模擬器；由 Verilog 核對每個參數與 `TLToAXI4` 的修正，不只看設定檔 | 完成；拒絕編譯 4 個 64x64，步驟 4 通過才開放 |
 | `memory/` | 模擬用的記憶體：固定延遲（M1）、ONNXim 的 HBM2 模型（M2）。`test.py` 是單元測試，`accept_m2.py` 用 RTL 錄的請求驗收 M2 | 完成 |
 | `patches/rtl-channel-map.patch`、`patches/rtl-addresses.patch`、`onnxim_rtl.py`、`tools/` | 讓 ONNXim 和 RTL 用相同的記憶體通道與位址；編譯、重播、比對位址、算模型值 | 完成；attention 還沒有 |
+| `patches/tltoaxi4-b-delay.patch` | rocket-chip 的 `TLToAXI4`：寫入回覆一定輪得到（D20）。`tltoaxi4_test.py`、`.cc` 是單元測試，修正前後各模擬一次 | 完成 |
 | `patches/tag-queue-entries.patch` | 讓 tag queue 筆數（Q）可由外層設定，預設值維持 6 | 待寫（D19） |
 | `sw/` | 多核心啟動碼、barrier、測試程式（A、B、C、D、T，見 §3.6）；`rand_dma.c` 只給 M2 的驗收用 | 完成 |
 | `dma_monitor.sv` | 接在每個 Gemmini 的 DMA 上，記錄讀寫、scratchpad 被擋住的 cycles；只看訊號，不改變 RTL 行為。`dma_monitor_test.py`、`.sv` 是單元測試 | 完成 |
 | `cases.py` | 案例清單、輸入資料、期望值；容量、bank 與 20-bit 累加溢位的檢查 | 完成 |
-| `run.py`、`simulate.py` | 在 Mac 或 Modal 執行、收 log；還沒 commit 並 push 預測就拒絕量 64x64 | 完成；目前一律拒絕 64x64 |
+| `run.py`、`simulate.py` | 在 Mac 或 Modal 執行、收 log；預測不完整、固定的清單少了 RTL／模擬器／程式、還沒 commit 並 push，都拒絕量 64x64；4 個 64x64 另外要步驟 4 已通過。64x64 的功能測試輸出裡只要有 cycle 數，就整份刪掉 | 完成；64x64 目前只准 `one64_dp` 的功能測試 |
 | `check.py`、`check_test.py` | 由 log 重算結果，依 §3.6 判斷，並換算成整體時間；`check_test.py` 是它的測試 | 完成 |
 | `negative.py` | negative test | 完成 |
-| `functional.csv`、`measurements.csv`、`supply.csv`、`negative_tests.csv` | 結果 | 步驟 1（16x16） |
+| `functional.csv`、`measurements.csv`、`supply.csv`、`negative_tests.csv` | 結果 | 步驟 1 完成（修正 `TLToAXI4` 之後重跑的）；`functional.csv`、`negative_tests.csv` 含步驟 2 |
+| `step1_before_fix/` | 修正 `TLToAXI4` 之前的步驟 1 結果，不再修改 | 完成 |
 | `predict.py` | 量測前固定的預測 | 只有 16x16 的公式與 B、C；64x64 的正式預測（含 attention）待寫 |
 | `predictions.csv`、`frozen.sha256`、`overall.csv` | 預測、固定的 SHA-256、換算的整體時間 | 待產生 |
 
 ## 目錄
 
 - `.work/p5b/`：下載、編譯產物、log，不進版控。`soc/`、`memory/`、`sw/`、`plan/` 是規劃時的試建，不是正式結果；`plan/` 是 §3.6 選定的組合的試建；`review/`、`fix/` 是複查與修正時的試驗。
+- 修正 `TLToAXI4` 之前的步驟 1：log 在 `runs-before-fix/`，當時的 Verilog、ELF、模擬器與 `runs-mac/`、`m2/`、`negative/` 在 `before-fix/`。上面找原因的分析引用的是這些。`tltoaxi4/` 是修正的單元測試。
+- 重跑步驟 1 的執行紀錄在 `step1-rerun/`，`compare_before.py` 列出修正前後每一點的差距與 D20 的停止條件。
 - 步驟 1：`runs/` 是正式的 log，`runs-mac/` 是 Mac 對照，`m2/` 是 M2 的驗收，`negative/` 是植入錯誤的 log，`step1/diag/`、`step1/busdiag/` 是找原因的對照實驗（程式與 log；後者是上面「匯流排」那兩點），`step1/before-review/` 是依複查意見修改之前的 README、程式與 CSV，`step1/after-review/` 是修改後重跑檢查的輸出，`step1-review-tech/`、`step1-review-method/` 是兩位複查者的程式與 log，`step1/interfaces.md` 是各程式之間的介面。
+- 步驟 2：功能測試的 log 也在 `runs/func/`，植入錯誤的在 `negative/one64/`，lint、執行紀錄與改之前的程式在 `step2/`，P5a 的 64x64 重跑在 `step2-p5a64/`，複查者的程式在 `step2-review/`，收尾時的測試輸出與改之前的檔案在 `step2-final/`。
 - P3、P4、P5a 的檔案與 `.work/gemmini/` 只讀，不修改。
 
 ## 使用方式
@@ -182,13 +253,24 @@ $P arch-explore/rtl-multi/fit.py report      # 先檢查，再印比值與 1.10 
 cd arch-explore/rtl-multi; P=../../.work/p4d/onnxim/venv/bin/python
 memory/build.sh ../../.work/p5b/memlib/mac && $P memory/test.py      # 記憶體模型與它的測試
 $P dma_monitor_test.py                                             # monitor 的測試
+$P tltoaxi4_test.py                                                # TLToAXI4 修正的測試，約 3 分鐘；先產生 quad16_dp 的 Verilog
 ./build_rtl.sh quad16_dp verilog && ./build_rtl.sh quad16_dp sim   # quad16_sp 相同；編譯約 30 分鐘
-$P cases.py build q16 && sw/build.sh q16 all                       # 測試程式。重編後 ELF 的 SHA-256 會變，要全部重跑
+$P cases.py build q16 && sw/build.sh q16 all                       # 測試程式。原始碼與資料沒有改時，重編後 ELF 的 SHA-256 不變
 $P run.py batch func; $P check.py functional                       # 功能測試，輸出不含 cycle 數
 $P run.py batch measure; $P check.py measure; $P check.py judge    # 量測、寫 CSV、逐條判斷；加 --where modal --runs <目錄> 改在 Modal 跑
 $P negative.py                                                     # negative test，含 9 個模擬，Mac 上約 25 分鐘；--quick 只做不需要模擬器的
 $P check.py selftest; $P predict.py selftest; $P check_rtl.py selftest; $P cases.py selftest      # checker 自己的測試，不需要模擬器
 $P onnxim_rtl.py build; $P memory/accept_m2.py run; $P memory/accept_m2.py check      # M2 的驗收
+```
+
+步驟 2，模擬器在 Modal 編譯（`.work/p5b/step1/modal/`：`pack.sh one64_dp`，再執行 `p5b_modal.py::build`）：
+
+```
+./build_rtl.sh one64_dp check                                      # 由 Verilog 核對參數
+$P cases.py build o64 && sw/build.sh o64 all
+$P run.py gate                                                     # 64x64 現在可不可以量；還沒有預測，所以兩種都會被拒絕
+$P run.py batch func --only one64 --where modal --runs ../../.work/p5b/runs; $P check.py functional
+$P negative.py --one64 --where modal                               # 只換 negative_tests.csv 裡 1 個 64x64 的列
 ```
 
 步驟 0 要重跑又不覆蓋現有結果時，把環境變數 `P5B_STEP0_DIR` 設成另一個目錄，產物與 CSV 都會寫到那裡。

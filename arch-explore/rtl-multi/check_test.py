@@ -295,6 +295,12 @@ def test_conditions():
     r = [x for x in rows() if x["case"] != "D1"]; expect("少跑 D1 不可以當成通過", failed(r, results()) == ["7"])
     r = [x for x in rows() if x["run"] == 1]; expect("沒有重跑一遍不可以當成通過", failed(r, results()) == ["0"])
     r = rows(); next(x for x in r if x["case"] == "B4" and x["run"] == 2).update(runs_identical="no"); expect("重跑不同", failed(r, results()) == ["0"])
+    # 步驟 4：只看 1 個 64x64。4 個 64x64 的結果還沒有、或沒過，都不影響
+    four = lambda r, s: [w.split()[0] for w, _, ok in c.judge_step4(r, s, pred) if not ok]
+    expect(f"步驟 4 剛好過 {four(rows(), results())}", not four(rows(), results()) and not four(rows(B4=99999), results(A4_m2_2=0)) and not four([x for x in rows() if x["config"] == "one64_dp"], results()[:2]))
+    for what, r, s, want in (("沒有任何結果", [], [], None), ("T 差 5 cycles", rows(T_64x64x64=p5a["T_64x64x64"] + 5), results(), ["1"]), ("A1 不到 57.6", rows(), results(A1_m2_0=691199), ["2"]), ("少跑 A1", rows(), results()[2:], ["2", "2"]), ("B1 超過 10%", rows(B1=34101), results(), ["3"]),
+                             ("T 沒有重跑", [x for x in rows() if x["run"] == 1], results(), ["0"])):
+        got = four(r, s); expect(f"步驟 4，{what}：沒過的條件是 {got}", got == want if want else len(got) == 9)
     for conf, case, m, want in (("quad64_dp", "D2", "m2", "5;7"), ("quad64_sp", "D2", "m2", ""), ("quad64_dp", "A4", "m1_l100", ""), ("one64_dp", "A1", "m2", "2"), ("quad64_dp_q12", "B4", "m2", ""), ("quad16_dp", "B4", "m2", "step1"), ("quad64_dp", "D0", "m2", ""), ("quad64_dp", "B4", "m1_l50", "")):
         expect(f"{conf} {case} {m} 屬於條件「{want}」", c.condition_of(conf, case, m) == want)
 
@@ -349,14 +355,20 @@ def repo(top, plan="### 3.6 條件\n文字\n#### 小節\n更多\n## 4. 別的\n"
     a, b = top / "repo", top / "remote.git"; git = lambda *x, d=a: subprocess.run(["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", *x], check=True, capture_output=True, text=True).stdout
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(b)], check=True); subprocess.run(["git", "init", "-q", "-b", "main", str(a)], check=True)
     r = a / "arch-explore/rtl-multi"; r.mkdir(parents=True); (a / "project-plan.md").write_text(plan); (r / "README.md").write_text("# x\n## 量測前已經看過的數字\n1\n")
-    for n in ("predictions.csv", "fit.csv", "fit_ops.csv"): (r / n).write_text(n)
+    for n in c.must_freeze():
+        if n not in c.SECTIONS: (a / n).parent.mkdir(parents=True, exist_ok=True); (a / n).write_text(n)
+    write_predictions(a)
     git("remote", "add", "origin", str(b))
     return a, git
 
 
-def freeze(a):
-    names = [c.PREDICTIONS, "arch-explore/rtl-multi/fit.csv", "arch-explore/rtl-multi/fit_ops.csv", *c.SECTIONS]
-    (a / c.FROZEN).write_text("".join(f"{c.frozen_hash(a, n)}  {n}\n" for n in names))
+def write_predictions(a, model=1000, skip=None, **new):
+    """編造的完整預測。skip：少這一點；new：某個案例的模型值改成別的。"""
+    rows = [dict(config=conf, case=k, memory=m, supply_bytes_per_cycle="64.00" if k[0] == "A" else "", model_cycles="" if k[0] == "A" or k == "D0" else str(new.get(k, model))) for conf, points in c.POINTS_64.items() for k, m in points if (conf, k, m) != skip]
+    c.write_csv(a / c.PREDICTIONS, rows, ["config", "case", "memory", "model_cycles", "supply_bytes_per_cycle"])
+
+
+def freeze(a, skip=None): (a / c.FROZEN).write_text("".join(f"{c.frozen_hash(a, n)}  {n}\n" for n in c.must_freeze() if n != skip))
 
 
 def test_frozen():
@@ -366,19 +378,33 @@ def test_frozen():
         git("add", "-A"); git("commit", "-qm", "1"); expect("遠端還沒有 main", "問不到遠端" in "".join(c.push_state(a)[2]))
         git("push", "-q", "origin", "main"); expect(f"commit 並 push 之後可以量 {c.push_state(a)}", not c.push_state(a)[2])
         (a / "x").write_text("1"); git("add", "-A"); git("commit", "-qm", "2"); expect("之後有別的 commit 沒有 push，不影響", not c.push_state(a)[2])
-        p = a / c.PREDICTIONS; p.write_text("改過"); expect("預測檔改過：雜湊不符", "predictions.csv" in "".join(c.frozen_errors(a))); expect("預測檔改過：沒有 commit", c.push_state(a)[2])
+        p = a / c.PREDICTIONS; write_predictions(a, 1001); expect("預測檔改過：雜湊不符", "predictions.csv" in "".join(c.frozen_errors(a))); expect("預測檔改過：沒有 commit", c.push_state(a)[2])
         freeze(a); git("commit", "-qam", "3"); expect("重新固定並 commit，還沒 push", "還沒有 push" in "".join(c.push_state(a)[2])); git("push", "-q", "origin", "main"); expect("push 之後可以", not c.push_state(a)[2])
         q = a / "project-plan.md"; t = q.read_text(); q.write_text(t.replace("更多", "放寬")); expect("條件文字改過", "3.6" in "".join(c.frozen_errors(a))); q.write_text(t.replace("別的", "其他")); expect("改別節不影響", not c.frozen_errors(a)); q.write_text(t)
         f = a / c.FROZEN; o = f.read_text(); f.write_text("".join(l for l in o.splitlines(keepends=True) if "project-plan" not in l)); expect("frozen.sha256 少一項", "沒有 project-plan" in "".join(c.frozen_errors(a))); f.write_text(o)
         # log 第一行要對得上
-        rtl = a / ".work/p5b/rtl/quad64_dp.sha256"; rtl.parent.mkdir(parents=True); rtl.write_text("rtl")
-        f.write_text(o + f"{c.sha(rtl)}  .work/p5b/rtl/quad64_dp.sha256\n"); git("commit", "-qam", "4"); git("push", "-q", "origin", "main"); c.frozen_state.cache_clear()
+        rtl = a / ".work/p5b/rtl/quad64_dp.sha256"; c.frozen_state.cache_clear()
         commit, when, _ = c.push_state(a); h = dict(config="quad64_dp", predictions_commit=commit, frozen=c.sha(f), rtl=c.sha(rtl), start_utc="2999-01-01T00:00:00+00:00")
         look = lambda **k: "".join(c.check_frozen_header(dict(header={**h, **k}), a))
         expect(f"第一行都對 {look()}", not look())
         for what, k, why in (("開始時間早於 commit", dict(start_utc="2020-01-01T00:00:00+00:00"), "早於"), ("沒有預測的 commit", dict(predictions_commit="-"), "commit"), ("frozen 的雜湊不同", dict(frozen="0"), "不符"), ("RTL 換過", dict(rtl="0"), "RTL")): expect(what, why in look(**k))
-        c.frozen_state.cache_clear(); p.write_text("固定之後改過"); expect(f"固定之後改過預測，已經量的 log 也不採計 {look()}", "SHA-256 和固定時不同" in look()); p.write_text("改過")
+        c.frozen_state.cache_clear(); write_predictions(a, 1002); expect(f"固定之後改過預測，已經量的 log 也不採計 {look()}", "SHA-256 和固定時不同" in look()); write_predictions(a, 1001)
         c.frozen_state.cache_clear(); expect("改回來就可以採計", not look()); c.frozen_state.cache_clear()
+        # 固定的清單少任何一項、預測不完整，都不可以量
+        for n in c.must_freeze(): freeze(a, skip=n); e = c.frozen_errors(a); expect(f"固定的清單少了 {n}", e == [f"frozen.sha256 沒有 {n}"])
+        for what, f in (("只有標題列", lambda: p.write_text("config,case,memory,model_cycles,supply_bytes_per_cycle\n")), ("空的檔案", lambda: p.write_text("")), ("欄位不對", lambda: p.write_text("a,b\n1,2\n")), ("少了 4 個陣列的 D1", lambda: write_predictions(a, skip=("quad64_dp", "D1", "m2"))),
+                        ("少了 A1 的 HBM2", lambda: write_predictions(a, skip=("one64_dp", "A1", "m2"))), ("少了 D0 那一列", lambda: write_predictions(a, skip=("quad64_dp", "D0", "m2"))), ("D2 是空的", lambda: write_predictions(a, D2="")), ("B1 是 0", lambda: write_predictions(a, B1=0)), ("C4 不是數字", lambda: write_predictions(a, C4="x"))):
+            f(); freeze(a); e = c.frozen_errors(a); expect(f"預測{what}，雜湊相符也不可以量 {e}", len(e) == 1 and e[0].startswith("predictions.csv"))
+        write_predictions(a); freeze(a); expect("預測與清單都完整", not c.frozen_errors(a)); git("commit", "-qam", "5"); git("push", "-q", "origin", "main")
+        # 4 個 64x64 另外要步驟 4 已通過
+        import run
+        def refused(conf, stage="measure"):
+            try: run.gate(conf, stage, a); return ""
+            except run.Refused as x: return str(x)
+        expect(f"預測都固定並 push：1 個 64x64 可以量 {refused('one64_dp')}", not refused("one64_dp"))
+        shutil.rmtree(c.RUNS, ignore_errors=True)
+        for conf in ("quad64_dp", "quad64_sp"): expect(f"{conf}：步驟 4 沒有結果，不可以量 {refused(conf)}", "步驟 4 還沒有通過" in refused(conf)); expect(f"{conf} 的功能測試也還不可以", refused(conf, "func"))
+        keep, c.step4_errors = c.step4_errors, lambda root: []; expect("步驟 4 通過之後，4 個 64x64 可以量", not refused("quad64_dp") and not refused("quad64_sp")); c.step4_errors = keep
 
 
 def test_run():
@@ -409,17 +435,37 @@ def test_run():
     # 程式或資料換過，就不可以略過
     prepare("measure", footer); go("measure"); ids = c.expected_ids(q, "B"); now = c.sha(sim)
     expect("RTL、程式、資料、模擬器任何一個換過都要重跑", run.finished(p, ids, now) and not run.finished(p, ids, "x") and not any(run.finished(p, {**ids, k: "x"}, now) for k in ("rtl", "elf", "data")))
-    # 64x64 的功能測試輸出有 cycle 數時，不可以留下任何內容
-    for conf, gone in (("one64_dp", True), ("quad64_sp", True), (q, False)):
-        d = c.W / "leak"; shutil.rmtree(d, ignore_errors=True); d.mkdir(); p = d / c.stem(conf, "B1", "m2", 1); f = {}
-        for x in (".rd", ".wr", ".dram"): f[x] = c.W / f"leak-in{x}"; f[x].write_text("0 123 1081000000 64 456\n")
-        with contextlib.redirect_stdout(io.StringIO()): run.store(p, "P5B-RUN stage=func", dict(files=f, lines=["P5B rep=1 hart=0 start=123 issued=130 end=456 barrier=99"], rc=0), "func")
-        t = Path(f"{p}.log").read_text()
-        expect(f"{conf} 的功能測試輸出有 cycle 數：{'全部刪掉' if gone else '留著找原因'}", (t == "P5B-RUN stage=func\nP5B-END rc=97\n" and [x.name for x in d.iterdir()] == [f"{p.name}.log"]) if gone else ("start=123" in t and len(list(d.iterdir())) == 4))
-    for what, f in (("植入錯誤不可以放進正式的目錄", lambda: go("func", inject=1)), ("功能測試不可以錄請求", lambda: go("func", trace=True)), ("64x64 的功能測試", lambda: run.run_all([("one64_dp", "B1", "m2", 1)], "func", argparse.Namespace(runs=None, where="mac", inject=0, mem_inject=0))),
-                    ("64x64 的量測", lambda: run.gate("quad64_sp", "measure"))):
-        try: f(); expect(f"{what} 要拒絕", False)
-        except run.Refused: expect(f"{what} 要拒絕", True)
+    # 64x64 的功能測試輸出有 cycle 數時，不可以留下任何內容。每一種來源各自單獨出現時都要抓到
+    clean = {".log": "P5B rep=1 hart=0 start=- issued=- end=- barrier=-", ".rd": "0 - 1081000000 64 -\n", ".wr": "0 - 1081000000 ff 00\n0 ack -\n", ".dram": "x"}
+    def store(conf, **change):
+        d = c.W / "leak"; shutil.rmtree(d, ignore_errors=True); d.mkdir(); p = d / c.stem(conf, "B1", "m2", 1); v = {**clean, **{f".{k}": x for k, x in change.items()}}; f = {}
+        for x in v:
+            if x != ".log": f[x] = c.W / f"leak-in{x}"; f[x].write_text(v[x])
+        first = f"P5B-RUN config={conf} case=B1 memory=m2 run=1 stage=func inject=0"
+        with contextlib.redirect_stdout(io.StringIO()) as said: run.store(p, first, dict(files=f, lines=v[".log"].splitlines(), rc=0), "func")
+        left = {x.name.removeprefix(p.name): x.read_text() for x in d.iterdir()}
+        same = {x.stat().st_mtime for x in d.iterdir()} == {run.SAME_TIME}; expect(f"{conf} 的檔案時間{'都相同' if 'quad16' not in conf else '不改'}", same == ("quad16" not in conf))
+        return left, left == {".log": f"{first}\nP5B-END rc=97\n"} and not any(x.exists() for x in f.values()), said.getvalue()
+    leaks = dict(log="P5B rep=1 hart=0 start=123 issued=130 end=456 barrier=99", rd="0 123 1081000000 64 456\n", wr="0 ack 456\n", stall="0 0 0 0 0 0 0\n", trace="123 0 R 1000000 456\n")
+    more = [("log", "P5B sync hart=0 cpu=123"), ("log", footer), ("log", "MEM channel=0 reads=1 writes=1 order_wait=7"), ("log", "AE rec T1 rep=1 PASS cycles=273 issue=1 ex_busy=2"), ("wr", "0 123 1081000000 ff 00\n")]
+    for conf in ("one64_dp", "quad64_sp"):
+        left, gone, _ = store(conf); expect(f"{conf} 的輸出沒有 cycle 數：全部留著", not gone and set(left) == set(clean) and left[".log"].endswith("P5B-END rc=0\n"))
+        for k, x in [*leaks.items(), *more]:
+            left, gone, said = store(conf, **{k: x}); expect(f"{conf} 的 .{k} 有 cycle 數（{x[:40]!r}）：整份刪掉，也不印出來", gone and "已刪除" in said and not re.search("123|456|188|273", said))
+    left, gone, _ = store(q, log=leaks["log"], rd=leaks["rd"]); expect("16x16 的功能測試有 cycle 數：留著找原因", not gone and "start=123" in left[".log"] and len(left) == 4)
+    # 整個流程：模擬器真的印出 cycle 數時，one64_dp 只留下一份沒有內容的 log，而且判 FAIL；畫面上也沒有執行時間
+    one, d = "one64_dp", c.W / "sim/one64_dp"; files(one, "B"); (d / "sim").write_text('#!/bin/bash\necho "P5B rep=1 hart=0 start=123 issued=130 end=456 barrier=99"\n'); (d / "sim").chmod(0o755)
+    (d / "sim.json").write_text(json.dumps(dict(sim_sha256=c.sha(d / "sim"), rtl_sha256=c.sha(c.W / f"rtl/{one}.sha256"), monitor_sha256=c.sha(c.HERE / "dma_monitor.sv"), memory_sha256="m")))
+    ask = argparse.Namespace(runs=None, where="mac", inject=0, mem_inject=0, trace=False, force=True, j=1)
+    with contextlib.redirect_stdout(io.StringIO()) as said: run.run_all([(one, "B1", "m2", 1)], "func", ask)
+    p = c.RUNS / "func" / c.stem(one, "B1", "m2", 1); t = Path(f"{p}.log").read_text().splitlines()
+    expect("one64_dp 的整個流程：有 cycle 數就整份刪掉", len(t) == 2 and t[1] == "P5B-END rc=97" and "結束碼是 97" in errors(p) and [x.name for x in p.parent.glob("one64*")] == [f"{p.name}.log"] and " 秒" not in said.getvalue() and "123" not in said.getvalue())
+    expect("步驟 1、2 的案例都放得進它的 SoC", all(c.split_case(x[1])[1] <= c.config_of(x[0])["harts"] for s in ("func", "measure") for x in run.plan(s)))
+    with tempfile.TemporaryDirectory() as e:
+        for what, f in (("植入錯誤不可以放進正式的目錄", lambda: go("func", inject=1)), ("功能測試不可以錄請求", lambda: go("func", trace=True)), ("1 個陣列的 SoC 要 4 個陣列工作", lambda: run.run_all([(one, "ACHK", "m2", 1)], "func", ask)), ("4 個 64x64 的功能測試", lambda: run.run_all([("quad64_dp", "B4", "m2", 1)], "func", ask)),
+                        ("還沒有固定預測，1 個 64x64 的量測", lambda: run.gate("one64_dp", "measure", Path(e))), ("還沒有固定預測，4 個 64x64 的量測", lambda: run.gate("quad64_sp", "measure", Path(e)))):
+            try: f(); expect(f"{what} 要拒絕", False)
+            except run.Refused: expect(f"{what} 要拒絕", True)
 
 
 def main():

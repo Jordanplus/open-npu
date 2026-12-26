@@ -1,0 +1,11 @@
+--- a/src/main/scala/tilelink/ToAXI4.scala
++++ b/src/main/scala/tilelink/ToAXI4.scala
+@@ -218,7 +218,7 @@
+       // Give R higher priority than B, unless B has been delayed for 8 cycles
+       val b_delay = Reg(UInt(3.W))
+       when (out.b.valid && !out.b.ready) {
+-        b_delay := b_delay + 1.U
++        b_delay := b_delay + (b_delay =/= 7.U) // hold at 7 until B is accepted, or it may never win
+       } .otherwise {
+         b_delay := 0.U
+       }

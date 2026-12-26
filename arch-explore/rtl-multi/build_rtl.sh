@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 產生 Verilog、核對參數、編譯模擬器。用法：build_rtl.sh <quad16_dp|quad16_sp|one64_dp|quad64_dp|quad64_sp> <verilog|check|sim>
-#   verilog  在 chipyard 的副本產生 Verilog，再做 check。同時只能跑一個（sbt 的限制）；約 2～5 分鐘，記憶體尖峰最多約 11 GB
+#   verilog  套用 patches/tltoaxi4-b-delay.patch（D20），在 chipyard 的副本產生 Verilog，再做 check。同時只能跑一個（sbt 的限制）；約 2～5 分鐘，記憶體尖峰最多約 11 GB
 #   check    由 Verilog 核對 §3.6 的每個參數（check_rtl.py），通過才寫 .work/p5b/rtl/<短名>.sha256
-#   sim      先 check，再加上 monitor 與記憶體模型編譯成 .work/p5b/sim/<短名>/sim。只准 16x16
+#   sim      先 check，再加上 monitor 與記憶體模型編譯成 .work/p5b/sim/<短名>/sim。只准 16x16 與 one64_dp（只做功能測試，正式的在 Modal 編）
 # 只改記憶體模型的 C++ 時，sim 只重新連結；Verilog、monitor 或 p5b_simdram.v 改了才全部重編。
 # 環境變數：JOBS 編譯的平行數（預設 3）；P5B_MEM_V、P5B_MEM_LIB 換成別的記憶體模型（預設 memory/p5b_simdram.v、.work/p5b/memlib/mac）；P5B_SIM_OUT 換輸出目錄
 set -euo pipefail
@@ -19,17 +19,36 @@ esac
 cfg=ArchExploreMulti${cfg}Config
 gen="$CHIPYARD_DIR/sims/verilator/generated-src/chipyard.harness.TestHarness.$cfg"
 py="$OPEN_NPU_ROOT/.work/p4d/onnxim/venv/bin/python"
+rc="$CHIPYARD_DIR/generators/rocket-chip" rc_commit=ece7b9ad544b07df39cd13b6fd7236562a26355d rc_file=src/main/scala/tilelink/ToAXI4.scala rc_patch="$R/patches/tltoaxi4-b-delay.patch"
 sha() { shasum -a 256 "$@" | cut -d' ' -f1; }
+
+# rocket-chip 只准有這一個 patch。patched 把「上游加 patch」的內容寫到 $1；rocket_ok 確認現在的原始碼就是它
+patched() {
+  [ "$(git -C "$rc" rev-parse HEAD)" = "$rc_commit" ] || { echo "錯誤：rocket-chip 不是 $rc_commit"; return 1; }
+  git -C "$rc" show "HEAD:$rc_file" >"$1" && patch -s "$1" "$rc_patch"
+}
+rocket_ok() {
+  local want; want=$(mktemp)
+  patched "$want" && cmp -s "$want" "$rc/$rc_file" && [ "$(git -C "$rc" status --porcelain)" = " M $rc_file" ] || { rm -f "$want"; echo "錯誤：rocket-chip 的原始碼不是「上游加 patches/tltoaxi4-b-delay.patch」，先執行 verilog"; return 1; }
+  rm -f "$want"
+}
 
 verilog() {
   local dst="$CHIPYARD_DIR/generators/chipyard/src/main/scala/config/ArchExploreMultiConfigs.scala" log="$S/logs/$cfg.verilog.log"
   # 內容相同就不複製，否則 make 會以為有改而重新產生
   cmp -s "$R/ArchExploreMultiConfigs.scala" "$dst" || cp "$R/ArchExploreMultiConfigs.scala" "$dst"
+  local want; want=$(mktemp); patched "$want" || exit 1
+  if ! cmp -s "$want" "$rc/$rc_file"; then      # 現在的內容要是上游原檔才蓋掉，不丟掉別人的修改
+    git -C "$rc" diff --quiet -- "$rc_file" || { echo "錯誤：$rc_file 有其他修改"; exit 1; }
+    cat "$want" >"$rc/$rc_file"
+  fi
+  rm -f "$want"; rocket_ok || exit 1
   [ -z "$(git -C "$CHIPYARD_DIR/generators/gemmini" status --porcelain -- src chipyard)" ] || { echo "錯誤：Gemmini 的原始碼有修改"; exit 1; }
   make -C "$CHIPYARD_DIR/sims/verilator" CONFIG=$cfg -j2 verilog >"$log" 2>&1 || { tail -20 "$log"; echo "產生 Verilog 失敗"; exit 1; }
 }
 
 check() {
+  rocket_ok || exit 1
   "$py" "$R/check_rtl.py" "$short"
   mkdir -p "$W/rtl"
   (cd "$gen/gen-collateral" && find . -type f | LC_ALL=C sort | sed 's#^\./##' | tr '\n' '\0' | xargs -0 shasum -a 256) >"$W/rtl/$short.sha256"
@@ -68,8 +87,8 @@ start=$(date +%s)
 case "$step" in
   verilog) verilog; check ;;
   check) check ;;
-  # 64x64 要等 §3.6 步驟 2、3 的條件都成立才可以編譯，那時再開放
-  sim) case "$short" in quad16_*) ;; *) echo "錯誤：這一步不可以編譯 64x64"; exit 1 ;; esac; check; sim ;;
+  # 4 個 64x64 要等 §3.6 步驟 4 通過才可以編譯，那時再開放
+  sim) case "$short" in quad16_*|one64_dp) ;; *) echo "錯誤：這一步不可以編譯 4 個 64x64"; exit 1 ;; esac; check; sim ;;
   *) sed -n '2,7p' "$0"; exit 2 ;;
 esac
 echo "$short $step 完成，$(($(date +%s) - start)) 秒"

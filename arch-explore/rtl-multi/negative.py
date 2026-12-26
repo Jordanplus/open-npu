@@ -4,6 +4,7 @@
 用法（.work/p4d/onnxim/venv/bin/python）：
   negative.py [-j N] [--where mac|modal]    需要 quad16_dp 的模擬器。跑 6 個植入錯誤的 RTL 模擬與 3 個對照，其餘不需要模擬器
   negative.py --quick                       只做不需要模擬器的，印出來，不寫 CSV
+  negative.py --one64 --where modal         步驟 2：1 個 64x64，只有功能測試，輸出不含 cycle 數。4 個植入錯誤的 RTL 模擬與 2 個對照；CSV 只換這一部分的列
 錯誤分四種來源：程式植入（真的 RTL 模擬，sw/p5b.c 的 inject）、把真的模擬輸出改壞、由 Verilog 改壞（check_rtl.py selftest）、編造的 log 或數字（check_test.py 的產生器）。
 產物在 .work/p5b/negative/。M2 自己的 negative test（少推進一次、延遲少算等）在 memory/，不在這裡。
 """
@@ -15,6 +16,7 @@ import cases, check as c, check_test as fake, run
 
 OUT = c.W / "negative"
 DP = "quad16_dp"
+O64 = "1 個 64x64："                          # 這一部分的列都以它開頭
 FIELDS = ["injected", "expected", "checker", "as_expected", "reason"]
 ROWS = []
 
@@ -72,9 +74,9 @@ def real():
 
 # ---------- 不需要模擬器 ----------
 def rtl():
-    """N、port、通道數由 Verilog 核對，用 check_rtl.py 自己的 negative test。"""
+    """N、port、通道數、TLToAXI4 的修正由 Verilog 核對，用 check_rtl.py 自己的 negative test。"""
     p = subprocess.run([sys.executable, str(c.HERE / "check_rtl.py"), "selftest"], capture_output=True, text=True); out = p.stdout
-    for name in ("N 設成 16，名稱寫 128", "單 port 的 RTL，名稱寫雙 port", "只有一半的記憶體通道"):
+    for name in ("N 設成 16，名稱寫 128", "單 port 的 RTL，名稱寫雙 port", "只有一半的記憶體通道", "只有一個 TLToAXI4 沒有修"):
         m = re.search(rf"^PASS {re.escape(name)}：判為 (FAIL.*)$", out, re.M); row(f"RTL：{name}", [m[1]] if m else [], "不符的是")
     row("RTL：沒有改的 quad16_dp", [] if re.search(r"^PASS 沒有改：全部符合$", out, re.M) else [f"check_rtl.py selftest 沒有正常執行：{p.stderr[-200:]}"])
 
@@ -87,14 +89,22 @@ def tiles():
 
 
 def frozen():
-    """先固定預測、commit、push 才能量。用假的 repo 與遠端，把 64x64 的限制當成已經開放。"""
-    def ask(a):
-        try: run.gate("quad64_dp", "measure", a, open64=True); return []
+    """先固定預測、commit、push 才能量，4 個 64x64 還要步驟 4 已通過。用假的 repo 與遠端。"""
+    def ask(a, conf="one64_dp"):
+        try: run.gate(conf, "measure", a); return []
         except run.Refused as e: return [f"拒絕執行：{e}"]
     with tempfile.TemporaryDirectory() as d:
         a, git = fake.repo(Path(d)); fake.freeze(a); git("add", "-A"); git("commit", "-qm", "1"); git("push", "-q", "origin", "main"); row("預測已經 commit 並 push", ask(a))
         p = a / c.PREDICTIONS; o = p.read_text(); p.write_text(o + "x"); row("預測檔的 SHA-256 不符", ask(a), "SHA-256 和固定時不同"); p.write_text(o)
-        p.write_text(o + "y"); fake.freeze(a); git("commit", "-qam", "2"); row("預測還沒有 push 就想量", ask(a), "還沒有 push")
+        keep, c.RUNS = c.RUNS, Path(d) / "runs"
+        try: row("步驟 4 還沒有結果就想量 4 個 64x64", ask(a, "quad64_dp"), "步驟 4 還沒有通過")
+        finally: c.RUNS = keep
+        fake.write_predictions(a, 1001); fake.freeze(a); git("commit", "-qam", "2"); row("預測還沒有 push 就想量", ask(a), "還沒有 push")
+        def pushed(what, want): git("commit", "-qam", what); git("push", "-q", "origin", "main"); row(what, ask(a), want)
+        for what, n in (("固定的清單沒有 RTL", ".work/p5b/rtl/one64_dp.sha256"), ("固定的清單沒有模擬器", ".work/p5b/sim/one64_dp_modal/sim.json"), ("固定的清單沒有 checker 的程式", "arch-explore/rtl-multi/check.py"), ("固定的清單沒有測試程式的 ELF", ".work/p5b/elf/o64/B.elf")):
+            fake.freeze(a, skip=n); pushed(what, f"沒有 {n}")
+        p.write_text(o.splitlines()[0] + "\n"); fake.freeze(a); pushed("預測檔只有標題列", "少了")
+        fake.write_predictions(a, skip=("one64_dp", "B1", "m2")); fake.freeze(a); pushed("預測檔少了要量的 B1", "one64_dp B1 m2")
     try: run.gate("quad64_dp", "measure"); e = []
     except run.Refused as x: e = [f"拒絕執行：{x}"]
     row("現在就想量 64x64", e, "拒絕執行")
@@ -118,11 +128,45 @@ def numbers():
     row("D2 等於重疊的模型值加 1,024", d2(38322)); row("D2 等於不重疊的模型值", d2(41198), "中點")
 
 
+# ---------- 步驟 2：1 個 64x64 的功能測試 ----------
+def one64(o):
+    base, bad = [("one64_dp", case, "m1_l50", 1) for case in ("B1", "ACHK1")], {i: INJECT[i] for i in (1, 3, 5, 6)}      # 2、4 要有 4 個陣列
+    opts = lambda name, **k: argparse.Namespace(**{**dict(runs=OUT / "one64" / name, where=o.where, inject=0, mem_inject=0, trace=False, force=False, j=o.j), **k})
+    with ThreadPoolExecutor(o.j if o.where == "mac" else 8) as pool:
+        list(pool.map(lambda f: f(), [lambda: run.run_all(base, "func", opts("base"))] + [lambda i=i: run.run_all(base[:1], "func", opts(f"inject{i}", inject=i)) for i in bad]))
+    at = lambda name, x: OUT / "one64" / name / "func" / c.stem(*x)
+    for x in base: row(f"{O64}{x[1]}，沒有植入錯誤", c.check_run(at("base", x))["errors"])
+    for i, (what, want) in bad.items(): row(f"{O64}程式植入：{what}", c.check_run(at(f"inject{i}", base[0]), inject=i)["errors"], want)
+    keep = c.files_of
+    for x, b in ((base[0], "B"), (base[1], "ACHK")):
+        with tempfile.TemporaryDirectory() as d:
+            g = bytearray(keep("one64_dp", b)["out"].read_bytes()); g[1] ^= 1; (Path(d) / "out").write_bytes(g)
+            c.files_of = lambda *a: {**keep(*a), "out": Path(d) / "out"}
+            try: row(f"{O64}{x[1]} 的期望值改 1 bit", c.check_run(at("base", x))["errors"], "值不對")
+            finally: c.files_of = keep
+    # 把一份真的輸出加上編造的 cycle 數，再走一次存檔的流程：要整份刪掉
+    src, p = at("base", base[0]), at("leak", base[0]); lines = Path(f"{src}.log").read_text().splitlines()
+    with tempfile.TemporaryDirectory() as d:
+        f = {x: Path(d) / f"o{x}" for x in (".rd", ".wr", ".dram")}
+        for x, y in f.items(): shutil.copy(f"{src}{x}", y)
+        run.store(p, lines[0], dict(files=f, lines=[l.replace("start=-", "start=1") for l in lines[1:-1]], rc=0), "func")
+    left = sorted(x.name for x in p.parent.iterdir()); gone = left == [f"{p.name}.log"] and Path(f"{p}.log").read_text().splitlines() == [lines[0], "P5B-END rc=97"]
+    row(f"{O64}功能測試的輸出裡有 cycle 數（編造的），整份刪掉", c.check_run(p)["errors"] if gone else [f"沒有刪掉：{left}"], "結束碼是 97")
+
+
+def save(only64):
+    """這次跑的列換掉舊的，另一部分的列照舊。"""
+    f = c.HERE / "negative_tests.csv"; old = c.read_csv(f) if f.exists() else []; other = [r for r in old if (O64 in r["injected"]) != only64]
+    c.write_csv(f, other + ROWS if only64 else ROWS + other, FIELDS)
+
+
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("-j", type=int, default=4, choices=range(1, 5)); ap.add_argument("--where", choices=["mac", "modal"], default="mac"); ap.add_argument("--quick", action="store_true"); o = ap.parse_args()
-    if not o.quick: simulate(o); real()
-    for f in (rtl, tiles, frozen, numbers): f()
-    if not o.quick: c.write_csv(c.HERE / "negative_tests.csv", ROWS, FIELDS)
+    ap = argparse.ArgumentParser(); ap.add_argument("--one64", action="store_true"); ap.add_argument("-j", type=int, default=4, choices=range(1, 5)); ap.add_argument("--where", choices=["mac", "modal"], default="mac"); ap.add_argument("--quick", action="store_true"); o = ap.parse_args()
+    if o.one64: one64(o)
+    else:
+        if not o.quick: simulate(o); real()
+        for f in (rtl, tiles, frozen, numbers): f()
+    if not o.quick: save(o.one64)
     bad = sum(r["as_expected"] != "yes" for r in ROWS); print(f"{'PASS' if not bad else 'FAIL'}：{len(ROWS)} 項，{bad} 項不符預期"); return bad
 
 

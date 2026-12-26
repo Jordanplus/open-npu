@@ -579,7 +579,7 @@ W = 1 用原本的 `Mesh.sv` 逐 cycle 比對；W = 2 把 `Mesh.sv` 複製到 `.
 
 ## 8. P5b：4 個 64x64 的 RTL（`arch-explore/rtl-multi/`）
 
-條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：** 8.2、8.4、8.5、8.6 使用中（步驟 0、1；目前只有 16x16 的結果）；`predictions.csv`、`frozen.sha256`、`overall.csv` 到步驟 3、6 才產生。
+條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：** 8.2、8.4、8.5、8.6 使用中（步驟 0～2；步驟 2 只有功能測試，沒有 cycle 數）；步驟 1 的結果是用修正過 `TLToAXI4` 的 RTL 重跑的，修正前的在 8.7；`predictions.csv`、`frozen.sha256`、`overall.csv` 到步驟 3、6 才產生。
 
 ### 8.1 資料流
 
@@ -605,7 +605,8 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
 | `.dram` | 記憶體模型 | 模擬結束時輸出區的內容，binary；起點與長度取自 ELF 的符號 |
 
 - 每次重複的界線：用 `.log` 的 `start`、`end` 切開 `.rd`、`.wr`。資料供應、第一筆讀取與最後一筆寫入回覆的先後、位址範圍、換一次運算的代價，都由這兩個檔的精確 cycle 算出，不用固定區間的平均。
-- **功能測試（`func`）不可以有任何 cycle 數：** `.log` 的 cycle 欄位、`.rd` 與 `.wr` 的 cycle 欄位都寫 `-`，不寫 `.stall`；Verilator 結尾印的模擬時間與速度在存檔前刪掉。
+- **功能測試（`func`）不可以有任何 cycle 數：** `.log` 的 cycle 欄位、`.rd` 與 `.wr` 的 cycle 欄位都寫 `-`，不寫 `.stall` 與 `.trace`；Verilator 結尾印的模擬時間與速度在存檔前刪掉。64x64 的輸出只要有一處 cycle 數，全部的檔案都刪掉，`.log` 只留第一行與 `P5B-END rc=97`；執行時間也不印，檔案的修改時間一律改成同一個固定值，才不會由它減開始時間得到執行時間。
+- `<案例>` 沒有陣列數的（`D2`、`D1`、`D0`、`ACHK`、`AICHK`）固定是 4 個陣列；`ACHK1` 是 `one64_dp` 用的 1 個陣列版本。
 
 大小：一筆讀取約 40 bytes，B4 三次重複約 15 MB（推測）。每個檔的上限 200 MB，超過就停止並判 FAIL；`.log` 上限 10 MB。都不進版控。
 
@@ -624,7 +625,14 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
 | `read_bytes`、`write_bytes` | 每個陣列的搬運量，手算 |
 | `tile`、`tile_ok` | 切塊 M x K x N（attention 兩段各一個，用 `;` 分開）；是否符合 §3.6 的容量與 bank 規則 |
 
-`frozen.sha256` 一行一個 `<SHA-256>  <路徑>`，內容是預測、`fit.csv`、`fit_ops.csv`、程式、RTL 清單與模擬器；最後兩行是 `project-plan.md#3.6`（由標題到下一個同級或更高級標題之前的文字）與 `arch-explore/rtl-multi/README.md#量測前已經看過的數字`。
+`frozen.sha256` 一行一個 `<SHA-256>  <路徑>`，內容是預測、`fit.csv`、`fit_ops.csv`、程式、測試程式的 ELF、RTL 清單與模擬器；最後兩行是 `project-plan.md#3.6`（由標題到下一個同級或更高級標題之前的文字）與 `arch-explore/rtl-multi/README.md#量測前已經看過的數字`。
+
+量 64x64 之前，`run.py` 會檢查下面每一項，少一項就拒絕；`check.py` 採計 64x64 的 log 時，也會再檢查 1、2、3：
+
+1. `predictions.csv` 的 17 點都有列，而且有數字：A 是 `supply_bytes_per_cycle`，其餘是 `model_cycles`（D0 沒有模型值，有那一列就好）。單 port 用雙 port 的預測。
+2. `frozen.sha256` 至少列了 `check.py` 的 `must_freeze()`：預測、步驟 0 的兩個 CSV、會影響結果的程式、`one64_dp`、`quad64_dp`、`quad64_sp` 的 RTL 清單、`one64_dp` 在 Modal 的模擬器（`sim.json`）、用到的 ELF、兩節條件文字；而且每一項的 SHA-256 都和現在相同。4 個 64x64 的模擬器在固定時還沒有編，由 `run.py` 確認它是用清單裡的 RTL 編的。
+3. 已經 commit，而且遠端的 main 看得到那個 commit。
+4. 要量 4 個 64x64 時，步驟 4 的條件（§3.6 的 0～3）已經全部通過，由 log 重算。
 
 ### 8.4 `functional.csv`、`measurements.csv`、`supply.csv`、`overall.csv`、`negative_tests.csv`
 
@@ -636,7 +644,7 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
 | `measurements.csv` | key、`cycles`（第 2 次重複，正式值）、`cycles_rep3`、`model_cycles`、`error_pct`（RTL ÷ 預期 − 1）、`last_array`（最晚結束的陣列）、`issue_cycles`（CPU 發完指令）、`barrier_cycles`、`switch_cycles`（換一次運算的代價，兩個空檔取大的）、`idle_cycles`、`bank_stall_cycles`（後兩個由 `.stall` 加總，取有工作的陣列裡最大的；雙 port 時 `bank_stall_cycles` 依定義是 0）、`id_order_cycles`（M2 為了照 ID 順序多等的 cycles）、`read_bytes`、`write_bytes`、`runs_identical`、`condition`（§3.6 通過條件的編號，只列出的留空）、`checker`、`log` |
 | `supply.csv` | 一個陣列一列：key、`array`、`latency_cycles`（單獨一筆的延遲）、`window_cycles`（計算用的區間長度；4 個陣列時不到 12,000 就是 FAIL）、`bytes_per_cycle`（去掉頭尾各 1,024 cycles）、`min_window`（最低的 256-cycle 區間）、`formula_bytes_per_cycle`、`condition`、`checker`、`log` |
 | `overall.csv` | 換算成整體時間，一種 scratchpad 一列（`dp` 判斷、`sp` 只列出）：`scratchpad`、`ratio_b`、`ratio_c`、`ratio_d`、`switch_cycles`、`t256_before`、`t256_after`、`t256_one128`、`ratio_after`（`t256_after` ÷ `t256_one128`）、`result`（`keep`：不超過 1.10；`ask_user`） |
-| `negative_tests.csv` | 欄位同 5.3 的 `negative_tests.csv` |
+| `negative_tests.csv` | 欄位同 5.3 的 `negative_tests.csv`。`injected` 含「1 個 64x64：」的列由 `negative.py --one64` 寫，其餘由 `negative.py` 寫，各自只換自己的列 |
 
 ### 8.5 `fit.csv`、`fit_ops.csv`
 
@@ -659,16 +667,36 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
 | `cases/<組>/<base>.out.bin` | `cases.py` | `check.py` | 做完後輸出區應有的內容，長度和 `.dram` 相同，空隙是 `0xA5` |
 | `cases/<組>/<base>.layout.json` | `cases.py` | `run.py`、`check.py`、ONNXim | 形狀、切塊、下限、每個 tensor 的位置、每個陣列每次重複讀寫的範圍與 bytes、ONNXim 各運算元的位址。位址都是相對於 `0x8000_0000` 的整數 |
 | `cases/<組>/<base>.last.bin` | `cases.py` | `sw/build.sh` | 最後一塊輸出的正確值，只給植入錯誤「輸出由 CPU 寫」用（B、C、D 才有） |
-| `elf/<組>/<base>.elf` | `sw/build.sh` | 模擬器 | 功能測試、量測與 negative test 用同一個 ELF，差別由執行參數寫進符號 `p5b_args` |
+| `elf/<組>/<base>.elf` | `sw/build.sh` | 模擬器 | 功能測試、量測與 negative test 用同一個 ELF，差別由執行參數寫進符號 `p5b_args`。同樣的原始碼與資料重編，SHA-256 不變 |
 | `sim/<設定>/sim`、`sim.json` | `build_rtl.sh` | `run.py` | 模擬器，以及 RTL、monitor、記憶體模型、模擬器的 SHA-256 與工具版本。在 Modal 編的放 `sim/<設定>_modal/`，只有 `sim.json`；除了 `sim_sha256`、編譯器版本以外，雜湊要和 Mac 的相同 |
 | `m2/measure/<檔名>.trace`、`RAND.*` | 記憶體模型、`memory/accept_m2.py` | `memory/accept_m2.py`、`onnxim_rtl.py replay` | M2 驗收用的請求紀錄。`RAND` 是隨機位址的讀寫，不是 §3.6 的案例，只有 `.log`、`.rd`、`.wr`、`.stall`、`.trace` |
 | `runs-mac/measure/` | `run.py` | `check.py compare` | 和 `runs/measure/` 同名的案例在 Mac 上再跑一次，原始輸出要逐 byte 相同（第一行除外，因為模擬器的 SHA-256 與開始時間不同） |
 | `predict/predictions_q16.csv` | `predict.py` | `check.py` | 欄位同 8.3，16x16 縮小版的下限與模型值，只用來找問題，不是正式的預測 |
 | `step1/busdiag/<名稱>/` | `step1/busdiag/build.py`、`run.sh` | 人 | 找匯流排等待原因的對照，不參與判定：`diag.txt` 是讀寫回覆等匯流排的統計，`log.txt`、`out.*` 的格式同 8.2。用另外連結的模擬器，不可以放進 `runs/` |
-| `negative/` | `negative.py` | 同左 | 植入錯誤後的原始輸出，格式同 8.2，不可以和 `runs/` 放在一起 |
+| `negative/` | `negative.py` | 同左 | 植入錯誤後的原始輸出，格式同 8.2，不可以和 `runs/` 放在一起。`negative/one64/` 是 1 個 64x64 的，只有功能測試 |
 | `.trace` 的格式 | 記憶體模型 | 重播工具 | 每筆 32 bytes 一行：`<送進 DRAM 的 cycle> <通道> <R 或 W> <位址，十六進位> <完成的 cycle>` |
 
 `.log` 除了 8.2 列的幾行，還有 `P5B args`、`P5B done`、記憶體模型的 `MEM` 行，最後一行是 `P5B-END rc=<n>`。
+
+### 8.7 修正 TLToAXI4 之前的步驟 1：`arch-explore/rtl-multi/step1_before_fix/`
+
+D20 決定五份 RTL 都改用修正過 `TLToAXI4` 的版本，步驟 1 全部重跑。修正前的結果保留在這裡，**不可以修改或刪除，也不再產生**；重跑後的判斷要拿 B1（9,565）、B4（9,604）和它比。
+
+| 檔案 | 內容 |
+|---|---|
+| `functional.csv`（52 列）、`measurements.csv`（36 列）、`supply.csv`（36 列） | 欄位同 8.4。和原本公開的只差 `log` 欄：路徑由 `.work/p5b/runs/` 改成 `.work/p5b/runs-before-fix/` |
+| `negative_tests.csv`（32 列） | 和原本公開的相同，沒有 log 路徑 |
+
+對應的原始輸出與產物，都在 `.work/p5b/`，不進版控，不可刪：
+
+| 目錄 | 內容 |
+|---|---|
+| `runs-before-fix/func/`、`runs-before-fix/measure/` | 正式的 88 個模擬，格式同 8.2；內容和搬移前相同（`before-fix/runs.sha256`） |
+| `before-fix/verilog/<設定>/` | 修正前的五份 Verilog（`gen-collateral/`、`sim_files.common.f`），`check_rtl.py selftest` 與 `tltoaxi4_test.py` 會讀 |
+| `before-fix/rtl/`、`elf/`、`cases/`、`sim/`、`predict/` | 當時的 RTL 清單、ELF、案例、模擬器、模型值，log 第一行的 SHA-256 要用它們核對 |
+| `before-fix/runs-mac/`、`m2/`、`negative/` | 當時的 Mac 對照、M2 驗收、negative test 的 log，原本在 `.work/p5b/` 下的同名目錄 |
+
+`before-fix/verify.py` 由這些 log 重算，確認三個 CSV 的每一格相同、每個 log 路徑都存在。
 
 ## 9. 交給 TPU 規格的參數（未定）
 

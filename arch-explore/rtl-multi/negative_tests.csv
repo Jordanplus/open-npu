@@ -18,16 +18,33 @@ injected,expected,checker,as_expected,reason
 RTL：N 設成 16，名稱寫 128,FAIL,FAIL,yes,FAIL，不符的是 讀取在途筆數 N、寫入在途筆數、同時追蹤的 mvin
 RTL：單 port 的 RTL，名稱寫雙 port,FAIL,FAIL,yes,FAIL，不符的是 scratchpad 的 port
 RTL：只有一半的記憶體通道,FAIL,FAIL,yes,FAIL，不符的是 記憶體通道數
+RTL：只有一個 TLToAXI4 沒有修,FAIL,FAIL,yes,FAIL，不符的是 TLToAXI4：個數、寫入回覆等到第 7 個 cycle 之後計數停住（D20）
 （對照組）RTL：沒有改的 quad16_dp,PASS,PASS,yes,
 （對照組）切塊 32x256x448，64x64,PASS,PASS,yes,
 切塊違反 bank 規則：32x512x448，64x64,FAIL,FAIL,yes,切塊 (32， 512， 448) 不符合容量或 bank 規則（方塊數， 上限）：{'weight': (56， 32)}
 切塊放不下：32x896x256，64x64,FAIL,FAIL,yes,切塊 (32， 896， 256) 不符合容量或 bank 規則（方塊數， 上限）：{'spad': (70， 64)， 'weight': (56， 32)}
 （對照組）預測已經 commit 並 push,PASS,PASS,yes,
 預測檔的 SHA-256 不符,FAIL,FAIL,yes,拒絕執行：arch-explore/rtl-multi/predictions.csv 的 SHA-256 和固定時不同
+步驟 4 還沒有結果就想量 4 個 64x64,FAIL,FAIL,yes,拒絕執行：步驟 4 還沒有通過，不可以量 4 個 64x64；沒過或沒有結果的有 9 條，例如「0 功能：每次量測都通過檢查」
 預測還沒有 push 就想量,FAIL,FAIL,yes,拒絕執行：預測還沒有 push 到遠端的 main
-現在就想量 64x64,FAIL,FAIL,yes,拒絕執行：步驟 1 還沒有全部通過，不可以執行 64x64
+固定的清單沒有 RTL,FAIL,FAIL,yes,拒絕執行：frozen.sha256 沒有 .work/p5b/rtl/one64_dp.sha256
+固定的清單沒有模擬器,FAIL,FAIL,yes,拒絕執行：frozen.sha256 沒有 .work/p5b/sim/one64_dp_modal/sim.json
+固定的清單沒有 checker 的程式,FAIL,FAIL,yes,拒絕執行：frozen.sha256 沒有 arch-explore/rtl-multi/check.py
+固定的清單沒有測試程式的 ELF,FAIL,FAIL,yes,拒絕執行：frozen.sha256 沒有 .work/p5b/elf/o64/B.elf
+預測檔只有標題列,FAIL,FAIL,yes,拒絕執行：predictions.csv 少了 17 點的預測：one64_dp T_64x64x64 m1_l50、one64_dp T_128x128x128 m1_l50、one64_dp T_128x1024x64 m1_l50…
+預測檔少了要量的 B1,FAIL,FAIL,yes,拒絕執行：predictions.csv 少了 1 點的預測：one64_dp B1 m2
+現在就想量 64x64,FAIL,FAIL,yes,拒絕執行：還沒有固定預測（沒有 frozen.sha256）
 （對照組）4 個陣列都是 64 bytes/cycle（編造的 log）,PASS,PASS,yes,
 只有一個陣列不到 57.6，平均仍有過（編造的 log）,FAIL,FAIL,yes,陣列 2 只有 53.33 bytes/cycle（4 個平均 61.3）
 4 個陣列先後開始，共同區間太短（編造的 log）,FAIL,FAIL,yes,4 個陣列共同的區間只有 11335 cycles，至少要 12000
 "（對照組）D2 等於重疊的模型值加 1,024",PASS,PASS,yes,
 D2 等於不重疊的模型值,FAIL,FAIL,yes,41198 超過 10% 或中點 40，272
+（對照組）1 個 64x64：B1，沒有植入錯誤,PASS,PASS,yes,
+（對照組）1 個 64x64：ACHK1，沒有植入錯誤,PASS,PASS,yes,
+1 個 64x64：程式植入：漏發一塊,FAIL,FAIL,yes,陣列 0 讀了 5529600 bytes，手算是 5898240
+1 個 64x64：程式植入：最後一個陣列沒有工作,FAIL,FAIL,yes,陣列 0 讀了 0 bytes，手算是 5898240
+1 個 64x64：程式植入：DMA 用 L2 的位址，沒有走別名,FAIL,FAIL,yes,92833 筆 DMA 不在 L2 別名的範圍
+1 個 64x64：程式植入：最後一塊輸出由 CPU 寫、留在快取，DRAM 是舊的,FAIL,FAIL,yes,模擬結束時 DRAM 的輸出區不對
+1 個 64x64：B1 的期望值改 1 bit,FAIL,FAIL,yes,輸出有 byte 值不對
+1 個 64x64：ACHK1 的期望值改 1 bit,FAIL,FAIL,yes,輸出有 byte 值不對
+1 個 64x64：功能測試的輸出裡有 cycle 數（編造的），整份刪掉,FAIL,FAIL,yes,結束碼是 97
