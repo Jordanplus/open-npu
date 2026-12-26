@@ -1,7 +1,8 @@
 """由產生出來的 Verilog 核對 project-plan.md §3.6「RTL 設定」的參數，不看 Scala 設定檔。任何一項不符就是 FAIL，回傳值不是 0。
-  check_rtl.py <短名>...     核對；短名是 quad16_dp、quad16_sp、one64_dp、quad64_dp、quad64_sp
+  check_rtl.py <短名>...     核對；短名是 quad16_dp、quad16_sp、one64_dp、quad64_dp、quad64_sp，以及 Q = 12 的 quad16_dp_q12、quad64_dp_q12
   check_rtl.py selftest      negative test：拿 quad16_dp、quad16_sp 的 Verilog 改成錯的，每一種都要 FAIL，而且只有該項 FAIL。
-                             有修正前的 Verilog（.work/p5b/before-fix/verilog/）時，五份也都要因為 TLToAXI4 那一項 FAIL
+                             有修正前的 Verilog（.work/p5b/before-fix/verilog/）時，五份也都要因為 TLToAXI4 那一項 FAIL；
+                             有 Q = 12 的 Verilog 時，它和 Q = 6 的互換名稱，都要只因為 tag queue 那一項 FAIL
 數量都是由 TestHarness 往下逐層數實例得到的整個 SoC 的總數，所以檔案存在但沒有用到的模組不會被算進去。64x64 只讀文字，不編譯也不模擬。
 沒有在這裡核對、要在執行時檢查的：DMA 有沒有真的走 L2 別名（monitor 看位址 bit 36）、AXI port 和通道的對應（記憶體模型）。"""
 import re, sys
@@ -11,10 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CHIPYARD = ROOT / ".work/p5b/soc/chipyard"
 BEFORE = ROOT / ".work/p5b/before-fix/verilog"          # 修 TLToAXI4（D20）之前的五份 Verilog
-#            tile, 陣列邊長, 雙 port
-CONFIGS = {"quad16_dp": (4, 16, True), "quad16_sp": (4, 16, False), "one64_dp": (1, 64, True), "quad64_dp": (4, 64, True), "quad64_sp": (4, 64, False)}
+#            tile, 陣列邊長, 雙 port, Q（tag queue 筆數）
+CONFIGS = {"quad16_dp": (4, 16, True, 6), "quad16_sp": (4, 16, False, 6), "one64_dp": (1, 64, True, 6), "quad64_dp": (4, 64, True, 6), "quad64_sp": (4, 64, False, 6),
+           "quad16_dp_q12": (4, 16, True, 12), "quad64_dp_q12": (4, 64, True, 12)}
 # §3.6 寫死的值；「同時追蹤的 mvin」是 N ÷ D + 1，計畫寫的 3 是 64x64
-N, Q, CHANNELS, L2_BANKS, BUS_BITS, CHANNEL_BITS, AXI_ID_BITS = 128, 6, 16, 8, 512, 256, 6
+N, CHANNELS, L2_BANKS, BUS_BITS, CHANNEL_BITS, AXI_ID_BITS = 128, 16, 8, 512, 256, 6
 CAPACITY_KIB = {16: (32, 16), 64: (512, 256)}
 
 
@@ -27,7 +29,9 @@ def load(short, top=None):
     top = top or generated(short)
     files = [Path(l) for l in (top / "sim_files.common.f").read_text().split()]
     src = {f.name: re.sub(r"[ \t]*//.*", "", (top / "gen-collateral" / f.name).read_text()) for f in files if f.suffix in (".sv", ".v")}
-    src["header"] = (CHIPYARD / f"generators/gemmini/software/gemmini-rocc-tests/include/gemmini_params_multi_{short}.h").read_text()
+    header = lambda name: (CHIPYARD / f"generators/gemmini/software/gemmini-rocc-tests/include/gemmini_params_multi_{name}.h").read_text()
+    src["header"] = header(short)
+    if short.endswith("_q12"): src["header_q6"] = header(short.removesuffix("_q12"))
     return src
 
 
@@ -47,7 +51,7 @@ class Design:
     def __init__(self, src):
         self.body = {}
         for name, text in src.items():
-            if name != "header":
+            if not name.startswith("header"):
                 for m in re.finditer(r"^module\s+(\w+)(.*?)^endmodule", text, re.S | re.M): self.body[m[1]] = m[2]
         self.inst = {m: [(k, i) for k, i in re.findall(r"^[ \t]+(\w+)\s+(?:#\([^;]*?\n\s*\)\s*)?(\w+)\s*\(\s*$", b, re.M) if k in self.body] for m, b in self.body.items()}
         self.memo = {}
@@ -77,7 +81,7 @@ class Design:
 
 def check(short, src):
     """回傳 [(項目, 應為, 實際)]"""
-    tiles, dim, dual = CONFIGS[short]; d = Design(src); H = "TestHarness"; out = []
+    tiles, dim, dual, q = CONFIGS[short]; d = Design(src); H = "TestHarness"; out = []
     spad_kib, acc_kib = CAPACITY_KIB[dim]
     def item(name, want, get):
         try: got = get()
@@ -96,7 +100,7 @@ def check(short, src):
     item("讀取在途筆數 N", N, lambda: d.ids(one("StreamReader", r"XactTracker(_\d+)?"), r"reg\s+entries_(\d+)_valid"))
     item("寫入在途筆數", N, lambda: int(re.search(r"reg\s+\[(\d+):0\]\s+xactBusy;", d.body["StreamWriter"])[1]) + 1)
     item("同時追蹤的 mvin", N // dim + 1, lambda: d.ids(one("LoadController", r"DMACommandTracker(_\d+)?"), r"reg\s+cmds_(\d+)_valid"))
-    item("tag queue 筆數 Q（兩個佇列）", (Q, Q), lambda: (d.ids(one("MeshWithDelays", "TagQueue"), r"reg\s+(?:\[\d+:0\]\s+)?regs_(\d+)_tag_rob_id_valid"),
+    item("tag queue 筆數 Q（兩個佇列）", (q, q), lambda: (d.ids(one("MeshWithDelays", "TagQueue"), r"reg\s+(?:\[\d+:0\]\s+)?regs_(\d+)_tag_rob_id_valid"),
                                                      int(re.fullmatch(r"Queue(\d+)_\w+", one("MeshWithDelays", r"Queue\d+_TagWithIdAndTotalRows"))[1])))
     item("TLB 筆數", 4, lambda: d.ids(one(one("Gemmini", r"DecoupledTLB(_\d+)?"), r"DTLB_\d+"), r"reg\s+(sectored_entries_\d+_\d+_valid_\d+);"))
     xbar = lambda: one("SystemBus", r"TLXbar_sbus_\w+")
@@ -118,6 +122,7 @@ def check(short, src):
          lambda: (d.total(H, r"TLToAXI4(_\d+)?"), {tuple(b_delay_next(d.body[m])) for m in d.modules(H, r"TLToAXI4(_\d+)?")}))
     h = dict(re.findall(r"^#define (\w+) (\d+)$", src["header"], re.M))
     item("標頭檔的 DIM、BANK_NUM、BANK_ROWS、ACC_ROWS、MAX_BYTES", (dim, 4, spad_kib * 256 // dim, acc_kib * 256 // dim, 64), lambda: tuple(int(h[k]) for k in ("DIM", "BANK_NUM", "BANK_ROWS", "ACC_ROWS", "MAX_BYTES")))
+    if short.endswith("_q12"): item("標頭檔和 Q = 6 的完全相同（共用同一個測試程式）", True, lambda: src["header"] == src["header_q6"])
     return out
 
 
@@ -165,10 +170,15 @@ def selftest():
         bad += not ok; print("PASS" if ok else "FAIL", f"{name}：{'全部符合' if not got else '判為 FAIL，不符的是 ' + '、'.join(got)}", flush=True)
     got = report("one64_dp", dp, quiet=True); ok = {g.split("（")[0].split("：")[0] for g in got} >= {"tile", "每個 Gemmini 的 PE", "同時追蹤的 mvin"}      # 拿錯設定
     bad += not ok; print("PASS" if ok else "FAIL", f"把 quad16_dp 當成 one64_dp：{len(got)} 項不符")
-    for short in CONFIGS:                                    # 修 TLToAXI4 之前真的產生過的 Verilog
+    for short in (s for s in CONFIGS if not s.endswith("_q12")):      # 修 TLToAXI4 之前真的產生過的 Verilog
         if not (BEFORE / short).exists(): print(f"略過  {short} 修正前的 Verilog：沒有 {(BEFORE / short).relative_to(ROOT)}"); continue
         got = report(short, load(short, BEFORE / short), quiet=True); ok = len(got) == 1 and got[0].startswith("TLToAXI4"); bad += not ok
         print("PASS" if ok else "FAIL", f"{short} 修正前的 Verilog：{'判為 FAIL，不符的是 ' + '、'.join(got) if got else '全部符合'}", flush=True)
+    for a, b in (("quad16_dp", "quad16_dp_q12"), ("quad64_dp", "quad64_dp_q12")):
+        if not generated(b).exists(): print(f"略過  {b}：還沒有產生 Verilog"); continue
+        for real, name in ((a, b), (b, a)):
+            src = load(real); src["header_q6"] = src["header"]; got = report(name, src, quiet=True); ok = len(got) == 1 and got[0].startswith("tag queue"); bad += not ok
+            print("PASS" if ok else "FAIL", f"{real} 的 RTL，名稱寫 {name}：{'判為 FAIL，不符的是 ' + '、'.join(got) if got else '全部符合'}", flush=True)
     print("全部 PASS" if not bad else f"{bad} 項 FAIL"); return bad
 
 

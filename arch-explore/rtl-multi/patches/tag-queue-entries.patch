@@ -1,0 +1,22 @@
+--- a/src/main/scala/gemmini/ExecuteController.scala
++++ b/src/main/scala/gemmini/ExecuteController.scala
+@@ -184,7 +184,7 @@
+ 
+   // Instantiate the actual mesh
+   val mesh = Module(new MeshWithDelays(spatialArrayInputType, spatialArrayWeightType, spatialArrayOutputType, accType, mesh_tag, dataflow, tree_reduction, tile_latency, mesh_output_delay,
+-    tileRows, tileColumns, meshRows, meshColumns, shifter_banks, shifter_banks))
++    tileRows, tileColumns, meshRows, meshColumns, shifter_banks, shifter_banks, n_simultaneous_matmuls = n_simultaneous_matmuls))
+ 
+   mesh.io.a.valid := false.B
+   mesh.io.b.valid := false.B
+--- a/src/main/scala/gemmini/GemminiConfigs.scala
++++ b/src/main/scala/gemmini/GemminiConfigs.scala
+@@ -79,7 +79,7 @@
+                                                                              use_shared_tlb: Boolean = true,
+ 
+                                                                              tile_latency: Int = 0,
+-                                                                             mesh_output_delay: Int = 1,
++                                                                             mesh_output_delay: Int = 1, n_simultaneous_matmuls: Int = -1, // tag queue entries - 1; -1 keeps the upstream value (5, so 6 entries). Same line on purpose: line numbers appear in the generated Verilog
+ 
+                                                                              use_tree_reduction_if_possible: Boolean = true,
+ 

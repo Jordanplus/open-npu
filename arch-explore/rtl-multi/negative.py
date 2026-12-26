@@ -5,6 +5,7 @@
   negative.py [-j N] [--where mac|modal]    需要 quad16_dp 的模擬器。跑 6 個植入錯誤的 RTL 模擬與 3 個對照，其餘不需要模擬器
   negative.py --quick                       只做不需要模擬器的，印出來，不寫 CSV
   negative.py --one64 --where modal         步驟 2：1 個 64x64，只有功能測試，輸出不含 cycle 數。4 個植入錯誤的 RTL 模擬與 2 個對照；CSV 只換這一部分的列
+  negative.py --quad64 --where modal        步驟 5：4 個 64x64、雙 port，同樣只有功能測試。5 個植入錯誤與 2 個對照（B4、D2）；步驟 4 通過才准執行（run.py gate）
 錯誤分四種來源：程式植入（真的 RTL 模擬，sw/p5b.c 的 inject）、把真的模擬輸出改壞、由 Verilog 改壞（check_rtl.py selftest）、編造的 log 或數字（check_test.py 的產生器）。
 產物在 .work/p5b/negative/。M2 自己的 negative test（少推進一次、延遲少算等）在 memory/，不在這裡。
 """
@@ -16,7 +17,7 @@ import cases, check as c, check_test as fake, run
 
 OUT = c.W / "negative"
 DP = "quad16_dp"
-O64 = "1 個 64x64："                          # 這一部分的列都以它開頭
+O64, Q64 = "1 個 64x64：", "4 個 64x64："        # 這兩部分的列都以它開頭
 FIELDS = ["injected", "expected", "checker", "as_expected", "reason"]
 ROWS = []
 
@@ -105,9 +106,7 @@ def frozen():
             fake.freeze(a, skip=n); pushed(what, f"沒有 {n}")
         p.write_text(o.splitlines()[0] + "\n"); fake.freeze(a); pushed("預測檔只有標題列", "少了")
         fake.write_predictions(a, skip=("one64_dp", "B1", "m2")); fake.freeze(a); pushed("預測檔少了要量的 B1", "one64_dp B1 m2")
-    try: run.gate("quad64_dp", "measure"); e = []
-    except run.Refused as x: e = [f"拒絕執行：{x}"]
-    row("現在就想量 64x64", e, "拒絕執行")
+    with tempfile.TemporaryDirectory() as d: row("現在就想量 64x64", ask(Path(d), "quad64_dp"), "拒絕執行")      # 還沒有固定預測的 repo；不看現在的狀態，預測公開之後這一項才不會變
 
 
 def numbers():
@@ -128,22 +127,29 @@ def numbers():
     row("D2 等於重疊的模型值加 1,024", d2(38322)); row("D2 等於不重疊的模型值", d2(41198), "中點")
 
 
-# ---------- 步驟 2：1 個 64x64 的功能測試 ----------
-def one64(o):
-    base, bad = [("one64_dp", case, "m1_l50", 1) for case in ("B1", "ACHK1")], {i: INJECT[i] for i in (1, 3, 5, 6)}      # 2、4 要有 4 個陣列
-    opts = lambda name, **k: argparse.Namespace(**{**dict(runs=OUT / "one64" / name, where=o.where, inject=0, mem_inject=0, trace=False, force=False, j=o.j), **k})
+# ---------- 步驟 2、5：64x64 的功能測試 ----------
+def big(o, config, head, cases_, injects):
+    """第一個案例沒有植入錯誤與植入錯誤各跑一次，其餘案例只當對照；再把每個案例的期望值各改 1 bit。功能測試沒有 cycle 數，所以不含「拿掉 barrier」（4）。回傳輸出的位置。"""
+    base, bad, top = [(config, case, "m1_l50", 1) for case in cases_], {i: INJECT[i] for i in injects}, OUT / config.removesuffix("_dp")
+    opts = lambda name, **k: argparse.Namespace(**{**dict(runs=top / name, where=o.where, inject=0, mem_inject=0, trace=False, force=False, j=o.j), **k})
+    run.gate(config, "func")                                             # 先問一次，免得同時問 6 次
     with ThreadPoolExecutor(o.j if o.where == "mac" else 8) as pool:
         list(pool.map(lambda f: f(), [lambda: run.run_all(base, "func", opts("base"))] + [lambda i=i: run.run_all(base[:1], "func", opts(f"inject{i}", inject=i)) for i in bad]))
-    at = lambda name, x: OUT / "one64" / name / "func" / c.stem(*x)
-    for x in base: row(f"{O64}{x[1]}，沒有植入錯誤", c.check_run(at("base", x))["errors"])
-    for i, (what, want) in bad.items(): row(f"{O64}程式植入：{what}", c.check_run(at(f"inject{i}", base[0]), inject=i)["errors"], want)
+    at = lambda name, x: top / name / "func" / c.stem(*x)
+    for x in base: row(f"{head}{x[1]}，沒有植入錯誤", c.check_run(at("base", x))["errors"])
+    for i, (what, want) in bad.items(): row(f"{head}程式植入：{what}", c.check_run(at(f"inject{i}", base[0]), inject=i)["errors"], want)
     keep = c.files_of
-    for x, b in ((base[0], "B"), (base[1], "ACHK")):
+    for x in base:
         with tempfile.TemporaryDirectory() as d:
-            g = bytearray(keep("one64_dp", b)["out"].read_bytes()); g[1] ^= 1; (Path(d) / "out").write_bytes(g)
+            g = bytearray(keep(config, c.split_case(x[1])[0])["out"].read_bytes()); g[1] ^= 1; (Path(d) / "out").write_bytes(g)
             c.files_of = lambda *a: {**keep(*a), "out": Path(d) / "out"}
-            try: row(f"{O64}{x[1]} 的期望值改 1 bit", c.check_run(at("base", x))["errors"], "值不對")
+            try: row(f"{head}{x[1]} 的期望值改 1 bit", c.check_run(at("base", x))["errors"], "值不對")
             finally: c.files_of = keep
+    return at, base
+
+
+def one64(o):
+    at, base = big(o, "one64_dp", O64, ("B1", "ACHK1"), (1, 3, 5, 6))      # 2、4 要有 4 個陣列
     # 把一份真的輸出加上編造的 cycle 數，再走一次存檔的流程：要整份刪掉
     src, p = at("base", base[0]), at("leak", base[0]); lines = Path(f"{src}.log").read_text().splitlines()
     with tempfile.TemporaryDirectory() as d:
@@ -154,19 +160,25 @@ def one64(o):
     row(f"{O64}功能測試的輸出裡有 cycle 數（編造的），整份刪掉", c.check_run(p)["errors"] if gone else [f"沒有刪掉：{left}"], "結束碼是 97")
 
 
-def save(only64):
-    """這次跑的列換掉舊的，另一部分的列照舊。"""
-    f = c.HERE / "negative_tests.csv"; old = c.read_csv(f) if f.exists() else []; other = [r for r in old if (O64 in r["injected"]) != only64]
-    c.write_csv(f, other + ROWS if only64 else ROWS + other, FIELDS)
+def quad64(o): big(o, "quad64_dp", Q64, ("B4", "D2"), (1, 2, 3, 5, 6))
+
+
+def save(part):
+    """這次跑的列換掉舊的，其他部分的列照舊。part：O64、Q64，或空字串（4 個 16x16 與不需要模擬器的）。"""
+    f = c.HERE / "negative_tests.csv"; old = c.read_csv(f) if f.exists() else []
+    of = lambda r: next((p for p in (O64, Q64) if r["injected"].removeprefix("（對照組）").startswith(p)), "")
+    c.write_csv(f, [r for p in ("", O64, Q64) for r in (ROWS if p == part else old) if of(r) == p], FIELDS)
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--one64", action="store_true"); ap.add_argument("-j", type=int, default=4, choices=range(1, 5)); ap.add_argument("--where", choices=["mac", "modal"], default="mac"); ap.add_argument("--quick", action="store_true"); o = ap.parse_args()
-    if o.one64: one64(o)
+    ap = argparse.ArgumentParser(); ap.add_argument("--one64", action="store_true"); ap.add_argument("--quad64", action="store_true"); ap.add_argument("-j", type=int, default=4, choices=range(1, 5)); ap.add_argument("--where", choices=["mac", "modal"], default="mac"); ap.add_argument("--quick", action="store_true"); o = ap.parse_args()
+    if o.one64 or o.quad64:
+        try: (one64 if o.one64 else quad64)(o)
+        except run.Refused as e: sys.exit(f"拒絕：{e}")
     else:
         if not o.quick: simulate(o); real()
         for f in (rtl, tiles, frozen, numbers): f()
-    if not o.quick: save(o.one64)
+    if not o.quick: save(O64 if o.one64 else Q64 if o.quad64 else "")
     bad = sum(r["as_expected"] != "yes" for r in ROWS); print(f"{'PASS' if not bad else 'FAIL'}：{len(ROWS)} 項，{bad} 項不符預期"); return bad
 
 

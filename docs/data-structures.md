@@ -579,7 +579,7 @@ W = 1 用原本的 `Mesh.sv` 逐 cycle 比對；W = 2 把 `Mesh.sv` 複製到 `.
 
 ## 8. P5b：4 個 64x64 的 RTL（`arch-explore/rtl-multi/`）
 
-條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：** 8.2、8.4、8.5、8.6 使用中（步驟 0～2；步驟 2 只有功能測試，沒有 cycle 數）；步驟 1 的結果是用修正過 `TLToAXI4` 的 RTL 重跑的，修正前的在 8.7；`predictions.csv`、`frozen.sha256`、`overall.csv` 到步驟 3、6 才產生。
+條件與工作負載的編號見 `project-plan.md` §3.6。**狀態：** 8.2、8.4、8.5、8.6 使用中（步驟 0～2；步驟 2 只有功能測試，沒有 cycle 數）；步驟 1 的結果是用修正過 `TLToAXI4` 的 RTL 重跑的，修正前的在 8.7；`predictions.csv` 與 `frozen.sha256` 已產生，不可以再改；`overall.csv` 到步驟 6 才產生。`q12.csv` 目前只有 16x16。
 
 ### 8.1 資料流
 
@@ -593,7 +593,7 @@ predict.py（公式、ONNXim）─► predictions.csv ─► frozen.sha256（先
 
 ### 8.2 原始輸出：`.work/p5b/runs/<階段>/<設定>_<案例>_<記憶體>_run<遍>.*`
 
-`<設定>` 是 `quad16_dp`、`quad16_sp`、`one64_dp`、`quad64_dp`、`quad64_sp`；`dp`、`sp` 是 scratchpad 雙 port、單 port。Q 不是 6 時後面加 `_q12`。`<記憶體>` 是 `m1_l50`、`m1_l100`、`m1_l200`、`m2`。
+`<設定>` 是 `quad16_dp`、`quad16_sp`、`one64_dp`、`quad64_dp`、`quad64_sp`；`dp`、`sp` 是 scratchpad 雙 port、單 port。Q = 12 的只有 `quad16_dp_q12`、`quad64_dp_q12` 兩個（D19），輸出放 `.work/p5b/runs-q12/`，不可以放進 `runs/`，正式的 CSV 才不會混在一起。`<記憶體>` 是 `m1_l50`、`m1_l100`、`m1_l200`、`m2`。
 cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測試）或 `measure`（正式量測）。
 
 | 檔案 | 寫 | 內容 |
@@ -612,39 +612,49 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
 
 ### 8.3 `predictions.csv`、`frozen.sha256`
 
-寫：`predict.py`，量測前固定，之後不修改；要重新固定時另存 `predictions2.csv`、`frozen2.sha256`。讀：`check.py`、`run.py`。key 是 `config, case, memory, active_arrays`。
+寫：`predict.py`（`predictions.csv` 由 `make`，`frozen.sha256` 由 `freeze`），量測前固定，之後不修改；要重新固定時另存 `predictions2.csv`、`frozen2.sha256`。讀：`check.py`、`run.py`。key 是 `config, case, memory, active_arrays`。
 
 | 欄位 | 內容 |
 |---|---|
 | `config`、`case`、`memory` | 同 8.2；`case` 是 §3.6 的編號，`T` 後面加形狀，例如 `T_64x64x64` |
 | `active_arrays` | 1 或 4：同時工作的陣列數 |
 | `array_min_cycles`、`dma_min_cycles` | 物理下限，公式 |
-| `model_cycles`、`model` | 預期值與來源：`onnxim`、`formula`、`p5a_rtl` |
+| `model_cycles`、`model` | 預期值與來源：`onnxim`、`formula`、`p5a_rtl`。`onnxim` 用和 RTL 相同的通道、位址與每一塊的讀取先後。D2、D1 是模型原本的值，不含 S 寫回再讀的 1,024 cycles。A 類沒有 `model_cycles`，D0 沒有 `model_cycles` 與 `model` |
 | `model_cycles_hash` | 只有 `onnxim`：用 ONNXim 原本的通道雜湊的值，只列出 |
 | `supply_bytes_per_cycle` | 只有 A 類：每個陣列的預期值 |
 | `read_bytes`、`write_bytes` | 每個陣列的搬運量，手算 |
 | `tile`、`tile_ok` | 切塊 M x K x N（attention 兩段各一個，用 `;` 分開）；是否符合 §3.6 的容量與 bank 規則 |
 
-`frozen.sha256` 一行一個 `<SHA-256>  <路徑>`，內容是預測、`fit.csv`、`fit_ops.csv`、程式、測試程式的 ELF、RTL 清單與模擬器；最後兩行是 `project-plan.md#3.6`（由標題到下一個同級或更高級標題之前的文字）與 `arch-explore/rtl-multi/README.md#量測前已經看過的數字`。
+`onnxim` 的每一格都可以由 `.work/p5b/predict/formal/<案例>_64_<rtl|hash>_predict.log` 重算（`predict.py check`），旁邊的 `.config.json`、`.models.json`、`.layout.json`、`.simulator.json` 是當次的設定、模型、位址與 Simulator 的 SHA-256，要和現在的程式產生的相同。`predict.py rerun` 整支重跑一遍，寫到 `predict/rerun/`。
+
+`frozen.sha256` 一行一個 `<SHA-256>  <路徑>`，內容是預測、`fit.csv`、`fit_ops.csv`、程式、測試程式的 ELF、64x64 案例的資料（`.bin`、`.out.bin`、`.layout.json`）、RTL 清單與模擬器（`sim.json`），以及 `rtl-multi/` 以外會影響預測的檔案：ONNXim 的 patch 與設定、`lib.py`、`tiling.py`、`setup.sh`、四種 ONNXim 的 Simulator、12 份預測的 log、P5a 的 `matmul_measurements.csv`；最後兩行是 `project-plan.md#3.6`（由標題到下一個同級或更高級標題之前的文字）與 `arch-explore/rtl-multi/README.md#量測前已經看過的數字`。
 
 量 64x64 之前，`run.py` 會檢查下面每一項，少一項就拒絕；`check.py` 採計 64x64 的 log 時，也會再檢查 1、2、3：
 
-1. `predictions.csv` 的 17 點都有列，而且有數字：A 是 `supply_bytes_per_cycle`，其餘是 `model_cycles`（D0 沒有模型值，有那一列就好）。單 port 用雙 port 的預測。
-2. `frozen.sha256` 至少列了 `check.py` 的 `must_freeze()`：預測、步驟 0 的兩個 CSV、會影響結果的程式、`one64_dp`、`quad64_dp`、`quad64_sp` 的 RTL 清單、`one64_dp` 在 Modal 的模擬器（`sim.json`）、用到的 ELF、兩節條件文字；而且每一項的 SHA-256 都和現在相同。4 個 64x64 的模擬器在固定時還沒有編，由 `run.py` 確認它是用清單裡的 RTL 編的。
-3. 已經 commit，而且遠端的 main 看得到那個 commit。
-4. 要量 4 個 64x64 時，步驟 4 的條件（§3.6 的 0～3）已經全部通過，由 log 重算。
+1. `predictions.csv` 的 17 點都有列，而且有數字：A 是 `supply_bytes_per_cycle`，其餘是 `model_cycles`（D0 沒有模型值，有那一列就好）。單 port 與 Q = 12 用雙 port、Q = 6 的預測。
+2. `frozen.sha256` 至少列了 `check.py` 的 `must_freeze()`：預測、步驟 0 的兩個 CSV、會影響結果的程式與 `patches/` 的全部 patch、`one64_dp`、`quad64_dp`、`quad64_sp`、`quad64_dp_q12` 的 RTL 清單、`one64_dp` 在 Modal 的模擬器（`sim.json`）、用到的 ELF 與它的輸入、期望值、位址表（含 T 其餘 6 個形狀與 `ACHK`；T 的期望值在 ELF 裡，沒有 `.out.bin`）、兩節條件文字；而且每一項的 SHA-256 都和現在相同。4 個 64x64 的模擬器在固定時還沒有編，由 `run.py` 確認它是用清單裡的 RTL 編的。設了環境變數 `P5B_SIM_DIR`、`P5B_CASES_DIR`、`P5B_ELF_DIR` 也拒絕，那三個只給 16x16 用。
+3. 已經 commit，而且遠端的 main 看得到那個 commit；清單裡不在 `.work/` 的檔案，在遠端的 main 都是固定的那一份。
+4. 要編譯、執行 4 個 64x64 時，步驟 4 的條件（§3.6 的 0～3）已經全部通過，10 個量測（含只列出的）也都有可採計的結果，由 log 重算。
+5. 要量 4 個 64x64 時，同一個設定的功能測試（`check.py` 的 `FUNC_4`，含 attention）全部 PASS，由原始輸出重新檢查。
+6. Q = 12 的 4 個 64x64 另外要 Q = 6 的 B4、C4、D2（M2）已經有可採計的結果，才有東西可以比。
 
-### 8.4 `functional.csv`、`measurements.csv`、`supply.csv`、`overall.csv`、`negative_tests.csv`
+採計 log 時，第一行的 RTL、ELF、資料也要等於 `frozen.sha256` 裡的值，1 個 64x64 的模擬器要是固定的 `sim.json` 記的那一個。
 
-寫：`check.py`（前四個）、`negative.py`。`checker` 不是 PASS 的列，cycle 與頻寬欄位留空（§0 第 2 條）。key 同 8.3 再加 `run`。
+這些條件只寫在 `run.py` 的 `gate()`。`build_rtl.sh` 與 Modal 的打包、編譯、執行都用 `run.py gate <設定> <build|func|measure>` 問，被拒絕就不做。`one64_dp` 的模擬器已經編好，RTL、monitor、記憶體模型都沒換過時，不可以重編。
+
+### 8.4 `functional.csv`、`measurements.csv`、`supply.csv`、`overall.csv`、`q12.csv`、`negative_tests.csv`
+
+寫：`check.py`（前五個；`q12.csv` 由 `check.py q12` 寫，其餘由 `functional`、`measure` 寫）、`negative.py`。`checker` 不是 PASS 的列，cycle 與頻寬欄位留空（§0 第 2 條）。key 同 8.3 再加 `run`。
 
 | 檔案 | 欄位 |
 |---|---|
 | `functional.csv` | key、`compared_bytes`、`wrong_bytes`、`missing_bytes`、`outside_bytes`、`dram_match`（`yes`／`no`）、`checker`、`log`。沒有 cycle 數 |
-| `measurements.csv` | key、`cycles`（第 2 次重複，正式值）、`cycles_rep3`、`model_cycles`、`error_pct`（RTL ÷ 預期 − 1）、`last_array`（最晚結束的陣列）、`issue_cycles`（CPU 發完指令）、`barrier_cycles`、`switch_cycles`（換一次運算的代價，兩個空檔取大的）、`idle_cycles`、`bank_stall_cycles`（後兩個由 `.stall` 加總，取有工作的陣列裡最大的；雙 port 時 `bank_stall_cycles` 依定義是 0）、`id_order_cycles`（M2 為了照 ID 順序多等的 cycles）、`read_bytes`、`write_bytes`、`runs_identical`、`condition`（§3.6 通過條件的編號，只列出的留空）、`checker`、`log` |
+| `measurements.csv` | key、`cycles`（第 2 次重複，正式值；**T 例外**，是第 1～3 次的中位數，第 0 次暖機不算，因為它的比較對象 P5a 就是這樣取的，三次的值都在 log 裡）、`cycles_rep3`、`model_cycles`、`error_pct`（RTL ÷ 預期 − 1）、`last_array`（最晚結束的陣列）、`issue_cycles`（CPU 發完指令）、`barrier_cycles`、`switch_cycles`（換一次運算的代價，兩個空檔取大的）、`idle_cycles`、`bank_stall_cycles`（後兩個由 `.stall` 加總，取有工作的陣列裡最大的；雙 port 時 `bank_stall_cycles` 依定義是 0）、`id_order_cycles`（M2 為了照 ID 順序多等的 cycles）、`read_bytes`、`write_bytes`、`runs_identical`、`condition`（§3.6 通過條件的編號，只列出的留空）、`checker`、`log` |
 | `supply.csv` | 一個陣列一列：key、`array`、`latency_cycles`（單獨一筆的延遲）、`window_cycles`（計算用的區間長度；4 個陣列時不到 12,000 就是 FAIL）、`bytes_per_cycle`（去掉頭尾各 1,024 cycles）、`min_window`（最低的 256-cycle 區間）、`formula_bytes_per_cycle`、`condition`、`checker`、`log` |
-| `overall.csv` | 換算成整體時間，一種 scratchpad 一列（`dp` 判斷、`sp` 只列出）：`scratchpad`、`ratio_b`、`ratio_c`、`ratio_d`、`switch_cycles`、`t256_before`、`t256_after`、`t256_one128`、`ratio_after`（`t256_after` ÷ `t256_one128`）、`result`（`keep`：不超過 1.10；`ask_user`） |
-| `negative_tests.csv` | 欄位同 5.3 的 `negative_tests.csv`。`injected` 含「1 個 64x64：」的列由 `negative.py --one64` 寫，其餘由 `negative.py` 寫，各自只換自己的列 |
+| `overall.csv` | 換算成整體時間，一種 scratchpad 一列（`dp` 判斷、`sp` 只列出）：`scratchpad`、`ratio_b`、`ratio_c`、`ratio_d`、`switch_cycles`、`t256_before`、`t256_after`、`t256_one128`（步驟 0 的 1 個 128x128）、`ratio_before`、`ratio_after`（`t256_before`、`t256_after` ÷ `t256_one128`）、`t256_one128_d18`、`ratio_before_d18`、`ratio_after_d18`（分母的兩種層改用 D18 的 cycle 數，只列出）、`result`（只看 `ratio_after`。`keep`：不超過 1.10；`ask_user`） |
+| `q12.csv` | `runs-q12/` 的一個模擬一列：key、`stage`（`func` 或 `measure`）、`functional.csv` 的五個檢查欄位、`cycles`、`cycles_rep3`、`cycles_q6`（Q = 6 同一點的 cycles）、`diff_pct`、`checker`、`log`。功能測試的 cycle 欄位留空 |
+| `negative_tests.csv` | 欄位同 5.3 的 `negative_tests.csv`。`injected` 以「1 個 64x64：」開頭的列由 `negative.py --one64` 寫，「4 個 64x64：」由 `negative.py --quad64` 寫，其餘由 `negative.py` 寫，各自只換自己的列 |
+| 只印出來，沒有寫進 CSV | `check.py judge`：每個 64x64 量測的讀取延遲最大值（三次重複裡，發出到收完）、單 port 比雙 port 慢幾 %、依 §3.6「結論怎麼寫」得到的結論（還有要量的點沒有結果時，只印「還沒有做完」與少了哪些） |
 
 ### 8.5 `fit.csv`、`fit_ops.csv`
 
@@ -671,9 +681,12 @@ cycle 都是 reset 之後的同一個計數。`<階段>` 是 `func`（功能測�
 | `sim/<設定>/sim`、`sim.json` | `build_rtl.sh` | `run.py` | 模擬器，以及 RTL、monitor、記憶體模型、模擬器的 SHA-256 與工具版本。在 Modal 編的放 `sim/<設定>_modal/`，只有 `sim.json`；除了 `sim_sha256`、編譯器版本以外，雜湊要和 Mac 的相同 |
 | `m2/measure/<檔名>.trace`、`RAND.*` | 記憶體模型、`memory/accept_m2.py` | `memory/accept_m2.py`、`onnxim_rtl.py replay` | M2 驗收用的請求紀錄。`RAND` 是隨機位址的讀寫，不是 §3.6 的案例，只有 `.log`、`.rd`、`.wr`、`.stall`、`.trace` |
 | `runs-mac/measure/` | `run.py` | `check.py compare` | 和 `runs/measure/` 同名的案例在 Mac 上再跑一次，原始輸出要逐 byte 相同（第一行除外，因為模擬器的 SHA-256 與開始時間不同） |
-| `predict/predictions_q16.csv` | `predict.py` | `check.py` | 欄位同 8.3，16x16 縮小版的下限與模型值，只用來找問題，不是正式的預測 |
+| `predict/predictions_q16.csv` | `predict.py` | `check.py` | 欄位同 8.3，16x16 縮小版的下限與模型值，只用來找問題，不是正式的預測。內容是步驟 1 當時的模型算的，和公開的 `measurements.csv` 一致；步驟 3 改了模型的讀取先後，所以已經有這個檔時 `predict.py small` 會拒絕 |
+| `predict/formal/`、`predict/rerun/` | `predict.py make`、`rerun` | `predict.py check`、`freeze` | 64x64 正式預測的 ONNXim log 與當次的設定，見 8.3；`rerun/` 是整支重跑的，另有一份 `predictions.csv` |
 | `step1/busdiag/<名稱>/` | `step1/busdiag/build.py`、`run.sh` | 人 | 找匯流排等待原因的對照，不參與判定：`diag.txt` 是讀寫回覆等匯流排的統計，`log.txt`、`out.*` 的格式同 8.2。用另外連結的模擬器，不可以放進 `runs/` |
 | `negative/` | `negative.py` | 同左 | 植入錯誤後的原始輸出，格式同 8.2，不可以和 `runs/` 放在一起。`negative/one64/` 是 1 個 64x64 的，只有功能測試 |
+| `runs-q12/func/`、`runs-q12/measure/` | `run.py` | `check.py q12` | Q = 12 的原始輸出，格式同 8.2 |
+| `tagq/` | `tagq_test.py` | 同左 | 確認 tag queue 的 patch 有作用的程式與兩個設定的 log |
 | `.trace` 的格式 | 記憶體模型 | 重播工具 | 每筆 32 bytes 一行：`<送進 DRAM 的 cycle> <通道> <R 或 W> <位址，十六進位> <完成的 cycle>` |
 
 `.log` 除了 8.2 列的幾行，還有 `P5B args`、`P5B done`、記憶體模型的 `MEM` 行，最後一行是 `P5B-END rc=<n>`。
