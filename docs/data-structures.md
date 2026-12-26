@@ -498,6 +498,85 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 | `change` | 和正式點不同的地方；留空時，做法和正式點相同，只有設定不同。LLM 都用 B 切塊，ResNet-50 用每個設定自己的搜尋切塊 |
 | `cycles`、`read_bytes`、`write_bytes`、`limit_wait_cycles`、`checker`、`log` | 同 7.3。LLM 是一層，不含輸出層。log 在 `.work/p4d/onnxim/logs/p4d-followup/` |
 
+### 7.6 `wide*.csv`、`wide_frozen.sha256`（每 cycle 載入兩列 weight）
+
+條件與點的清單見 `project-plan.md` §3.5。寫：`wide.py`。讀：`wide.py check`、`wide.py report`，跑完後還有 `README.md`。**W = 2 沒有 RTL 對照**（只有陣列本身，見 7.7）；模型假設 1 個 128x128 每 cycle 能寫兩列進 scratchpad，現有的 Gemmini 做不到。
+
+設定檔的 `core_config.core_<i>` 多一個欄位 `weight_rows_per_cycle`（由 `patches/wide-weight-load.patch` 加入）：
+
+| 值 | 意思 |
+|---|---|
+| 不寫或 1 | 每 cycle 載入一列 weight，同 7.1 |
+| 2 | 每 cycle 載入兩列，載入一塊是 D/2 cycles。必須整除陣列邊長，否則停止 |
+
+- 設定檔名在 7.1 的規則後面加 `_w2`，例如 `ws128_c1_hbm2x1_dma256_sp2048_acc1024_q6_merge_w2`。`_w1` 只出現在測試的 log。
+- ONNXim 的 log 在 `LIMIT core <i> …` 這一行最後加上 `weight_rows_per_cycle`：每個陣列實際生效的值。
+
+| 檔案 | 狀態 | 內容 |
+|---|---|---|
+| `wide_tests.csv` | 使用中 | `wide.py selftest` 寫。模型的通過條件與 negative test，一列一項 |
+| `wide_frozen.sha256` | 使用中 | `wide.py selftest` 全部 PASS 才寫，一行一個 `<SHA-256>  <路徑>`，路徑相對於 repo 根目錄。內容是程式、patch、對照用的 CSV 與 Simulator；最後一行的路徑寫成 `project-plan.md#3.5`，是 §3.5 由標題到 §4 之前的文字，所以不能直接用 `shasum -c`。`wide.py run` 開始前逐一核對，有一個不同就停止；`.work/` 以外的檔案、`project-plan.md` 與這個檔案本身，還要和目前分支的遠端分支（本機記錄的位置）相同，也就是已經 commit 並 push |
+| `wide.csv` | 還沒有（正式點還沒跑） | `wide.py run` 寫。一列一個模擬點，key 是 `point`（`W1`～`W126`）；每跑完一點就重寫，沒跑的 `checker` 是 `INCOMPLETE` |
+| `wide_ops.csv` | 還沒有（同上） | 同上。欄位與意思同 7.3 的 `sweep_ops.csv`；`array_min_cycles` 用 W 對應的公式 |
+
+`wide_tests.csv`：`group`（第幾項條件）、`injected`（測什麼；對照組會註明）、`expected`、`checker`、`as_expected`、`reason`，後五欄同 `negative_tests.csv`。
+
+`wide.csv` 的欄位和 7.3 的 `sweep.csv` 相同，除了沒有 `question`，另外多三個：
+
+| 欄位 | 內容 |
+|---|---|
+| `topic` | 用途：`llm`、`output_layer`、`resnet`（1 個 128x128）；`four_llm`、`four_output_layer`、`four_two_stacks`（4 個 64x64）；`two_stacks`、`context`、`no_overlap`、`batch1`、`activation`（1 個 128x128 的對照）；`one_row`、`one_row_output`（同上，scratchpad 每 cycle 只能寫一列，用 DMA 128 代替） |
+| `weight_rows_per_cycle` | W，都是 2 |
+| `activation_packed` | `yes`：activation 的讀取也依切塊連續存放（只有 `activation`）；其他是 `no` |
+
+- `model_cycles` 的算法同 7.3。`output_layer_source` 是同樣陣列、容量、DMA 寬度、Q、batch 的輸出層點（`W25`～`W36`、`W63`～`W66`、`W115`～`W126`）。2 個 stack 的點沒有輸出層，這三欄留空。
+- ResNet-50 都用每個設定自己的搜尋切塊。
+- log 在 `.work/p4d/wide/logs/formal/<workload>/`；`activation` 的在 `formal-activation-packed/`。測試用的 log 在同一個目錄的其他子目錄，不會覆蓋 P4d 的 log。
+
+`wide.py check` 用 `check.py` 的函式由 log 重算每一欄，再由 W = 2 的公式核對讀寫量、MAC 數、指令數、時間下限與換算；點的清單另外寫一份比對。
+
+`wide.py report` 的「對照」把每個對照分成「4 個 64x64 快 10% 以上」「1 個 128x128 快 10% 以上」「相當」，和規則二不同的列在最後一行。Q = 12 的等待超過 1% 時（`llm`、`output_layer`）印 FAIL，不下結論，結束碼 1。
+
+### 7.7 `split_load.csv`（每 cycle 載入兩列 weight 的陣列行為）
+
+寫：`split_load_model.py`；`--check` 只核對，不寫檔。讀：人。一列一個測試，共 381 列。這是 numpy 的行為模型，不是 RTL。
+
+| 欄位 | 內容 |
+|---|---|
+| `test` | `rtl_timing`：W = 1 和 `rtl-scale/matmul_first_load.csv` 的 16 個 RTL 量測點對照；`interval`：掃過每塊 weight 的間隔；`latency`：一列 activation 進去到結果出來的 cycles；`bubbles`：輸入隨機中斷；`first_load_short`：第一次載入少給 1 cycle；`second_delay`：掃過第二個入口的延遲；`negative`：植入錯誤 |
+| `array_dim`、`rows_per_cycle` | D、W |
+| `layout` | `single`：只有一個入口；`halves`：上下兩半各一個；`evenodd`：奇數列、偶數列各一條鏈 |
+| `interval` | 每塊 weight 幾個 cycles |
+| `second_input_delay` | 第二個入口另外延後幾個 cycles；不適用時留空 |
+| `expected`、`result` | `correct` 或 `wrong` |
+| `wrong_elements` | 和正確的矩陣乘積不同的元素數 |
+| `note` | 說明 |
+| `checker` | `expected` 等於 `result` 才是 PASS |
+
+預期算錯的有 184 列：80 列是植入錯誤（延遲錯、接反、第一次載入不足、期望值改錯等）；另外 104 列是間隔短於 D/W，weight 本來就載不完，只用來確認最短間隔，**不能當成 checker 抓得到錯誤的證據**。
+
+`split_load_model.py rtl` 不寫 CSV，只印 PASS／FAIL（約 15 秒，需要 Icarus Verilog 與 P5a 產生的 16x16 Verilog）：
+W = 1 用原本的 `Mesh.sv` 逐 cycle 比對；W = 2 把 `Mesh.sv` 複製到 `.work/p4d/wide/split_load/`，只把第 8 列的 weight 輸入改接新的入口，比對矩陣乘積。只有陣列；`ExecuteController`、scratchpad、DMA 與 128x128 的 W = 2 都沒有 RTL。
+
+### 7.8 `hw_cost.csv`（硬體成本粗估）
+
+寫：`hw_cost.py`，要先執行 `hw_cost.py synth` 用 yosys 產生 `.work/p4d/wide/hw_cost/`（約 3 分鐘）。`--check` 只核對，`negative` 植入錯誤，確認自我檢查抓得到。讀：人。key 是 `group, item, unit`。
+只有位元數與閘數，**不是面積或功耗**；SRAM、暫存器、邏輯閘三種數字不能直接相加。
+
+| 欄位 | 內容 |
+|---|---|
+| `group` | 哪一部分的硬體。`wide_load`：每 cycle 載入兩列 weight 才需要的；`dma_upper`：只算進「DMA 做法二」；`total`：合計；`compare`：和 `a_4x64` 差幾 % |
+| `item` | 項目 |
+| `unit` | `register_bits`、`nand2_gates`（換算成 2 輸入 NAND 的個數）、`sram_bits`、`shape`（個數x深度x寬度）、`bits_per_cycle`、`bytes_per_cycle`、`count`、`bits`、`percent` |
+| `a_4x64` | 4 個 64x64，合計 2 MiB／1 MiB |
+| `b_1x128_w1`、`c_1x128_w2` | 1 個 128x128，每 cycle 載入 1、2 列 weight，容量同上 |
+| `c1_1x128_w2_half_memory` | 同 `c_1x128_w2`，容量 1 MiB／512 KiB |
+| `basis` | `rtl`：由產生的 Verilog 數，再乘份數；`formula`；`assumed`：假設 |
+| `note` | 依據或限制 |
+
+- 四個數值欄都是整顆晶片合計。沒有估的留空，合計時當成 0，`total` 的 `note` 會列出來。
+- 現有 RTL 沒辦法讓 1 個 128x128 每 cycle 收 256 bytes，要多少硬體取決於做法，所以合計有兩種：「DMA 做法一」多 1 份 BeatMerger 與 1 條寫入路徑；「DMA 做法二」改成 4 條各 64 bytes/cycle 的讀取通道。兩種都是假設，不是真正的上下限。引用時兩種都要寫。
+
 ## 8. 交給 TPU 規格的參數（未定）
 
 P4d 的 `arch_spec.csv`（7.4）已產生，留空的欄位由使用者決定後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。

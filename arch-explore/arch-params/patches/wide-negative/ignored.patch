@@ -1,0 +1,11 @@
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -48,7 +48,7 @@ void SystolicWS::cycle() {
+     }
+     if (front->opcode == Opcode::GEMM || front->opcode == Opcode::GEMM_PRELOAD) {
+       // open-npu：載入一塊 weight 要幾 cycles。Gemmini 每 cycle 移入一列，是 D；每 cycle 移入 W 列時是 D / W（project-plan.md §3.5，沒有 RTL）
+-      const uint32_t load_cycles = _config.core_config[_id].core_height / _config.core_config[_id].weight_rows_per_cycle;
++      const uint32_t load_cycles = _config.core_config[_id].core_height;  // negative test：讀了 W，log 也印出來，但時間沒有用到
+       if (!_compute_pipeline.empty()) {
+         /* Preload can be hided */
+         uint32_t offset = _compute_pipeline.back()->compute_size;

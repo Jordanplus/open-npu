@@ -1,0 +1,11 @@
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -81,7 +81,7 @@ void SystolicWS::cycle() {
+       // 所以前一個指令改用 max(像素數, D) 計算。前一個已經算完時（陣列閒置過）不必改
+       if (front->opcode == Opcode::GEMM_PRELOAD && !_compute_pipeline.empty()) {
+         const uint32_t rows = _compute_pipeline.back()->compute_size;
+-        _on_release.back() += MAX(MAX(rows, 4), load_cycles) - MAX(rows, 4);  // open-npu：W = 1 時就是送滿 D 列
++        _on_release.back() += MAX(rows, _config.core_config[_id].core_height) - MAX(rows, 4);  // negative test：只改間隔，tag queue 佔用時間仍照 D 列
+       }
+       auto drop_released = [&] { while (!_on_release.empty() && _on_release.front() <= front->start_cycle) _on_release.pop_front(); };
+       drop_released();

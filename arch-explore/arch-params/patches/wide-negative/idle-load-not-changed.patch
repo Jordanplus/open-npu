@@ -1,0 +1,11 @@
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -70,7 +70,7 @@ void SystolicWS::cycle() {
+           /* Weight preload  from buffer latecny + WEight preload latency */
+           // open-npu：陣列閒置後第一次載入 weight 是 D + 15 cycles（原本是 2D - 1）。
+           // 15 由 Gemmini RTL 的 monitor 在 D = 16、32 量得（arch-explore/onnxim/rtl_monitor.csv）；D = 64、128 沒有 RTL，是假設。
+-          front->start_cycle += load_cycles + 15;
++          front->start_cycle += _config.core_config[_id].core_height + 15;  // negative test：閒置後第一次載入仍是 D + 15
+           _stat_systolic_preload_issue_count++;
+         }
+       }

@@ -1,0 +1,382 @@
+test,array_dim,rows_per_cycle,layout,interval,second_input_delay,expected,result,wrong_elements,note,checker
+rtl_timing,16,1,single,16,,correct,correct,0,16x16x16：RTL 51 cycles，模型 46，差 5,PASS
+rtl_timing,16,1,single,16,,correct,correct,0,32x32x32：RTL 163 cycles，模型 158，差 5,PASS
+rtl_timing,16,1,single,16,,correct,correct,0,64x64x64：RTL 1059 cycles，模型 1054，差 5,PASS
+rtl_timing,16,1,single,16,,correct,correct,0,1x256x256：RTL 4116 cycles，模型 4111，差 5,PASS
+rtl_timing,32,1,single,32,,correct,correct,0,16x16x16：RTL 83 cycles，模型 78，差 5,PASS
+rtl_timing,32,1,single,32,,correct,correct,0,32x32x32：RTL 99 cycles，模型 94，差 5,PASS
+rtl_timing,32,1,single,32,,correct,correct,0,64x64x64：RTL 323 cycles，模型 318，差 5,PASS
+rtl_timing,32,1,single,32,,correct,correct,0,1x256x256：RTL 2084 cycles，模型 2079，差 5,PASS
+rtl_timing,64,1,single,64,,correct,correct,0,16x16x16：RTL 147 cycles，模型 142，差 5,PASS
+rtl_timing,64,1,single,64,,correct,correct,0,32x32x32：RTL 163 cycles，模型 158，差 5,PASS
+rtl_timing,64,1,single,64,,correct,correct,0,64x64x64：RTL 195 cycles，模型 190，差 5,PASS
+rtl_timing,64,1,single,64,,correct,correct,0,1x256x256：RTL 1092 cycles，模型 1087，差 5,PASS
+rtl_timing,128,1,single,128,,correct,correct,0,16x16x16：RTL 275 cycles，模型 270，差 5,PASS
+rtl_timing,128,1,single,128,,correct,correct,0,32x32x32：RTL 291 cycles，模型 286，差 5,PASS
+rtl_timing,128,1,single,128,,correct,correct,0,64x64x64：RTL 323 cycles，模型 318，差 5,PASS
+rtl_timing,128,1,single,128,,correct,correct,0,1x256x256：RTL 644 cycles，模型 639，差 5,PASS
+interval,8,1,single,1,,wrong,wrong,40,第一次載入 8 cycles,PASS
+interval,8,1,single,2,,wrong,wrong,80,第一次載入 8 cycles,PASS
+interval,8,1,single,3,,wrong,wrong,120,第一次載入 8 cycles,PASS
+interval,8,1,single,4,,wrong,wrong,160,第一次載入 8 cycles,PASS
+interval,8,1,single,5,,wrong,wrong,200,第一次載入 8 cycles,PASS
+interval,8,1,single,6,,wrong,wrong,240,第一次載入 8 cycles,PASS
+interval,8,1,single,7,,wrong,wrong,280,第一次載入 8 cycles,PASS
+interval,8,1,single,8,,correct,correct,0,第一次載入 8 cycles,PASS
+latency,8,1,single,8,,correct,correct,0,6 塊：預期 62 cycles，模型 62,PASS
+interval,8,1,single,9,,correct,correct,0,第一次載入 8 cycles,PASS
+latency,8,1,single,9,,correct,correct,0,6 塊：預期 67 cycles，模型 67,PASS
+interval,8,1,single,10,,correct,correct,0,第一次載入 8 cycles,PASS
+latency,8,1,single,10,,correct,correct,0,6 塊：預期 72 cycles，模型 72,PASS
+bubbles,8,1,single,8,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,8,1,single,8,,wrong,wrong,64,第一次載入只給 7 cycles,PASS
+interval,8,2,halves,1,4,wrong,wrong,40,第一次載入 4 cycles,PASS
+interval,8,2,halves,2,4,wrong,wrong,80,第一次載入 4 cycles,PASS
+interval,8,2,halves,3,4,wrong,wrong,120,第一次載入 4 cycles,PASS
+interval,8,2,halves,4,4,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,halves,4,,correct,correct,0,6 塊：預期 38 cycles，模型 38,PASS
+interval,8,2,halves,5,4,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,halves,5,,correct,correct,0,6 塊：預期 44 cycles，模型 44,PASS
+interval,8,2,halves,6,4,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,halves,6,,correct,correct,0,6 塊：預期 50 cycles，模型 50,PASS
+interval,8,2,halves,7,4,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,halves,7,,correct,correct,0,6 塊：預期 56 cycles，模型 56,PASS
+interval,8,2,halves,8,4,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,halves,8,,correct,correct,0,6 塊：預期 62 cycles，模型 62,PASS
+interval,8,2,halves,9,4,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,halves,9,,correct,correct,0,6 塊：預期 67 cycles，模型 67,PASS
+interval,8,2,halves,10,4,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,halves,10,,correct,correct,0,6 塊：預期 72 cycles，模型 72,PASS
+bubbles,8,2,halves,4,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,8,2,halves,8,,wrong,wrong,64,第一次載入只給 3 cycles,PASS
+interval,8,2,evenodd,1,0,wrong,wrong,40,第一次載入 4 cycles,PASS
+interval,8,2,evenodd,2,0,wrong,wrong,80,第一次載入 4 cycles,PASS
+interval,8,2,evenodd,3,0,wrong,wrong,120,第一次載入 4 cycles,PASS
+interval,8,2,evenodd,4,0,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,evenodd,4,,correct,correct,0,6 塊：預期 38 cycles，模型 38,PASS
+interval,8,2,evenodd,5,0,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,evenodd,5,,correct,correct,0,6 塊：預期 44 cycles，模型 44,PASS
+interval,8,2,evenodd,6,0,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,evenodd,6,,correct,correct,0,6 塊：預期 50 cycles，模型 50,PASS
+interval,8,2,evenodd,7,0,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,evenodd,7,,correct,correct,0,6 塊：預期 56 cycles，模型 56,PASS
+interval,8,2,evenodd,8,0,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,evenodd,8,,correct,correct,0,6 塊：預期 62 cycles，模型 62,PASS
+interval,8,2,evenodd,9,0,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,evenodd,9,,correct,correct,0,6 塊：預期 67 cycles，模型 67,PASS
+interval,8,2,evenodd,10,0,correct,correct,0,第一次載入 4 cycles,PASS
+latency,8,2,evenodd,10,,correct,correct,0,6 塊：預期 72 cycles，模型 72,PASS
+bubbles,8,2,evenodd,4,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,8,2,evenodd,8,,wrong,wrong,64,第一次載入只給 3 cycles,PASS
+second_delay,8,2,halves,4,0,wrong,wrong,192,,PASS
+second_delay,8,2,halves,4,1,wrong,wrong,192,,PASS
+second_delay,8,2,halves,4,2,wrong,wrong,192,,PASS
+second_delay,8,2,halves,4,3,wrong,wrong,192,,PASS
+second_delay,8,2,halves,4,4,correct,correct,0,,PASS
+second_delay,8,2,halves,4,5,wrong,wrong,192,,PASS
+second_delay,8,2,halves,4,6,wrong,wrong,192,,PASS
+second_delay,8,2,halves,4,7,wrong,wrong,192,,PASS
+second_delay,8,2,halves,4,8,wrong,wrong,192,,PASS
+negative,8,2,halves,4,,wrong,wrong,192,上下兩半的 weight 接反,PASS
+negative,8,2,halves,8,,wrong,wrong,320,間隔是 D，weight 排在前 D/2 cycles 而不是後 D/2,PASS
+negative,8,2,halves,4,,wrong,wrong,168,下半部入口沒有逐行的斜向延遲,PASS
+negative,8,2,evenodd,4,,wrong,wrong,192,奇數列入口多延後 1 cycle,PASS
+negative,8,2,halves,4,,wrong,wrong,1,期望值改錯 1 bit，checker 要抓到,PASS
+interval,16,1,single,1,,wrong,wrong,80,第一次載入 16 cycles,PASS
+interval,16,1,single,2,,wrong,wrong,160,第一次載入 16 cycles,PASS
+interval,16,1,single,3,,wrong,wrong,240,第一次載入 16 cycles,PASS
+interval,16,1,single,4,,wrong,wrong,320,第一次載入 16 cycles,PASS
+interval,16,1,single,5,,wrong,wrong,400,第一次載入 16 cycles,PASS
+interval,16,1,single,6,,wrong,wrong,480,第一次載入 16 cycles,PASS
+interval,16,1,single,7,,wrong,wrong,560,第一次載入 16 cycles,PASS
+interval,16,1,single,8,,wrong,wrong,640,第一次載入 16 cycles,PASS
+interval,16,1,single,9,,wrong,wrong,720,第一次載入 16 cycles,PASS
+interval,16,1,single,10,,wrong,wrong,800,第一次載入 16 cycles,PASS
+interval,16,1,single,11,,wrong,wrong,880,第一次載入 16 cycles,PASS
+interval,16,1,single,12,,wrong,wrong,960,第一次載入 16 cycles,PASS
+interval,16,1,single,13,,wrong,wrong,1040,第一次載入 16 cycles,PASS
+interval,16,1,single,14,,wrong,wrong,1120,第一次載入 16 cycles,PASS
+interval,16,1,single,15,,wrong,wrong,1168,第一次載入 16 cycles,PASS
+interval,16,1,single,16,,correct,correct,0,第一次載入 16 cycles,PASS
+latency,16,1,single,16,,correct,correct,0,6 塊：預期 126 cycles，模型 126,PASS
+interval,16,1,single,17,,correct,correct,0,第一次載入 16 cycles,PASS
+latency,16,1,single,17,,correct,correct,0,6 塊：預期 131 cycles，模型 131,PASS
+interval,16,1,single,18,,correct,correct,0,第一次載入 16 cycles,PASS
+latency,16,1,single,18,,correct,correct,0,6 塊：預期 136 cycles，模型 136,PASS
+bubbles,16,1,single,16,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,16,1,single,16,,wrong,wrong,256,第一次載入只給 15 cycles,PASS
+interval,16,2,halves,1,8,wrong,wrong,80,第一次載入 8 cycles,PASS
+interval,16,2,halves,2,8,wrong,wrong,160,第一次載入 8 cycles,PASS
+interval,16,2,halves,3,8,wrong,wrong,240,第一次載入 8 cycles,PASS
+interval,16,2,halves,4,8,wrong,wrong,320,第一次載入 8 cycles,PASS
+interval,16,2,halves,5,8,wrong,wrong,400,第一次載入 8 cycles,PASS
+interval,16,2,halves,6,8,wrong,wrong,480,第一次載入 8 cycles,PASS
+interval,16,2,halves,7,8,wrong,wrong,560,第一次載入 8 cycles,PASS
+interval,16,2,halves,8,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,8,,correct,correct,0,6 塊：預期 78 cycles，模型 78,PASS
+interval,16,2,halves,9,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,9,,correct,correct,0,6 塊：預期 84 cycles，模型 84,PASS
+interval,16,2,halves,10,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,10,,correct,correct,0,6 塊：預期 90 cycles，模型 90,PASS
+interval,16,2,halves,11,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,11,,correct,correct,0,6 塊：預期 96 cycles，模型 96,PASS
+interval,16,2,halves,12,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,12,,correct,correct,0,6 塊：預期 102 cycles，模型 102,PASS
+interval,16,2,halves,13,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,13,,correct,correct,0,6 塊：預期 108 cycles，模型 108,PASS
+interval,16,2,halves,14,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,14,,correct,correct,0,6 塊：預期 114 cycles，模型 114,PASS
+interval,16,2,halves,15,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,15,,correct,correct,0,6 塊：預期 120 cycles，模型 120,PASS
+interval,16,2,halves,16,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,16,,correct,correct,0,6 塊：預期 126 cycles，模型 126,PASS
+interval,16,2,halves,17,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,17,,correct,correct,0,6 塊：預期 131 cycles，模型 131,PASS
+interval,16,2,halves,18,8,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,halves,18,,correct,correct,0,6 塊：預期 136 cycles，模型 136,PASS
+bubbles,16,2,halves,8,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,16,2,halves,16,,wrong,wrong,256,第一次載入只給 7 cycles,PASS
+interval,16,2,evenodd,1,0,wrong,wrong,80,第一次載入 8 cycles,PASS
+interval,16,2,evenodd,2,0,wrong,wrong,160,第一次載入 8 cycles,PASS
+interval,16,2,evenodd,3,0,wrong,wrong,240,第一次載入 8 cycles,PASS
+interval,16,2,evenodd,4,0,wrong,wrong,320,第一次載入 8 cycles,PASS
+interval,16,2,evenodd,5,0,wrong,wrong,400,第一次載入 8 cycles,PASS
+interval,16,2,evenodd,6,0,wrong,wrong,480,第一次載入 8 cycles,PASS
+interval,16,2,evenodd,7,0,wrong,wrong,560,第一次載入 8 cycles,PASS
+interval,16,2,evenodd,8,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,8,,correct,correct,0,6 塊：預期 78 cycles，模型 78,PASS
+interval,16,2,evenodd,9,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,9,,correct,correct,0,6 塊：預期 84 cycles，模型 84,PASS
+interval,16,2,evenodd,10,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,10,,correct,correct,0,6 塊：預期 90 cycles，模型 90,PASS
+interval,16,2,evenodd,11,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,11,,correct,correct,0,6 塊：預期 96 cycles，模型 96,PASS
+interval,16,2,evenodd,12,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,12,,correct,correct,0,6 塊：預期 102 cycles，模型 102,PASS
+interval,16,2,evenodd,13,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,13,,correct,correct,0,6 塊：預期 108 cycles，模型 108,PASS
+interval,16,2,evenodd,14,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,14,,correct,correct,0,6 塊：預期 114 cycles，模型 114,PASS
+interval,16,2,evenodd,15,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,15,,correct,correct,0,6 塊：預期 120 cycles，模型 120,PASS
+interval,16,2,evenodd,16,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,16,,correct,correct,0,6 塊：預期 126 cycles，模型 126,PASS
+interval,16,2,evenodd,17,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,17,,correct,correct,0,6 塊：預期 131 cycles，模型 131,PASS
+interval,16,2,evenodd,18,0,correct,correct,0,第一次載入 8 cycles,PASS
+latency,16,2,evenodd,18,,correct,correct,0,6 塊：預期 136 cycles，模型 136,PASS
+bubbles,16,2,evenodd,8,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,16,2,evenodd,16,,wrong,wrong,255,第一次載入只給 7 cycles,PASS
+second_delay,16,2,halves,8,0,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,1,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,2,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,3,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,4,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,5,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,6,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,7,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,8,correct,correct,0,,PASS
+second_delay,16,2,halves,8,9,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,10,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,11,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,12,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,13,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,14,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,15,wrong,wrong,768,,PASS
+second_delay,16,2,halves,8,16,wrong,wrong,768,,PASS
+negative,16,2,halves,8,,wrong,wrong,768,上下兩半的 weight 接反,PASS
+negative,16,2,halves,16,,wrong,wrong,1280,間隔是 D，weight 排在前 D/2 cycles 而不是後 D/2,PASS
+negative,16,2,halves,8,,wrong,wrong,720,下半部入口沒有逐行的斜向延遲,PASS
+negative,16,2,evenodd,8,,wrong,wrong,768,奇數列入口多延後 1 cycle,PASS
+negative,16,2,halves,8,,wrong,wrong,1,期望值改錯 1 bit，checker 要抓到,PASS
+interval,32,1,single,1,,wrong,wrong,160,第一次載入 32 cycles,PASS
+interval,32,1,single,2,,wrong,wrong,320,第一次載入 32 cycles,PASS
+interval,32,1,single,3,,wrong,wrong,480,第一次載入 32 cycles,PASS
+interval,32,1,single,4,,wrong,wrong,640,第一次載入 32 cycles,PASS
+interval,32,1,single,5,,wrong,wrong,800,第一次載入 32 cycles,PASS
+interval,32,1,single,6,,wrong,wrong,960,第一次載入 32 cycles,PASS
+interval,32,1,single,7,,wrong,wrong,1120,第一次載入 32 cycles,PASS
+interval,32,1,single,8,,wrong,wrong,1280,第一次載入 32 cycles,PASS
+interval,32,1,single,9,,wrong,wrong,1440,第一次載入 32 cycles,PASS
+interval,32,1,single,10,,wrong,wrong,1600,第一次載入 32 cycles,PASS
+interval,32,1,single,11,,wrong,wrong,1760,第一次載入 32 cycles,PASS
+interval,32,1,single,12,,wrong,wrong,1920,第一次載入 32 cycles,PASS
+interval,32,1,single,13,,wrong,wrong,2080,第一次載入 32 cycles,PASS
+interval,32,1,single,14,,wrong,wrong,2240,第一次載入 32 cycles,PASS
+interval,32,1,single,15,,wrong,wrong,2400,第一次載入 32 cycles,PASS
+interval,32,1,single,16,,wrong,wrong,2560,第一次載入 32 cycles,PASS
+interval,32,1,single,17,,wrong,wrong,2720,第一次載入 32 cycles,PASS
+interval,32,1,single,18,,wrong,wrong,2880,第一次載入 32 cycles,PASS
+interval,32,1,single,19,,wrong,wrong,3039,第一次載入 32 cycles,PASS
+interval,32,1,single,20,,wrong,wrong,3200,第一次載入 32 cycles,PASS
+interval,32,1,single,21,,wrong,wrong,3360,第一次載入 32 cycles,PASS
+interval,32,1,single,22,,wrong,wrong,3520,第一次載入 32 cycles,PASS
+interval,32,1,single,23,,wrong,wrong,3680,第一次載入 32 cycles,PASS
+interval,32,1,single,24,,wrong,wrong,3840,第一次載入 32 cycles,PASS
+interval,32,1,single,25,,wrong,wrong,4000,第一次載入 32 cycles,PASS
+interval,32,1,single,26,,wrong,wrong,4160,第一次載入 32 cycles,PASS
+interval,32,1,single,27,,wrong,wrong,4320,第一次載入 32 cycles,PASS
+interval,32,1,single,28,,wrong,wrong,4480,第一次載入 32 cycles,PASS
+interval,32,1,single,29,,wrong,wrong,4640,第一次載入 32 cycles,PASS
+interval,32,1,single,30,,wrong,wrong,4799,第一次載入 32 cycles,PASS
+interval,32,1,single,31,,wrong,wrong,4960,第一次載入 32 cycles,PASS
+interval,32,1,single,32,,correct,correct,0,第一次載入 32 cycles,PASS
+latency,32,1,single,32,,correct,correct,0,6 塊：預期 254 cycles，模型 254,PASS
+interval,32,1,single,33,,correct,correct,0,第一次載入 32 cycles,PASS
+latency,32,1,single,33,,correct,correct,0,6 塊：預期 259 cycles，模型 259,PASS
+interval,32,1,single,34,,correct,correct,0,第一次載入 32 cycles,PASS
+latency,32,1,single,34,,correct,correct,0,6 塊：預期 264 cycles，模型 264,PASS
+bubbles,32,1,single,32,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,32,1,single,32,,wrong,wrong,992,第一次載入只給 31 cycles,PASS
+interval,32,2,halves,1,16,wrong,wrong,160,第一次載入 16 cycles,PASS
+interval,32,2,halves,2,16,wrong,wrong,320,第一次載入 16 cycles,PASS
+interval,32,2,halves,3,16,wrong,wrong,480,第一次載入 16 cycles,PASS
+interval,32,2,halves,4,16,wrong,wrong,640,第一次載入 16 cycles,PASS
+interval,32,2,halves,5,16,wrong,wrong,800,第一次載入 16 cycles,PASS
+interval,32,2,halves,6,16,wrong,wrong,960,第一次載入 16 cycles,PASS
+interval,32,2,halves,7,16,wrong,wrong,1120,第一次載入 16 cycles,PASS
+interval,32,2,halves,8,16,wrong,wrong,1280,第一次載入 16 cycles,PASS
+interval,32,2,halves,9,16,wrong,wrong,1440,第一次載入 16 cycles,PASS
+interval,32,2,halves,10,16,wrong,wrong,1600,第一次載入 16 cycles,PASS
+interval,32,2,halves,11,16,wrong,wrong,1760,第一次載入 16 cycles,PASS
+interval,32,2,halves,12,16,wrong,wrong,1920,第一次載入 16 cycles,PASS
+interval,32,2,halves,13,16,wrong,wrong,2080,第一次載入 16 cycles,PASS
+interval,32,2,halves,14,16,wrong,wrong,2240,第一次載入 16 cycles,PASS
+interval,32,2,halves,15,16,wrong,wrong,2400,第一次載入 16 cycles,PASS
+interval,32,2,halves,16,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,16,,correct,correct,0,6 塊：預期 158 cycles，模型 158,PASS
+interval,32,2,halves,17,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,17,,correct,correct,0,6 塊：預期 164 cycles，模型 164,PASS
+interval,32,2,halves,18,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,18,,correct,correct,0,6 塊：預期 170 cycles，模型 170,PASS
+interval,32,2,halves,19,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,19,,correct,correct,0,6 塊：預期 176 cycles，模型 176,PASS
+interval,32,2,halves,20,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,20,,correct,correct,0,6 塊：預期 182 cycles，模型 182,PASS
+interval,32,2,halves,21,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,21,,correct,correct,0,6 塊：預期 188 cycles，模型 188,PASS
+interval,32,2,halves,22,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,22,,correct,correct,0,6 塊：預期 194 cycles，模型 194,PASS
+interval,32,2,halves,23,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,23,,correct,correct,0,6 塊：預期 200 cycles，模型 200,PASS
+interval,32,2,halves,24,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,24,,correct,correct,0,6 塊：預期 206 cycles，模型 206,PASS
+interval,32,2,halves,25,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,25,,correct,correct,0,6 塊：預期 212 cycles，模型 212,PASS
+interval,32,2,halves,26,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,26,,correct,correct,0,6 塊：預期 218 cycles，模型 218,PASS
+interval,32,2,halves,27,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,27,,correct,correct,0,6 塊：預期 224 cycles，模型 224,PASS
+interval,32,2,halves,28,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,28,,correct,correct,0,6 塊：預期 230 cycles，模型 230,PASS
+interval,32,2,halves,29,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,29,,correct,correct,0,6 塊：預期 236 cycles，模型 236,PASS
+interval,32,2,halves,30,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,30,,correct,correct,0,6 塊：預期 242 cycles，模型 242,PASS
+interval,32,2,halves,31,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,31,,correct,correct,0,6 塊：預期 248 cycles，模型 248,PASS
+interval,32,2,halves,32,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,32,,correct,correct,0,6 塊：預期 254 cycles，模型 254,PASS
+interval,32,2,halves,33,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,33,,correct,correct,0,6 塊：預期 259 cycles，模型 259,PASS
+interval,32,2,halves,34,16,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,halves,34,,correct,correct,0,6 塊：預期 264 cycles，模型 264,PASS
+bubbles,32,2,halves,16,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,32,2,halves,32,,wrong,wrong,1024,第一次載入只給 15 cycles,PASS
+interval,32,2,evenodd,1,0,wrong,wrong,160,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,2,0,wrong,wrong,320,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,3,0,wrong,wrong,480,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,4,0,wrong,wrong,640,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,5,0,wrong,wrong,800,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,6,0,wrong,wrong,960,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,7,0,wrong,wrong,1120,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,8,0,wrong,wrong,1280,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,9,0,wrong,wrong,1440,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,10,0,wrong,wrong,1600,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,11,0,wrong,wrong,1760,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,12,0,wrong,wrong,1920,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,13,0,wrong,wrong,2080,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,14,0,wrong,wrong,2240,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,15,0,wrong,wrong,2400,第一次載入 16 cycles,PASS
+interval,32,2,evenodd,16,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,16,,correct,correct,0,6 塊：預期 158 cycles，模型 158,PASS
+interval,32,2,evenodd,17,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,17,,correct,correct,0,6 塊：預期 164 cycles，模型 164,PASS
+interval,32,2,evenodd,18,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,18,,correct,correct,0,6 塊：預期 170 cycles，模型 170,PASS
+interval,32,2,evenodd,19,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,19,,correct,correct,0,6 塊：預期 176 cycles，模型 176,PASS
+interval,32,2,evenodd,20,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,20,,correct,correct,0,6 塊：預期 182 cycles，模型 182,PASS
+interval,32,2,evenodd,21,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,21,,correct,correct,0,6 塊：預期 188 cycles，模型 188,PASS
+interval,32,2,evenodd,22,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,22,,correct,correct,0,6 塊：預期 194 cycles，模型 194,PASS
+interval,32,2,evenodd,23,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,23,,correct,correct,0,6 塊：預期 200 cycles，模型 200,PASS
+interval,32,2,evenodd,24,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,24,,correct,correct,0,6 塊：預期 206 cycles，模型 206,PASS
+interval,32,2,evenodd,25,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,25,,correct,correct,0,6 塊：預期 212 cycles，模型 212,PASS
+interval,32,2,evenodd,26,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,26,,correct,correct,0,6 塊：預期 218 cycles，模型 218,PASS
+interval,32,2,evenodd,27,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,27,,correct,correct,0,6 塊：預期 224 cycles，模型 224,PASS
+interval,32,2,evenodd,28,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,28,,correct,correct,0,6 塊：預期 230 cycles，模型 230,PASS
+interval,32,2,evenodd,29,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,29,,correct,correct,0,6 塊：預期 236 cycles，模型 236,PASS
+interval,32,2,evenodd,30,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,30,,correct,correct,0,6 塊：預期 242 cycles，模型 242,PASS
+interval,32,2,evenodd,31,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,31,,correct,correct,0,6 塊：預期 248 cycles，模型 248,PASS
+interval,32,2,evenodd,32,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,32,,correct,correct,0,6 塊：預期 254 cycles，模型 254,PASS
+interval,32,2,evenodd,33,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,33,,correct,correct,0,6 塊：預期 259 cycles，模型 259,PASS
+interval,32,2,evenodd,34,0,correct,correct,0,第一次載入 16 cycles,PASS
+latency,32,2,evenodd,34,,correct,correct,0,6 塊：預期 264 cycles，模型 264,PASS
+bubbles,32,2,evenodd,16,,correct,correct,0,隨機 30% 的 cycles 沒有輸入,PASS
+first_load_short,32,2,evenodd,32,,wrong,wrong,1023,第一次載入只給 15 cycles,PASS
+second_delay,32,2,halves,16,0,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,1,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,2,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,3,wrong,wrong,3071,,PASS
+second_delay,32,2,halves,16,4,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,5,wrong,wrong,3071,,PASS
+second_delay,32,2,halves,16,6,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,7,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,8,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,9,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,10,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,11,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,12,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,13,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,14,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,15,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,16,correct,correct,0,,PASS
+second_delay,32,2,halves,16,17,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,18,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,19,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,20,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,21,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,22,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,23,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,24,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,25,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,26,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,27,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,28,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,29,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,30,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,31,wrong,wrong,3072,,PASS
+second_delay,32,2,halves,16,32,wrong,wrong,3072,,PASS
+negative,32,2,halves,16,,wrong,wrong,3072,上下兩半的 weight 接反,PASS
+negative,32,2,halves,32,,wrong,wrong,5120,間隔是 D，weight 排在前 D/2 cycles 而不是後 D/2,PASS
+negative,32,2,halves,16,,wrong,wrong,2976,下半部入口沒有逐行的斜向延遲,PASS
+negative,32,2,evenodd,16,,wrong,wrong,3072,奇數列入口多延後 1 cycle,PASS
+negative,32,2,halves,16,,wrong,wrong,1,期望值改錯 1 bit，checker 要抓到,PASS
+interval,128,1,single,128,,correct,correct,0,第一次載入 128 cycles,PASS
+interval,128,2,halves,64,64,correct,correct,0,第一次載入 64 cycles,PASS
+interval,128,2,halves,63,64,wrong,wrong,24186,第一次載入 64 cycles,PASS
+interval,128,2,halves,128,64,correct,correct,0,第一次載入 64 cycles,PASS

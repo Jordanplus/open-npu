@@ -1,0 +1,123 @@
+group,injected,expected,checker,as_expected,reason
+公式,（對照組）W = 1 的公式與切塊和 p4d.py 完全相同,PASS,PASS,yes,
+公式,（對照組）W = 1：公式算的總時間和逐一手算每個指令相同，216 種,PASS,PASS,yes,
+公式,（對照組）W = 2：公式算的總時間和逐一手算每個指令相同，216 種,PASS,PASS,yes,
+公式,（對照組）W = 1：搜尋切塊用的運算時間（塊數多時用推算的），和逐一計算相差不到 0.1%，504 種,PASS,PASS,yes,
+公式,（對照組）W = 2：搜尋切塊用的運算時間（塊數多時用推算的），和逐一計算相差不到 1%，504 種,PASS,PASS,yes,
+公式,（對照組）W = 1 和 W = 2 在多執行緒同時搜尋切塊，結果和各自單獨算的相同,PASS,PASS,yes,
+公式,（對照組）W = 1 與 W = 2 的搜尋沒有共用快取,PASS,PASS,yes,
+公式,（對照組）126 點的切塊都算得出來，矩陣乘法與卷積都放得進兩種 SRAM 的一半（沒有模擬）,PASS,PASS,yes,
+公式,（對照組）點的清單和另外寫的一份相同，共 126 點,PASS,PASS,yes,
+判斷程式,（對照組）兩條規則都說 4 個 64x64 快,PASS,PASS,yes,
+判斷程式,（對照組）兩條規則都說 1 個 128x128 快,PASS,PASS,yes,
+判斷程式,（對照組）都一樣快：§3.4 原本會選 1 個 128x128，這裡是不能決定,PASS,PASS,yes,
+判斷程式,（對照組）規則一是 128x128、規則二相當,PASS,PASS,yes,
+判斷程式,（對照組）規則一兩處相反,PASS,PASS,yes,
+判斷程式,（對照組）4 個 64x64 縮小容量都不夠用時，規則二用它的大容量,PASS,PASS,yes,
+判斷程式,（對照組）剛好慢 10%：算 10% 以內,PASS,PASS,yes,
+判斷程式,（對照組）慢 10.01%：算 10% 以上,PASS,PASS,yes,
+判斷程式,（對照組）剛好快 10%：算 10% 以內,PASS,PASS,yes,
+判斷程式,（對照組）快 10.01%：算 10% 以上,PASS,PASS,yes,
+判斷程式,（對照組）容量：起點剛好慢 5%，選起點,PASS,PASS,yes,
+判斷程式,（對照組）容量：起點慢 5.01%，選中間,PASS,PASS,yes,
+判斷程式,（對照組）容量：中間也慢 5.01%，選大容量,PASS,PASS,yes,
+判斷程式,（對照組）LLM 的 Q：Q = 6 剛好慢 5%，用 6,PASS,PASS,yes,
+判斷程式,（對照組）LLM 的 Q：一種容量慢 5.01%，用 12,PASS,PASS,yes,
+判斷程式,（對照組）用 Q = 6 與 Q = 12 結論不同時要列出來,PASS,PASS,yes,
+判斷程式,（對照組）ResNet-50：一列要 Q = 24，多列沒有更快,PASS,PASS,yes,
+判斷程式,（對照組）ResNet-50：Q = 12 剛好慢 5%,PASS,PASS,yes,
+判斷程式,（對照組）ResNet-50：多列剛好快 5%，仍選一列,PASS,PASS,yes,
+判斷程式,（對照組）ResNet-50：多列快 5% 以上，選多列、Q = 6,PASS,PASS,yes,
+判斷程式,（對照組）ResNet-50：多列不限 Q 又快 5% 以上，Q 沒有找到,PASS,PASS,yes,
+判斷程式,（對照組）ResNet-50：Q = 24 仍不夠,PASS,PASS,yes,
+判斷程式,（對照組）硬體的 Q 取兩者較大的,PASS,PASS,yes,
+判斷程式,（對照組）ResNet-50 的 Q 用規則二選出的容量,PASS,PASS,yes,
+判斷程式,（對照組）Q 沒有找到時留空,PASS,PASS,yes,
+判斷程式,（對照組）report 用編造的資料（1 個 128x128 慢 10 倍）,PASS,PASS,yes,
+判斷程式,（對照組）report 用編造的資料（1 個 128x128 快 10 倍）,PASS,PASS,yes,
+判斷程式,（對照組）report 用編造的資料（1 個 128x128 和 4 個 64x64 選出的容量一樣快）,PASS,PASS,yes,
+判斷程式,（對照組）report：對照和規則二同一類時，不列為不同,PASS,PASS,yes,
+判斷程式,（對照組）report：2 個 stack 與 context 640 的對照和規則二不同，要列出來,PASS,PASS,yes,
+判斷程式,（對照組）report：對照不同時，結論不變,PASS,PASS,yes,
+判斷程式,（對照組）report：速度不能決定時，寫明建議不是規則得出的,PASS,PASS,yes,
+判斷程式,（對照組）report：每 cycle 只能寫一列時的對照，用同樣的規則另外得到結論,PASS,PASS,yes,
+判斷程式,（對照組）report：大容量離 10% 門檻不到 3% 時註明,PASS,PASS,yes,
+判斷程式,（對照組）report：Q = 12 的等待是 2%，不下結論,PASS,PASS,yes,
+判斷程式,（對照組）report：Q = 12 的等待剛好 1%，照常下結論,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 1，卷積，64x64、128x128，Q = 6，34 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，64x64，Q = 6，一列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，64x64，Q = 6，多列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，64x64，Q = 12，一列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，64x64，Q = 12，多列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，64x64，Q = 不限，一列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，64x64，Q = 不限，多列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，128x128，Q = 6，一列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，128x128，Q = 6，多列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，128x128，Q = 12，一列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，128x128，Q = 12，多列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，128x128，Q = 不限，一列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，128x128，Q = 不限，多列，17 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，卷積，4 個 64x64，Q = 6，12 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）W = 2，矩陣乘法，64x64、128x128，Q = 6、不限，32 次模擬,PASS,PASS,yes,
+每個運算指令等於手算,（對照組）案例涵蓋：載入 weight 的那個指令，列數小於 D/2、在 D/2 與 D 之間、等於 D,PASS,PASS,yes,
+negative test,W 沒有生效（讀了設定、log 也印出 2，但時間沒有用到），64x64,FAIL,FAIL,yes,"15279 cycles，和手算的指令間隔相加 14447 不同；陣列 0 有 512/512 個指令和手算不同，第一個是第 1 個：(79, 209)，手算 (47, 177)"
+negative test,W 沒有生效（讀了設定、log 也印出 2，但時間沒有用到），128x128,FAIL,FAIL,yes,"7678 cycles，和手算的指令間隔相加 7230 不同；陣列 0 有 128/128 個指令和手算不同，第一個是第 1 個：(143, 401)，手算 (79, 337)"
+negative test,只改間隔，沒有改 tag queue 佔用時間，64x64,FAIL,FAIL,yes,"15247 cycles，和手算的指令間隔相加 14447 不同；陣列 0 有 501/512 個指令和手算不同，第一個是第 9 個：(252, 382)，手算 (220, 350)"
+negative test,只改間隔，沒有改 tag queue 佔用時間，128x128,FAIL,FAIL,yes,"7614 cycles，和手算的指令間隔相加 7230 不同；陣列 0 有 117/128 個指令和手算不同，第一個是第 9 個：(476, 734)，手算 (412, 670)"
+negative test,只改 tag queue 佔用時間，沒有改間隔，64x64,FAIL,FAIL,yes,"14929 cycles，和手算的指令間隔相加 14447 不同；陣列 0 有 498/512 個指令和手算不同，第一個是第 5 個：(123, 253)，手算 (91, 221)"
+negative test,只改 tag queue 佔用時間，沒有改間隔，128x128,FAIL,FAIL,yes,"7497 cycles，和手算的指令間隔相加 7230 不同；陣列 0 有 114/128 個指令和手算不同，第一個是第 5 個：(219, 477)，手算 (155, 413)"
+negative test,多載入一列，64x64,FAIL,FAIL,yes,"14473 cycles，和手算的指令間隔相加 14447 不同；陣列 0 有 512/512 個指令和手算不同，第一個是第 1 個：(48, 178)，手算 (47, 177)"
+negative test,多載入一列，128x128,FAIL,FAIL,yes,"7237 cycles，和手算的指令間隔相加 7230 不同；陣列 0 有 128/128 個指令和手算不同，第一個是第 1 個：(80, 338)，手算 (79, 337)"
+negative test,閒置後第一次載入仍是 D + 15，64x64,FAIL,FAIL,yes,"14479 cycles，和手算的指令間隔相加 14447 不同；陣列 0 有 512/512 個指令和手算不同，第一個是第 1 個：(79, 209)，手算 (47, 177)"
+negative test,閒置後第一次載入仍是 D + 15，128x128,FAIL,FAIL,yes,"7294 cycles，和手算的指令間隔相加 7230 不同；陣列 0 有 128/128 個指令和手算不同，第一個是第 1 個：(143, 401)，手算 (79, 337)"
+negative test,用 W = 1 的公式檢查 W = 2 的 log，64x64,FAIL,FAIL,yes,"陣列 0 有 512/512 個指令和手算不同，第一個是第 1 個：(47, 177)，手算 (79, 209)"
+negative test,用 Q = 7 的公式檢查 Q = 6 的 log（W = 2），64x64,FAIL,FAIL,yes,"陣列 0 有 507/512 個指令和手算不同，第一個是第 6 個：(180, 310)，手算 (95, 225)"
+negative test,用 W = 1 的公式檢查 W = 2 的 log，128x128,FAIL,FAIL,yes,"陣列 0 有 128/128 個指令和手算不同，第一個是第 1 個：(79, 337)，手算 (143, 401)"
+negative test,用 Q = 7 的公式檢查 Q = 6 的 log（W = 2），128x128,FAIL,FAIL,yes,"陣列 0 有 123/128 個指令和手算不同，第一個是第 6 個：(340, 598)，手算 (159, 417)"
+negative test,（對照組）正確的 Simulator,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）4 個 64x64、Q = 6，矩陣乘法,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）1 個 64x64、Q = 6，矩陣乘法,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）4 個 64x64、Q = 6，LLM 一層，內建切塊,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）1 個 64x64、Q = 6，LLM 一層，100 個 query 切成 64 + 36 列,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）4 個 64x64、Q = 6、合併 head，LLM 一層，搜尋的切塊、weight 連續存放,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）同上，容量是起點（共 1 MiB／512 KiB）,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）4 個 64x64、Q = 6，小的卷積網路，照上游分配,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）4 個 64x64、Q = 6、多列，小的卷積網路，最快分配,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）1 個 128x128、Q = 6、多列，小的卷積網路，最快分配,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）1 個 128x128、Q = 6、合併 head，LLM 一層，切塊是 builtin,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）1 個 128x128、Q = 6、合併 head，LLM 一層，切塊是 searched_packed,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）attention，64x64，每個 head 一個指令：softmax 乘 V 的時間等於公式,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）attention，64x64，合併 head：softmax 乘 V 的時間等於公式,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）attention，128x128，每個 head 一個指令：softmax 乘 V 的時間等於公式,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）attention，128x128，合併 head：softmax 乘 V 的時間等於公式,PASS,PASS,yes,
+negative test,4 個陣列只有一個 W = 2,FAIL,FAIL,yes,"各陣列生效的 W 是 [2, 1, 1, 1]，應為 4 個 2"
+negative test,設定漏寫 W：log 印出生效的 W,FAIL,FAIL,yes,"各陣列生效的 W 是 [1, 1, 1, 1]，應為 4 個 2"
+negative test,log：fc1 的時間比 W = 2 的下限少 1 cycle,FAIL,FAIL,yes,ffn.fc1 時間 1433599 小於最忙的陣列最少需要的 1433600 cycles
+negative test,（對照組）log：fc1 的時間剛好等於 W = 2 的下限,PASS,PASS,yes,
+negative test,（對照組）W = 2 的下限比 W = 1 的低（沒有誤用 W = 1 的下限）,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）小案例走完 run 與 check，32 點，每種用途都有,PASS,PASS,yes,
+端到端的小案例，W = 2,（對照組）同上，由 log 與公式重算 CSV 都相同,PASS,PASS,yes,
+negative test,結果 CSV 被改過：cycle 數加 1,FAIL,FAIL,yes,W18：model_cycles 是 45517712，應為 45517744；W18：cycles 是 1417696，由 log 重算是 1417695
+negative test,結果 CSV 被改過：W 改成 1,FAIL,FAIL,yes,W18：weight_rows_per_cycle 是 1，應為 2
+negative test,結果 CSV 被改過：設定名稱拿掉 _w2,FAIL,FAIL,yes,W18：config 是 ws128_c1_hbm2x1_dma256_sp1024_acc512_q6_merge，§3.4 是 ws128_c1_hbm2x1_dma256_sp1024_acc512_q6_merge_w2
+negative test,結果 CSV 被改過：Q 改成 12,FAIL,FAIL,yes,W18：tag_queue_entries 是 12，§3.4 是 6
+negative test,結果 CSV 被改過：model_cycles 加 1,FAIL,FAIL,yes,W18：model_cycles 是 45517713，應為 45517712
+negative test,結果 CSV 被改過：activation_packed 改成 no,FAIL,FAIL,yes,W99：activation_packed 是 no，應為 yes
+negative test,結果 CSV 被改過：少一點,FAIL,FAIL,yes,wide.csv 的點和 §3.5 不同
+negative test,結果 CSV 被改過：一層的陣列最少 cycles 改掉,FAIL,FAIL,yes,W17：attn.QKVgen 的 array_min_cycles 是 1，公式是 147456
+negative test,結果 CSV 被改過：log 換成另一點的,FAIL,FAIL,yes,W18：log 的目錄和 activation 的存放方式不符；W18：cycles 是 1417695，由 log 重算是 1344531；W18：attn.QKVgen 的 cycles 是 160236，由 log 重算是 148902
+W 不寫或 W = 1,（對照組）W 不寫：unchanged.csv 的 218 點 cycle 數完全相同,PASS,PASS,yes,
+W 不寫或 W = 1,（對照組）W 不寫：calibration.csv 的 108 點 cycle 數完全相同，log 裡每個指令也相同,PASS,PASS,yes,
+W 不寫或 W = 1,（對照組）W 不寫：端到端 8 點（R3、R13、L2、L7、L10、L15、L17、C2）每一層的統計完全相同,PASS,PASS,yes,
+W 不寫或 W = 1,（對照組）寫 W = 1：calibration.csv 的 108 點 cycle 數完全相同，log 裡每個指令也相同,PASS,PASS,yes,
+W 不寫或 W = 1,（對照組）寫 W = 1：端到端 8 點（R3、R13、L2、L7、L10、L15、L17、C2）每一層的統計完全相同,PASS,PASS,yes,
+negative test,還沒有凍結就想跑正式點,FAIL,FAIL,yes,FAIL：還沒有 wide_frozen.sha256，先執行 wide.py selftest
+negative test,（對照組）凍結的檔案都沒有改過,PASS,PASS,yes,
+negative test,凍結後有一個檔案改過,FAIL,FAIL,yes,FAIL：和通過測試時不同，先重跑 wide.py selftest：arch-explore/arch-params/wide.py
+negative test,（對照組）只改 §3.5 以外的文字，不影響,PASS,PASS,yes,
+negative test,凍結後改了 §3.5 的規則,FAIL,FAIL,yes,FAIL：和通過測試時不同，先重跑 wide.py selftest：project-plan.md#3.5
+negative test,沒有對應的遠端分支,FAIL,FAIL,yes,目前的分支沒有對應的遠端分支
+negative test,（對照組）檔案都已經 commit 並 push,PASS,PASS,yes,
+negative test,有檔案還沒有 commit,FAIL,FAIL,yes,new.py
+negative test,已經 commit，還沒有 push,FAIL,FAIL,yes,new.py
+negative test,push 之後改過,FAIL,FAIL,yes,rules.md

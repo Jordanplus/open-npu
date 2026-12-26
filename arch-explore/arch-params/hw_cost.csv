@@ -1,0 +1,70 @@
+group,item,unit,a_4x64,b_1x128_w1,c_1x128_w2,c1_1x128_w2_half_memory,basis,note
+array,PE（每個一個 8x8 乘法器、一個加法器）,count,16384,16384,16384,16384,rtl,"RTL 的 Tile 個數：4 x 4,096 與 16,384"
+array,累加位寬,bits,22,23,23,23,formula,RTL 是 20 bits，兩種陣列都要加寬
+array,PE 與 PE 之間的暫存器,register_bits,922644,936453,936453,936453,formula,只有 WS；C 不加暫存器在 PE 內
+array,PE 的運算邏輯,nand2_gates,17907712,18112512,18112512,18112512,formula,一個只有 WS 的 PE 用 yosys 轉成閘數（1093、1106），乘上個數
+array,斜向延遲與輸入暫存器（原有）,register_bits,394476,401979,401979,401979,formula,三角形：第 i 列或第 i 行晚 i cycles
+array,轉置用的暫存器,register_bits,131072,131072,131072,131072,rtl,"AlwaysOutTransposer。每 cycle 只能轉一列；C 若轉置的 weight 也要每 cycle 兩列，要再加一份（131,072），沒有算進來"
+wide_load,第二個 weight 入口的輸入暫存器,register_bits,0,0,1024,1024,formula,D x 8
+wide_load,第二個 weight 入口的斜向延遲,register_bits,0,0,65024,65024,formula,D(D-1)/2 x 8
+wide_load,下半部 weight 延後 D/2 cycles,register_bits,0,0,65536,65536,formula,上下兩半同一個 cycle 讀 scratchpad 時才需要；可以沿著上半部每列放一級，同時解決長繞線。改成下半部晚 D/2 cycles 才讀，就是 0，但每塊 weight 的起始列要對齊 D
+wide_load,scratchpad 每個 bank 拆成 2 個後，多出的讀出佇列,register_bits,0,0,36952,36952,assumed,假設多出的 4 個 bank 照 RTL 各有一套讀出佇列：1 級，再分給 DMA 與陣列各 4 級（Scratchpad.scala 117、547～548 行）
+wide_load,同上，佇列的讀寫選擇,nand2_gates,0,0,123732,123732,assumed,同上
+wide_load,多出的 bank 選擇器與補 0,nand2_gates,0,0,59904,59904,assumed,每塊 weight 的起始列不必對齊 D，所以第二個 weight 入口是 8 選 1；第一個入口、activation 與寫回由 4 選 1 變成 8 選 1
+wide_load,第二組 weight 讀取位址與控制,nand2_gates,0,0,,,assumed,沒有估；相對於執行控制應該很小（推測）
+dma,每 cycle 最多寫進 scratchpad 幾 bytes（只加寬匯流排，其他照現有 RTL）,bytes_per_cycle,256,64,64,64,rtl,SRAM 寫入埠一次一列，B、C 是 128 bytes（Scratchpad.scala 568～612 行）；但一筆 DMA 最多 64 bytes（dma_maxbytes，Configs.scala 68 行），每 cycle 最多一筆（DMA.scala 180～203 行、BeatMerger.scala 36、64、68～75 行），所以是 64。dma_maxbytes 改成 128 也只到一列 128；要 256 必須改 RTL
+dma,收滿 256 bytes/cycle：第二條寫入路徑,register_bits,0,13098,13098,13098,assumed,假設把 mvin 縮放、重複像素與它們的佇列各多放一份
+dma,收滿 256 bytes/cycle：多 1 份 BeatMerger,register_bits,0,4174,4174,4174,assumed,做法一。一份每 cycle 只能輸出一筆；兩份都要一筆 128 bytes 才夠 256
+dma,收滿 256 bytes/cycle：第二條寫入路徑,nand2_gates,0,198005,198005,198005,assumed,假設把 mvin 縮放、重複像素與它們的佇列各多放一份
+dma,收滿 256 bytes/cycle：多 1 份 BeatMerger,nand2_gates,0,268036,268036,268036,assumed,做法一。一份每 cycle 只能輸出一筆；兩份都要一筆 128 bytes 才夠 256
+dma_upper,做法二：改成 4 條 64 bytes/cycle 的讀取通道，比做法一再多的部分,register_bits,0,44093,44093,44093,assumed,再多 2 份 BeatMerger、2 條寫入路徑、3 份請求與追蹤（StreamReader 其餘的部分）。只算進「DMA 做法二」的合計。多出的 TLB 埠沒有算
+dma_upper,做法二：改成 4 條 64 bytes/cycle 的讀取通道，比做法一再多的部分,nand2_gates,0,962392,962392,962392,assumed,再多 2 份 BeatMerger、2 條寫入路徑、3 份請求與追蹤（StreamReader 其餘的部分）。只算進「DMA 做法二」的合計。多出的 TLB 埠沒有算
+scratchpad,容量,sram_bits,16777216,16777216,16777216,8388608,formula,
+scratchpad,SRAM 個數 x 深度 x 寬度,shape,16x2048x512,4x4096x1024,8x2048x1024,8x1024x1024,formula,每個 SRAM 一個埠，讀寫共用。C 依列號把每個 bank 拆成兩個，同一塊 weight 的兩列才不會撞在一起
+scratchpad,SRAM 資料埠總寬度,bits_per_cycle,8192,4096,8192,8192,formula,個數 x 寬度
+scratchpad,陣列全速時每 cycle 要讀,bytes_per_cycle,512,256,384,384,formula,weight 加 activation
+accumulator,容量,sram_bits,8388608,8388608,8388608,4194304,formula,
+accumulator,SRAM 個數 x 深度 x 寬度,shape,8x512x2048,2x1024x4096,2x1024x4096,2x512x4096,formula,每個 SRAM 一讀一寫兩個埠
+accumulator,SRAM 資料埠總寬度，讀與寫各,bits_per_cycle,16384,8192,8192,8192,formula,A 合計 256 欄，B、C 是 128 欄
+accumulator,每 cycle 最多寫入的結果,bytes_per_cycle,1024,512,512,512,formula,每欄 32 bits
+accumulator,32-bit 加法器,count,256,128,128,128,rtl,AccPipe 的個數
+output_scale,縮放單元（浮點乘法加兩次轉換）,count,256,128,128,128,rtl,每欄一個；可以用現有參數 num_scale_units 減少
+output_scale,accumulator 讀出後的縮放（每欄一套浮點乘法與轉換）,register_bits,147900,73839,73839,73839,rtl,RTL 的一份 x 4 與 x 1
+output_scale,accumulator 讀出後的縮放（每欄一套浮點乘法與轉換）,nand2_gates,4031108,2014696,2014696,2014696,rtl,RTL 的一份 x 4 與 x 1
+accumulator,accumulator 的 32-bit 加法器與 SRAM 前後的暫存器,register_bits,64272,31424,31424,31424,rtl,RTL 的一份 x 4 與 x 1
+accumulator,accumulator 的 32-bit 加法器與 SRAM 前後的暫存器,nand2_gates,264896,130884,130884,130884,rtl,RTL 的一份 x 4 與 x 1
+scratchpad_pipe,scratchpad 每個 bank 的讀出佇列,register_bits,74080,36952,36952,36952,rtl,RTL 的一份 x 4 與 x 1
+scratchpad_pipe,scratchpad 每個 bank 的讀出佇列,nand2_gates,249264,123732,123732,123732,rtl,RTL 的一份 x 4 與 x 1
+dma,DMA、請求佇列、mvin 縮放,register_bits,133364,49862,49862,49862,rtl,RTL 的一份 x 4 與 x 1
+dma,DMA、請求佇列、mvin 縮放,nand2_gates,1764566,782709,782709,782709,rtl,RTL 的一份 x 4 與 x 1
+tlb,位址轉換（TLB）,register_bits,2904,726,726,726,rtl,RTL 的一份 x 4 與 x 1
+tlb,位址轉換（TLB）,nand2_gates,29196,7299,7299,7299,rtl,RTL 的一份 x 4 與 x 1
+operand_select,執行控制：選 bank、補 0、送進陣列,register_bits,8444,2137,2137,2137,rtl,RTL 的一份 x 4 與 x 1
+operand_select,執行控制：選 bank、補 0、送進陣列,nand2_gates,250532,106104,106104,106104,rtl,RTL 的一份 x 4 與 x 1
+control,指令佇列、LoopConv、LoopMatmul、load／store 控制,register_bits,90420,22469,22469,22469,rtl,RTL 的一份 x 4 與 x 1
+control,指令佇列、LoopConv、LoopMatmul、load／store 控制,nand2_gates,2923492,721822,721822,721822,rtl,RTL 的一份 x 4 與 x 1
+control,Q 每加 1 筆,register_bits,212,55,55,55,rtl,沒有算進合計。C 換 weight 變快，一個指令佔 2D + 1 + D/2 cycles、每 D/2 cycles 進一個，同時有 6 個，所以 Q 至少要 7
+dma,份數,count,4,1,1,1,rtl,控制、DMA、TLB、佇列都是每個陣列一份
+dma,資料寬度合計,bytes_per_cycle,256,256,256,256,formula,4 x 64 與 1 x 256。RTL 是每份 16，加寬匯流排增加的部分沒有算；1 x 256 需要更寬的移位器，或每 cycle 4 筆請求，推測比 4 x 64 多
+total,合計，DMA 做法一,register_bits,1969576,1704185,1872721,1872721,formula,沒有算：SRAM、加寬 DMA 匯流排、陣列之間共用 HBM2 的仲裁、C 的第二組 weight 位址與控制（對 C 有利）、A 分配 4 個陣列指令的電路或多出的 CPU（對 A 有利；現有設定是 1 個 CPU 配 1 個 Gemmini）
+total,合計，DMA 做法一，不含陣列,register_bits,521384,234681,403217,403217,formula,沒有算：SRAM、加寬 DMA 匯流排、陣列之間共用 HBM2 的仲裁、C 的第二組 weight 位址與控制（對 C 有利）、A 分配 4 個陣列指令的電路或多出的 CPU（對 A 有利；現有設定是 1 個 CPU 配 1 個 Gemmini）
+total,合計，DMA 做法二,register_bits,1969576,1748278,1916814,1916814,assumed,沒有算：SRAM、加寬 DMA 匯流排、陣列之間共用 HBM2 的仲裁、C 的第二組 weight 位址與控制（對 C 有利）、A 分配 4 個陣列指令的電路或多出的 CPU（對 A 有利；現有設定是 1 個 CPU 配 1 個 Gemmini）
+total,合計，DMA 做法一，A 的縮放單元也減到合計 128 個,register_bits,1895515,1704185,1872721,1872721,assumed,縮放單元多不是切成 4 個陣列必然的結果
+total,合計，DMA 做法二，A 的縮放單元也減到合計 128 個,register_bits,1895515,1748278,1916814,1916814,assumed,同上
+total,合計，DMA 做法一,nand2_gates,27420766,22465799,22649435,22649435,formula,沒有算：SRAM、加寬 DMA 匯流排、陣列之間共用 HBM2 的仲裁、C 的第二組 weight 位址與控制（對 C 有利）、A 分配 4 個陣列指令的電路或多出的 CPU（對 A 有利；現有設定是 1 個 CPU 配 1 個 Gemmini）
+total,合計，DMA 做法一，不含陣列,nand2_gates,9513054,4353287,4536923,4536923,formula,沒有算：SRAM、加寬 DMA 匯流排、陣列之間共用 HBM2 的仲裁、C 的第二組 weight 位址與控制（對 C 有利）、A 分配 4 個陣列指令的電路或多出的 CPU（對 A 有利；現有設定是 1 個 CPU 配 1 個 Gemmini）
+total,合計，DMA 做法二,nand2_gates,27420766,23428191,23611827,23611827,assumed,沒有算：SRAM、加寬 DMA 匯流排、陣列之間共用 HBM2 的仲裁、C 的第二組 weight 位址與控制（對 C 有利）、A 分配 4 個陣列指令的電路或多出的 CPU（對 A 有利；現有設定是 1 個 CPU 配 1 個 Gemmini）
+total,合計，DMA 做法一，A 的縮放單元也減到合計 128 個,nand2_gates,25404354,22465799,22649435,22649435,assumed,縮放單元多不是切成 4 個陣列必然的結果
+total,合計，DMA 做法二，A 的縮放單元也減到合計 128 個,nand2_gates,25404354,23428191,23611827,23611827,assumed,同上
+compare,邏輯閘比 A 多幾 %：DMA 做法一,percent,0.0,-18.1,-17.4,-17.4,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,邏輯閘比 A 多幾 %：DMA 做法二,percent,0.0,-14.6,-13.9,-13.9,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,邏輯閘比 A 多幾 %：DMA 做法一，A 的縮放單元減到 128 個,percent,0.0,-11.6,-10.8,-10.8,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,邏輯閘比 A 多幾 %：DMA 做法二，A 的縮放單元減到 128 個,percent,0.0,-7.8,-7.1,-7.1,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,暫存器比 A 多幾 %：DMA 做法一,percent,0.0,-13.5,-4.9,-4.9,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,暫存器比 A 多幾 %：DMA 做法二,percent,0.0,-11.2,-2.7,-2.7,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,暫存器比 A 多幾 %：DMA 做法一，A 的縮放單元減到 128 個,percent,0.0,-10.1,-1.2,-1.2,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,暫存器比 A 多幾 %：DMA 做法二，A 的縮放單元減到 128 個,percent,0.0,-7.8,1.1,1.1,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,邏輯閘加暫存器（假設每 bit 暫存器當 6 個 NAND2）比 A 多幾 %：DMA 做法一,percent,0.0,-16.7,-13.6,-13.6,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,邏輯閘加暫存器（假設每 bit 暫存器當 6 個 NAND2）比 A 多幾 %：DMA 做法二,percent,0.0,-13.6,-10.5,-10.5,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,邏輯閘加暫存器（假設每 bit 暫存器當 6 個 NAND2）比 A 多幾 %：DMA 做法一，A 的縮放單元減到 128 個,percent,0.0,-11.1,-7.9,-7.9,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total
+compare,邏輯閘加暫存器（假設每 bit 暫存器當 6 個 NAND2）比 A 多幾 %：DMA 做法二，A 的縮放單元減到 128 個,percent,0.0,-7.8,-4.5,-4.5,formula,負數是比 A 少。不含 SRAM，所以不是整顆晶片或面積的差距；沒有算的項目見 total

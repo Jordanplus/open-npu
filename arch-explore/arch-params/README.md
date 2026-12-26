@@ -163,6 +163,7 @@ ResNet-50 端到端，千 cycles（1 GHz 時 1,000 千 cycles 是 1 ms）：
 - 4 個陣列需要 4 套控制與 DMA，它們的面積、功耗、延遲都沒有算，這對 4 個 64x64 有利。時脈都假設 1 GHz；較小的陣列通常比較容易提高時脈（推測），這一點沒有算進去，對 4 個 64x64 不利。
 - 1 MiB／512 KiB 與 2 MiB／1 MiB 之間的容量沒有跑，也沒有分開看只加 scratchpad 或只加 accumulator，所以 2 MiB／1 MiB 不一定是最小值。
 - prefill 與 decode 假設不同時進行。scratchpad bank 衝突沒有模擬。模擬不檢查 HBM2 放不放得下。
+- 1 個 128x128 的點都假設 scratchpad 每 cycle 收得下 DMA 的 256 bytes，也就是兩列。現有的 Gemmini 一次只寫一列（128 bytes，`Scratchpad.scala` 568～612 行），這對 1 個 128x128 有利。4 個 64x64 每個陣列只要一列，沒有這個問題。每 cycle 載入一列 weight 時沒有另外模擬影響多大；decode 本來就受陣列限制，推測很小。
 - 32 個使用者的 K、V 有些落在 HBM2 同一個 bank，會變慢，真的硬體也會有。錯開位址的試驗（context 1024）只再快約 4%；正式點用的 context 沒有量。
 - attention 的 softmax 乘 V 沒有另外算輸出要佔的 accumulator。
 - 事後對照的 activation 連續存放只改讀取，寫入仍是一列一列；兩者都改會怎樣沒有試。
@@ -293,6 +294,17 @@ $PY followup.py run             # 事後對照 31 點，寫 followup.csv
 $PY followup.py report          # 印出本頁引用的事後對照與公式推算，不模擬
 $PY check.py                    # 由 log 與公式重算，全部相同才下結論，寫 array_choice.csv、arch_spec.csv；加 --check 不寫檔
 $PY test_check.py               # 測試判斷規則與檢查；要先跑過 sweep.py small。加 sweep 改用正式的 sweep.csv
+# 1 個 128x128、每 cycle 載入兩列 weight（project-plan.md §3.5；正式的 126 點還沒跑，沒有結果）
+$PY wide.py build               # 編譯 12 個 Simulator，約 10 分鐘；已是最新的不重編
+$PY wide.py selftest            # 模型的通過條件與 negative test，寫 wide_tests.csv；全部 PASS 才寫 wide_frozen.sha256
+$PY wide.py list                # 列出 W1～W126，不模擬
+$PY wide.py run                 # 跑 126 點，寫 wide.csv、wide_ops.csv；檔案或 §3.5 和 wide_frozen.sha256 不同、或還沒 commit 並 push，就停止
+$PY wide.py check               # 由 log 與公式重算兩個 CSV
+$PY wide.py report              # 先 check，再依 §3.5 的規則印出結論與對照，不模擬
+$PY split_load_model.py         # 陣列的行為模型，寫 split_load.csv；加 --check 不寫檔
+$PY split_load_model.py rtl     # 用 Icarus Verilog 跑 16x16 的 Mesh.sv，W = 1 與只改一列接線的 W = 2
+$PY hw_cost.py synth            # 用 yosys 數邏輯閘與暫存器，約 3 分鐘
+$PY hw_cost.py                  # 寫 hw_cost.csv；加 --check 不寫檔，negative 是植入錯誤
 ```
 
 - 沿用跑過的 log 之前，會核對 Simulator、設定與模型的 SHA-256；不同就重跑，沿用的也會重新檢查。
@@ -310,4 +322,7 @@ $PY test_check.py               # 測試判斷規則與檢查；要先跑過 swe
 | `calibrate.py`、`calibration.csv`、`unchanged.csv` | 校正 |
 | `holdout.py`、`holdout_*`、`holdout2_*` | 兩次檢驗的程式、固定的預測與 RTL 量測 |
 | `run_negative.py`、`negative_tests.csv` | negative test |
-| `patches/` | 對 ONNXim 的修改；`negative/` 是植入的錯誤 |
+| `wide.py`、`wide_test.py`、`wide_tests.csv`、`wide_frozen.sha256` | 每 cycle 載入兩列 weight 的模擬、判斷與測試；測試結果；通過測試時的檔案 SHA-256。W = 2 沒有 RTL 對照 |
+| `split_load_model.py`、`split_load.csv` | 每 cycle 載入兩列 weight 時，陣列本身的行為 |
+| `hw_cost.py`、`hw_cost.csv` | 硬體成本粗估：位元數與閘數，不是面積 |
+| `patches/` | 對 ONNXim 的修改；`negative/`、`wide-negative/` 是植入的錯誤 |

@@ -1,0 +1,11 @@
+--- a/src/SystolicWS.cc
++++ b/src/SystolicWS.cc
+@@ -55,7 +55,7 @@ void SystolicWS::cycle() {
+         offset = MAX(offset, 4);
+         if (front->opcode == Opcode::GEMM_PRELOAD) {
+           // State mul-pre
+-          offset = MAX(offset, load_cycles);
++          offset = MAX(offset, _config.core_config[_id].core_height);  // negative test：只改 tag queue 佔用時間，換 weight 的間隔仍是 D
+           _stat_systolic_preload_issue_count++;
+         }
+         if (_compute_pipeline.back()->start_cycle+offset < _core_cycle) {
