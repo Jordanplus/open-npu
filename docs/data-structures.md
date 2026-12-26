@@ -388,7 +388,7 @@ key 都是 `array, M, K, N`。案例是 4.1 的 9 組，輸入資料由 P3 的 `
 
 ## 7. P4d：架構參數探討（`arch-explore/arch-params/`）
 
-校正、negative test 與新案例的檔案**使用中**；掃描與規格的檔案**待產生**（程式已寫好，第二次檢驗已通過，還沒有掃描）。
+校正、negative test、新案例、掃描與規格的檔案都**使用中**。
 
 條件與每一點的理由見 `project-plan.md` §3.4。ONNXim 副本與它的 log 在 `.work/p4d/onnxim/`，新案例的 RTL log、ELF 與輸入資料在 `.work/p4d/rtl/`（格式同 6.0、6.2，標籤是 `functional`、`run1`、`run2`）。
 `cycles` 一律是 ONNXim 的模擬值，`t1_cycles` 一律是 Gemmini RTL 量到的 T1（定義同 6.2）。誤差一律是「模型 ÷ RTL − 1」。
@@ -436,9 +436,9 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 | `offset_cycles` | RTL 的 `loop_to_lastacc_cycles` 減公式；只有 `conv` 與 `seen` 有。用來看差距是否隨 weight 塊數增加 |
 | `checker`、`log` | 模擬的檢查、門檻都通過才是 PASS；log 相對於 repo 根目錄 |
 
-### 7.3 `sweep.csv`、`sweep_ops.csv`、`array_choice.csv`（待產生）
+### 7.3 `sweep.csv`、`sweep_ops.csv`、`array_choice.csv`
 
-前兩個由 `sweep.py` 寫，`array_choice.csv` 由 `check.py` 寫。讀：`check.py`、`README.md` 的表格。`sweep.csv` 一列一個模擬點，key 是 `point`（`R1`～`R13`、`L1`～`L21`、對照 `U1`～`U4` 與 `S1`～`S8`、最後才跑的 `O1`～`O4`、補點 `C1` 起）；沒跑的也列出，`checker` 是 `INCOMPLETE`。每跑完一點就重寫一次，所以掃描中斷時，檔案是到那時為止的結果。
+前兩個由 `sweep.py` 寫，`array_choice.csv` 由 `check.py` 寫。讀：`check.py`、`README.md` 的表格。`sweep.csv` 一列一個模擬點，key 是 `point`（`R1`～`R13`、`L1`～`L21`、對照 `U1`～`U4` 與 `S1`～`S8`、補點 `C1`～`C8`、最後才跑的 `O1`～`O4`）；沒跑的也列出，`checker` 是 `INCOMPLETE`。每跑完一點就重寫一次，所以掃描中斷時，檔案是到那時為止的結果。
 
 | 欄位 | 內容 |
 |---|---|
@@ -448,7 +448,8 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 | `arrays`、`array_dim`、`tag_queue_entries`、`merge_rows`、`tiling` | 陣列數、邊長、Q（ResNet-50 不限時是 0；LLM 不限時是 1000，理由見 7.1）、0 或 1；切塊與 weight 存放：`builtin`（內建切塊，一列一列）、`searched`（考慮陣列數的搜尋切塊，一列一列，只有 ResNet-50）、`searched_packed`（同上，weight 依切塊連續存放，只有 LLM） |
 | `spad_kib_total`、`acc_kib_total`、`dma_bytes_per_cycle_total`、`stacks` | 整顆晶片的合計，不是每個陣列 |
 | `cycles`、`model_cycles` | 這次模擬、整個模型（換算同 5.4）。輸出層的點 `model_cycles` 留空 |
-| `output_layer_cycles`、`output_layer_source` | 換算時用的輸出層 cycles，以及它的來源：4 個陣列是這次掃描的 `point`（`L10`、`L11`、`L20`、`L21`），1 個陣列是 `onnxim/results.csv:<config>,<workload>`。ResNet-50 與輸出層的點留空 |
+| `output_layer_cycles`、`output_layer_source` | 換算時用的輸出層 cycles，以及它的來源：4 個陣列是這次掃描的 `point`（`L10`、`L11`、`L20`、`L21`、`C5`、`C6`），1 個陣列是 `onnxim/results.csv:<config>,<workload>`。ResNet-50 與輸出層的點留空 |
+| （補點） | `C1`～`C6`：4 個 64x64，合計 scratchpad 2 MiB、accumulator 1 MiB（§3.4 的補點 (b)）；依序是 prefill 512 的 A、B，decode batch 32 的 A、B，輸出層 batch 1、32。`C7`、`C8`：起點的 scratchpad、每個陣列 accumulator 1 MiB，prefill 512 的 A、B（補點 (a)）；只比較一層，沒有跑輸出層，所以 `model_cycles` 與輸出層的兩欄留空 |
 | `read_bytes`、`write_bytes` | 這次模擬的 DRAM 讀寫量 |
 | `max_in_flight`、`limit_wait_cycles` | 同時進行指令數的最大值；因上限而等待的 cycles（各陣列合計） |
 | `worst_imbalance`、`worst_imbalance_op` | 各層「最忙陣列的 MAC ÷ 各陣列平均」中最大的值，以及是哪一層；1 個陣列時是 1。超過 1.15 時要在報告標明，不算 FAIL |
@@ -474,9 +475,9 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 
 百分比一律是「較慢 ÷ 較快 − 1」；剛好等於門檻算在門檻以內。log 的 cycle 數本身無法重算，只能核對上下限與先後順序。
 
-### 7.4 `arch_spec.csv`（待產生）
+### 7.4 `arch_spec.csv`
 
-寫：`check.py` 依 §3.4 的規則產生；規則說要由使用者決定，或還要補跑才能決定的欄位，`value` 留空，原因寫在 `note`。讀：人，以及之後的 P5b。一列一個欄位，key 是 `field`：
+寫：`check.py` 依 §3.4 的規則產生。`value` 留空有三種情況，原因都寫在 `note`：規則說要由使用者決定；還要補跑才能決定；正式規則只在 1 個 128x128 掃過，同一條規則用在選出的 4 個 64x64（7.5 的 `F1`～`F10`）答案不同。讀：人，以及之後的 P5b。一列一個欄位，key 是 `field`：
 
 | 欄位 | 內容 |
 |---|---|
@@ -485,7 +486,19 @@ ONNXim 的 log 另外多印（`[OPENNPU]` 開頭，每個陣列一行，只記�
 | `evidence` | 依據的 `point`、檔案或規則 |
 | `note` | 限制，例如「需要一併加大指令佇列，沒有驗證」 |
 
+### 7.5 `followup.csv`（事後對照）
+
+寫：`followup.py run`。讀：`followup.py report`（印出 `README.md` 引用的比較）、`check.py`（只用 `F1`～`F10` 判斷規格要不要留空）。31 列，key 是 `point`（`F1`～`F31`）。
+這些點是獨立複查看過正式結果之後才提出的，**不是 §3.4 的正式點，不用來選陣列切法與容量**，所以不放進 `sweep.csv`。每一點都經過 `p4d.py` 的檢查，但沒有由 `check.py` 獨立重算。
+
+| 欄位 | 內容 |
+|---|---|
+| `point`、`topic` | 編號與用途。`queue`：4 個 64x64 的 ResNet-50，Q = 6、12、24 一列與多列；`same_capacity`：1 個 128x128 用 2 MiB／1 MiB；`two_stacks`：2 個 HBM2 stack；`context`：decode 的 context 改成 640；`no_overlap`：不同序列的 attention 不重疊；`activation`：activation 的讀取也依切塊連續存放（`followup-activation-packed.patch`） |
+| `config`、`workload` | 同 7.3；`llama3-8b-decode-c640-b32` 是 context 640、batch 32 的 decode |
+| `change` | 和正式點不同的地方；留空時，做法和正式點相同，只有設定不同。LLM 都用 B 切塊，ResNet-50 用每個設定自己的搜尋切塊 |
+| `cycles`、`read_bytes`、`write_bytes`、`limit_wait_cycles`、`checker`、`log` | 同 7.3。LLM 是一層，不含輸出層。log 在 `.work/p4d/onnxim/logs/p4d-followup/` |
+
 ## 8. 交給 TPU 規格的參數（未定）
 
-P4d 的 `arch_spec.csv`（7.4）定案後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
+P4d 的 `arch_spec.csv`（7.4）已產生，留空的欄位由使用者決定後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
 寫入那個 repo 之前要先取得使用者同意。

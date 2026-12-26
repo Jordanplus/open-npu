@@ -4,7 +4,7 @@
 用法（都用 .work/p4d/onnxim/venv/bin/python）：
   sweep.py build                    編譯 S1～S8 用的兩個 Simulator（不同序列的 attention 不重疊）。已是最新的不重編
   sweep.py list                     列出全部的點，不模擬
-  sweep.py run [-j N] [--optional]  掃描，同時最多 N 個模擬（預設、上限都是 4），寫 sweep.csv、sweep_ops.csv。--optional：其他點跑完後再跑 O1～O4
+  sweep.py run [-j N] [--optional]  掃描（含補點 C1～C8），同時最多 N 個模擬（預設、上限都是 4），寫 sweep.csv、sweep_ops.csv。--optional：其他點跑完後再跑 O1～O4
                                     第二次檢驗沒有 PASS 就停止。中斷後再執行同一個指令會接著跑
   sweep.py small [-j N]             用很小的工作負載走完同樣的流程，包含 check.py；只寫到 .work/p4d/sweep-small/
 跑完的 log 只有在 Simulator、設定、模型都沒變時才沿用（llm.py 的 cached() 比對 SHA-256），而且每次都重新檢查。設定相同的點共用一個 log，所以只會模擬一次。
@@ -37,6 +37,7 @@ def simulator_of(x):
 def points(w):
     """§3.4 的表。w：工作負載的名稱（check.py 的 FULL，或小案例的）。"""
     out, start, batch = {}, dict(spad=1024, acc=512), llm.WORKLOADS[w["decode"]][2]
+    middle, big_acc = dict(spad=2048, acc=1024), dict(spad=1024, acc=4096)          # 補點 (b)；補點 (a)：每個陣列 accumulator 1 MiB
     question = {**dict.fromkeys(("R2", "R3", "R4", "R5", "L1"), "1"), **dict.fromkeys(("R6", "R7"), "2"), **dict.fromkeys(("L2", "L3"), "2;3"), "R8": "4", "R9": "4", "R10": "3", "R11": "3", "R1": "基準"}
     for name, (p, alloc, rule) in resnet_points().items():
         out[name] = dict(kind="resnet", p=p, workload=f"resnet50-{alloc}", alloc=alloc, rule=rule, tiling="searched", overlap="", question=question.get(name, "3;4"))
@@ -53,14 +54,18 @@ def points(w):
     layer("U1", point(128, q=1000), w["decode"], A, q="對照"); layer("U2", point(128, q=1000, merge=1), w["prefill"], A, q="對照")
     layer("U3", point(64, q=1000, merge=1), w["decode"], A, q="對照"); layer("U4", point(64, q=1000, merge=1), w["prefill"], A, q="對照")
     for i, like in enumerate(("L2", "L3", "L6", "L7", "L12", "L13", "L16", "L17"), 1): out[f"S{i}"] = {**out[like], "overlap": "no", "question": "對照"}
+    for i, m, load in ((1, middle, "prefill"), (3, middle, "decode"), (7, big_acc, "prefill")):
+        for j, tiling in enumerate((A, B)): layer(f"C{i + j}", four(**m), w[load], tiling, q="4" if m is middle else "3")
+    for j, b in enumerate((1, batch)): output(f"C{5 + j}", point(64, 4, q=6, **middle), b)
     layer("O1", one(), w["decode1"], B, q="只列出"); layer("O2", four(), w["decode1"], B, q="只列出")
     layer("O3", one(), w["prefill2048"], B, q="只列出"); layer("O4", four(), w["prefill2048"], B, q="只列出")
-    return dict(sorted(out.items(), key=lambda k: ("RLUSO".index(k[0][0]), int(k[0][1:]))))
+    return dict(sorted(out.items(), key=lambda k: ("RLUSCO".index(k[0][0]), int(k[0][1:]))))
 
 
 def output_source(x, table, results):
-    """換算整個模型用的輸出層：4 個陣列用這次掃描的點，1 個陣列沿用 P4b 的 results.csv。回傳來源；沒有就停止。"""
+    """換算整個模型用的輸出層：4 個陣列用這次掃描的點，1 個陣列沿用 P4b 的 results.csv。回傳來源；沒有就停止。C7、C8 只比較一層，沒有跑輸出層，回傳空字串。"""
     batch, p = llm.WORKLOADS[x["workload"]][2], x["p"]
+    if (p["spad"], p["acc"]) == (256, 1024): return ""
     if p["arrays"] > 1: return next(n for n, y in table.items() if y["kind"] == "output" and y["batch"] == batch and (y["p"]["spad"], y["p"]["acc"]) == (p["spad"], p["acc"]))
     key = name_of({**p, "q": 0, "merge": 0}), x["workload"]
     return f"onnxim/results.csv:{','.join(key)}" if key in results else sys.exit(f"results.csv 沒有 {key} 的輸出層")
@@ -158,7 +163,7 @@ def save(done, table, sources, results, out):
     for name, x in table.items():
         row = dict(done[name][0]) if name in done else blank_row(name, x)
         if row.get("cycles") and x["kind"] == "resnet": row["model_cycles"] = row["cycles"]
-        if row.get("cycles") and x["kind"] == "layer":
+        if row.get("cycles") and x["kind"] == "layer" and sources[name]:
             source = sources[name]
             head = done[source][0].get("cycles") if source in done else results.get(tuple(source.partition(":")[2].split(",")))
             if head: row.update(model_cycles=llm.L["layers"] * row["cycles"] + head, output_layer_cycles=head, output_layer_source=source)

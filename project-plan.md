@@ -107,6 +107,9 @@ P5a 確認：Gemmini 陣列內同時只能進行約 5 個運算指令，LoopConv
 3. **4 個 64×64 對 1 個 128×128**：PE 數相同，ResNet-50、prefill、decode 各是哪個快？多個陣列共用 HBM2 與 scratchpad 時，搬運量增加多少？
 4. **端到端**：把這個上限加進 ONNXim，重跑 ResNet-50 的 HBM2 掃描。128×128 對 64×64 還快幾倍？DMA 256、scratchpad 1 MiB、accumulator 512 KiB 是否仍是合適的起點？
 
+**答案（2026-12-26）：** 建議 4 個 64×64；1 個 HBM2 stack 時合計 scratchpad 2 MiB、accumulator 1 MiB。同時進行的指令數（Q = 12）或多列（Q = 6）只差不到 5%，由使用者決定。
+這些只有模型依據，而且取決於每個陣列每 cycle 只載入一列 weight。四個問題的答案、什麼情況會改變選擇，見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)。
+
 先決條件：模型要先重現 P5a 的 RTL cycle 數（`conv_measurements.csv` 44 點、`conv_wide_rows.csv`、`matmul_measurements.csv`）；通過條件在跑模型之前寫定，見 §3.4。
 
 ### 3.4 P4d 的設定與通過條件
@@ -373,7 +376,7 @@ open-npu/
 │   │   ├── rtl_monitor/     接在 P3 RTL 上的 monitor
 │   │   └── tools/  cmake/   頻寬測試程式、取代 conan 的設定
 │   ├── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
-│   └── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查程式（sweep.py、check.py；還沒有掃描）、架構規格（待產生）；結論與限制見它的 README.md
+│   └── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查（sweep.py、check.py；58 點）、事後對照（followup*；31 點，不參與選擇）、架構規格（arch_spec.csv）；結論與限制見它的 README.md
 │       └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待；negative/ 給 negative test 用
 └── .work/                   下載、編譯產物、log；不進版控
 ```
@@ -404,7 +407,7 @@ open-npu/
 | `p4_verify/`、`p4_final/` | P4a 獨立驗證與收尾時的暫存檔，沒有腳本引用 | 可 |
 | `p4b_verify/` | P4b 獨立驗證時的暫存檔，含 ONNXim 副本，約 2.8 GB，沒有腳本引用 | 可 |
 | `p5a/` | P5a 的 ELF、輸入資料、log、加了 monitor 的模擬器；`colab/` 是沒有用在正式量測的遠端執行腳本 | **先不要刪**：結果 CSV 引用正式量測的 log，P4d 也會用到。之後要刪可以由 `arch-explore/rtl-scale/` 的腳本重建，重量約 1.5 小時 |
-| `p4d/` | P4d 的試算、ONNXim 副本、模擬與 RTL 的 log | P4d 完成前**先不要刪** |
+| `p4d/` | P4d 的試算、ONNXim 副本、模擬與 RTL 的 log | P5b 決定前**先不要刪**：結果 CSV 引用這裡的 log。要刪可以由 `arch-explore/arch-params/` 的腳本重建 |
 | `p5_probe/` | P5a 評估 64×64、128×128 能不能建置的試建腳本與 log | 可 |
 | `logs/` | demo 與 regression 的 log | 可 |
 | `verify_run/` | P2 獨立驗證時的暫存檔，沒有腳本引用 | 可 |

@@ -4,6 +4,7 @@
 用法（python3 即可，不需要 venv）：
   check.py           檢查並寫兩個檔案。有一點沒通過就不下結論，也不寫檔
   check.py --check   不寫檔，確認兩個檔案和重算的相同
+有 followup.csv（事後對照，followup.py 寫）時，另外把第 1、2 題的規則用在 4 個 64x64；答案和正式的不同，規格的 Q 與多列就留空，由使用者決定。
 檢查分兩部分，都不使用 sweep.py 的程式或解析結果：
   1. 由每一點的 log 與旁邊的設定檔重算兩個 CSV 的每一欄。點的清單（EXPECT）另外照 §3.4 的表寫一份
   2. 讀寫量、MAC 數、指令數、各陣列的分工、時間下限，由矩陣形狀與切塊的公式（p4d.py）重算，必須和 log 相同
@@ -17,7 +18,8 @@ from calibrate import read  # noqa: E402
 
 FULL = dict(decode="llama3-8b-decode-b32", prefill="llama3-8b-prefill-p512-b1", decode1="llama3-8b-decode-b1", prefill2048="llama3-8b-prefill-b1")
 HARDWARE = {"128大": "ws128_c1_hbm2x1_dma256_sp8192_acc1024", "128起": "ws128_c1_hbm2x1_dma256_sp1024_acc512", "4x64大": "ws64_c4_hbm2x1_dma64_sp2048_acc256",
-            "4x64起": "ws64_c4_hbm2x1_dma64_sp256_acc128", "64大": "ws64_c1_hbm2x1_dma256_sp8192_acc1024"}
+            "4x64起": "ws64_c4_hbm2x1_dma64_sp256_acc128", "64大": "ws64_c1_hbm2x1_dma256_sp8192_acc1024",
+            "4x64中": "ws64_c4_hbm2x1_dma64_sp512_acc256", "4x64起，累加器大": "ws64_c4_hbm2x1_dma64_sp256_acc1024"}      # 只有補點 C1～C8 用
 # 編號、硬體、工作負載、切塊；最後是「-」的欄位表示沒有
 EXPECT = """
 R1 128大 _q6 resnet50-upstream searched -        R2 128大 _q6 resnet50-fastest searched -         R3 128大 _q12 resnet50-fastest searched -
@@ -42,10 +44,14 @@ S1 128大 _q6_merge decode builtin no             S2 128大 _q6_merge decode sea
 S3 4x64大 _q6_merge decode builtin no            S4 4x64大 _q6_merge decode searched_packed no
 S5 128起 _q6_merge decode builtin no             S6 128起 _q6_merge decode searched_packed no
 S7 4x64起 _q6_merge decode builtin no            S8 4x64起 _q6_merge decode searched_packed no
+C1 4x64中 _q6_merge prefill builtin yes          C2 4x64中 _q6_merge prefill searched_packed yes
+C3 4x64中 _q6_merge decode builtin yes           C4 4x64中 _q6_merge decode searched_packed yes
+C5 4x64中 _q6 output1 searched_packed -          C6 4x64中 _q6 output32 searched_packed -
+C7 4x64起，累加器大 _q6_merge prefill builtin yes  C8 4x64起，累加器大 _q6_merge prefill searched_packed yes
 O1 128大 _q6_merge decode1 searched_packed yes   O2 4x64大 _q6_merge decode1 searched_packed yes
 O3 128大 _q6_merge prefill2048 searched_packed yes   O4 4x64大 _q6_merge prefill2048 searched_packed yes
 """
-OUTPUT_POINT = {("4x64大", 1): "L10", ("4x64大", 32): "L11", ("4x64起", 1): "L20", ("4x64起", 32): "L21"}      # 32 代表 decode 的 batch
+OUTPUT_POINT = {("4x64大", 1): "L10", ("4x64大", 32): "L11", ("4x64起", 1): "L20", ("4x64起", 32): "L21", ("4x64中", 1): "C5", ("4x64中", 32): "C6"}      # 32 代表 decode 的 batch
 RESULTS = ["cycles", "model_cycles", "output_layer_cycles", "output_layer_source", "read_bytes", "write_bytes", "max_in_flight", "limit_wait_cycles", "worst_imbalance", "worst_imbalance_op"]
 SHARED_TILES = {f"R{i}" for i in range(2, 8)}
 
@@ -164,7 +170,7 @@ def check_point(name, x, row, ops, hand):
     e = [f"{k} 是 {row[k]}，§3.4 是 {v}" for k, v in setup.items() if row[k] != str(v)]
     if row["checker"] != "PASS":
         if any(row[k] for k in RESULTS) or ops: e.append("checker 不是 PASS，卻留有結果")
-        return e + ([] if name[0] == "O" and row["checker"] == "INCOMPLETE" else [f"沒有結果：{row['checker']}"])
+        return e + ([] if name[0] in "CO" and row["checker"] == "INCOMPLETE" else [f"沒有結果：{row['checker']}"])
     stem = f"{x['config']}_{x['tiling']}{'_shared-tiles' if name in SHARED_TILES else ''}{'_one-sequence' if x['overlap'] == 'no' else ''}"
     if (log.parent.name, log.name) != (x["workload"], stem + ".log") or not log.exists(): return e + [f"log 不存在，或檔名和工作負載、設定不符：{row['log']}"]
     r = read_log(log)
@@ -196,7 +202,7 @@ def check_model(x, row, rows, results):
     if row["checker"] != "PASS": return []
     want = dict(model_cycles="", output_layer_cycles="", output_layer_source="")
     if x["kind"] == "resnet": want["model_cycles"] = row["cycles"]
-    elif x["kind"] == "layer":
+    elif x["kind"] == "layer" and x["hw"] != "4x64起，累加器大":          # C7、C8 只比較一層，沒有輸出層
         if x["p"]["arrays"] > 1:
             source = OUTPUT_POINT[x["hw"], 1 if llm.WORKLOADS[x["workload"]][2] == 1 else 32]; head = rows[source]["cycles"]
         else:
@@ -209,7 +215,8 @@ def check_model(x, row, rows, results):
 def check_totals(table):
     """兩種切法的合計資源要相同，差別才只來自怎麼切。"""
     total = lambda hw: next((p["dim"] ** 2 * p["arrays"], p["spad"] * p["arrays"], p["acc"] * p["arrays"], p["dma"] * p["arrays"], p["vector"] * p["arrays"], p["stacks"]) for x in table.values() if x["hw"] == hw for p in [x["p"]])
-    return [f"1 個 128x128 和 4 個 64x64 的合計資源不同（{c}）" for c in ("大", "起") if total("128" + c) != total("4x64" + c)]
+    middle = total("4x64大")[:1] + (2048, 1024) + total("4x64大")[3:]
+    return [f"1 個 128x128 和 4 個 64x64 的合計資源不同（{c}）" for c in ("大", "起") if total("128" + c) != total("4x64" + c)] + (["補點 (b) 的合計資源不對"] if total("4x64中") != middle else [])
 
 
 def verify(rows, ops, results, w, cache):
@@ -228,6 +235,9 @@ def verify(rows, ops, results, w, cache):
 CAPACITY = {"large": ("8 MiB／1 MiB", 8192, 1024), "start": ("1 MiB／512 KiB", 1024, 512)}
 SIDES = {"1x128": dict(arrays=1, dim=128, large=dict(prefill=("L4", "L5"), yes=("L2", "L3"), no=("S1", "S2")), start=dict(prefill=("L14", "L15"), yes=("L12", "L13"), no=("S5", "S6"))),
          "4x64": dict(arrays=4, dim=64, large=dict(prefill=("L8", "L9"), yes=("L6", "L7"), no=("S3", "S4")), start=dict(prefill=("L18", "L19"), yes=("L16", "L17"), no=("S7", "S8")))}
+MIDDLE = {"middle": ("2 MiB／1 MiB", 2048, 1024)}             # 補點 (b)，只有 4 個 64x64；C1～C4 是 prefill、decode 各兩種切塊
+EXTRA_A, EXTRA_B = ("C7", "C8"), (("C1", "C2"), ("C3", "C4"))
+QUEUE_POINTS = {"large": ("F1", "F2", "F3", "R11"), "middle": ("F4", "F5", "F6", "F10"), "start": ("F7", "F8", "F9", "R13")}      # 事後對照，4 個 64x64：Q = 6、12、24 一列，Q = 6 多列
 TOKENS, CHOICE_N = (64, 256, 1024), 256                       # D15：用 256 選
 LABEL = {"1x128": "1 個 128x128", "4x64": "4 個 64x64", None: "不選，由使用者決定"}
 QUEUE = "Q = 24 與不限（R4、R5、R7）的結果，前提是運算指令佇列也由 16 筆加大；掃描沒有模擬這個佇列，也沒有驗證"
@@ -250,8 +260,18 @@ def choose(times):
     return "1x128", "兩處都相差 10% 以內，選控制與 DMA 只有一套的"
 
 
-def conclude(m, batch=32):
-    """m：{點: 整個模型的 cycles}，O1～O4 可以沒有。batch：decode 的 batch。回傳 dict(choice, spec, triggers, notes, pick)。"""
+def queue_on_four(m):
+    """第 1、2 題的規則用在 4 個 64x64，每種容量各一次。F3、F6、F9（Q = 24）沒有因上限而等待，等於不限。回傳 {容量: (多列或一列, Q, 多列比那個 Q 的一列快幾 %)}。"""
+    out = {}
+    for c, (*single, many) in QUEUE_POINTS.items():
+        q, t = next((q, m[n]) for q, n in zip((6, 12, 24), single) if not over(m[n], m[single[-1]], SAME))
+        better = over(t, m[many], SAME); out[c] = better, 6 if better else q, slower(t, m[many])
+    return out
+
+
+def conclude(m, batch=32, layer={}, after={}):
+    """m：{點: 整個模型的 cycles}，C1～C4、O1～O4 可以沒有。batch：decode 的 batch。layer：{點: 一層的 cycles}，補點 (a) 用，可以沒有。
+    after：{事後對照的點: cycles}，可以沒有；只用來判斷第 1、2 題的答案能不能用在 4 個 64x64。回傳 dict(choice, spec, triggers, notes, pick)。"""
     notes, triggers = [], []
     best = lambda names: min(names, key=lambda n: m[n])          # A、B 較快的一種；相同時取 A
 
@@ -311,36 +331,67 @@ def conclude(m, batch=32):
     notes.append(f"   128x128 是 64x64 的幾倍快（ResNet-50）：現況 {m['R8'] / m['R1']:.2f}，改進後 {m['R9'] / m['R6']:.2f}；起點比大容量慢：128x128 {slower(m['R12'], m['R6']):.1f}%，4 個 64x64 {slower(m['R13'], m['R11']):.1f}%（只列出）")
     for c in CAPACITY:
         a, b = (m[used[s, c, "yes"][0]] for s in SIDES)
-        if over(b, a, SAME_ARRAYS): triggers.append(f"(a) {CAPACITY[c][0]}：prefill 512 在 4 個 64x64 慢 {slower(b, a):.1f}%，要補跑每個陣列 accumulator 1 MiB")
-    small = not ratio[pick] if pick else None if any(ratio.values()) else True
+        if not over(b, a, SAME_ARRAYS): continue
+        ran = c == "start" and set(EXTRA_A) <= set(layer)
+        triggers.append(f"(a) {CAPACITY[c][0]}：prefill 512 在 4 個 64x64 慢 {slower(b, a):.1f}%，要補跑每個陣列 accumulator 1 MiB" + ("（已跑，C7、C8）" if ran else ""))
+        if ran: notes.append(bigger_accumulator(layer))
+    ran = all(set(names) <= set(m) for names in EXTRA_B)
     for s in SIDES:
-        if ratio[s] and pick in (s, None): triggers.append(f"(b) {LABEL[s]}：起點比大容量慢 5% 以上，要補跑 scratchpad 2 MiB、accumulator 1 MiB")
-    notes.append("   容量：" + ("維持 1 MiB、512 KiB" if small else "還不能決定，先跑補點 (b)"))
-    return dict(choice=choice, spec=spec(m, pick, q, many, entries, merge, small, used), triggers=triggers, notes=notes, pick=pick)
+        if ratio[s] and pick in (s, None): triggers.append(f"(b) {LABEL[s]}：起點比大容量慢 5% 以上，要補跑 scratchpad 2 MiB、accumulator 1 MiB" + ("（已跑，C1～C6）" if ran and s == "4x64" else ""))
+    size, why = None if any(ratio.values()) else "start", ""
+    if pick: size = None if ratio[pick] else "start"
+    if pick == "4x64" and ratio[pick] and ran:                 # 補點 (b)：和大容量相差 5% 以內就用它，仍超過就用大容量
+        used[pick, "middle", "yes"] = tuple(map(best, EXTRA_B))
+        size = "large" if over(T(pick, "middle", CHOICE_N), T(pick, "large", CHOICE_N), SAME) else "middle"
+        late = {n: slower(T(pick, "middle", n), T(pick, "large", n)) for n in TOKENS}
+        notes.append(f"   補點 (b)：{LABEL[pick]}，合計 2 MiB／1 MiB 的 T(N) 比大容量慢 " + "、".join(f"{v:.1f}%（N = {n}）" for n, v in late.items()) + f"；只用 N = {CHOICE_N} 決定")
+        why = "沒有找到最小值：合計 1 MiB／512 KiB 與 2 MiB／1 MiB 都比 8 MiB／1 MiB 慢 5% 以上" if size == "large" else f"T({CHOICE_N}) 比 8 MiB／1 MiB 慢 {late[CHOICE_N]:.1f}%，1 MiB／512 KiB 慢 {slower(T(pick, 'start', CHOICE_N), T(pick, 'large', CHOICE_N)):.1f}%；中間的容量沒有跑"
+        against = lambda n: "、".join(f"{float(T(pick, 'middle', n) / T('1x128', c, n)):.4f}" for c in CAPACITY)
+        notes.append("   4 個 64x64 用 2 MiB／1 MiB ÷ 1 個 128x128 用大容量、起點：" + "；".join(f"N = {n} 是 {against(n)}" for n in TOKENS))
+    notes.append("   容量：" + {"start": "維持 1 MiB、512 KiB", "middle": f"改用 2 MiB、1 MiB。{why}", "large": f"用 8 MiB、1 MiB。{why}", None: "還不能決定，先跑補點 (b)"}[size])
+    unsettled = ""                                             # 不是空字串：Q 與多列在規格留空
+    if pick == "4x64" and after:
+        four = queue_on_four({**m, **after}); name = lambda many, q: f"{'多列' if many else '一列'}、Q = {q}"
+        notes.append("事後對照（F1～F10，不是正式點）：第 1、2 題的規則用在 4 個 64x64，" + "；".join(f"{({**CAPACITY, **MIDDLE})[c][0]} 是{name(a, n)}（多列快 {gain:.1f}%）" for c, (a, n, gain) in four.items()))
+        if any((a, n) != (many, entries) for a, n, _ in four.values()):
+            a, n, gain = four[size or "large"]
+            unsettled = f"由使用者決定：{name(many, entries)}（正式規則，但 R2～R7 只掃 1 個 128x128），或{name(a, n)}（同一條規則用在 4 個 64x64，事後對照 F1～F10；多列比它快 {gain:.1f}%，不到 5%）"
+            notes.append("   和正式的答案不同，所以 arch_spec.csv 的 Q、同時進行的指令數與多列留空，由使用者決定")
+    return dict(choice=choice, spec=spec(m, pick, q, many, entries, merge, size, why, used, unsettled), triggers=triggers, notes=notes, pick=pick)
 
 
-def spec(m, pick, q, many, entries, merge, small, used):
-    """arch_spec.csv。規則說由使用者決定，或還要補跑的欄位，value 留空。"""
+def bigger_accumulator(layer):
+    """補點 (a)：起點的 scratchpad 不變，每個陣列的 accumulator 由 128 KiB 加到 1 MiB，prefill 512 的差距還在不在。只比較一層，因為沒有跑這個容量的輸出層。
+    §3.4 只說要看差距是不是容量造成的，沒有寫門檻；這裡沿用陣列切法的 10% 與容量的 5%，在跑 C7、C8 之前定好。"""
+    one, four, big = (min(layer[n] for n in names) for names in (SIDES["1x128"]["start"]["prefill"], SIDES["4x64"]["start"]["prefill"], EXTRA_A))
+    why = "加大 accumulator 就能消除差距" if not over(big, one, SAME_ARRAYS) else "加大 accumulator 只能消除一部分差距" if over(four, big, SAME) else "加大 accumulator 不能消除差距"
+    return f"   補點 (a)：prefill 512 的一層，起點的 4 個 64x64 比 1 個 128x128 慢 {slower(four, one):.1f}%，每個陣列 accumulator 加到 1 MiB 後慢 {slower(big, one):.1f}%：{why}。合計 4 MiB，和 1 個 128x128 的資源不同，只用來找原因，不是候選的容量。這不代表 accumulator 是唯一原因：activation 的存放方式也有影響，見 README.md"
+
+
+def spec(m, pick, q, many, entries, merge, size, why, used, unsettled):
+    """arch_spec.csv。規則說由使用者決定，或還要補跑的欄位，value 留空。size：選的容量，None 是還不能決定；why：補點 (b) 的理由；unsettled：Q 與多列為什麼留給使用者。"""
     n, d = (SIDES[pick]["arrays"], SIDES[pick]["dim"]) if pick else (None, None)
-    undecided, wait = "" if pick else "兩種容量的結果相反，由使用者決定", "" if small else "起點比大容量慢 5% 以上，先跑補點 (b)"
+    undecided, wait = "" if pick else "兩種容量的結果相反，由使用者決定", why if size else "起點比大容量慢 5% 以上，先跑補點 (b)"
     each = lambda total: total // n if n else ""
-    kib = lambda k: CAPACITY["start"][k] if small else ""
+    kib = lambda k: {**CAPACITY, **MIDDLE}[size][k] if size else ""
     queue = ("" if entries is None else 32 if entries > 14 else 16)
     unknown = "Q 還沒有決定，原因見 tag_queue_entries" if entries is None else ""
     only128 = "只在 1 個 128x128 掃過" if pick != "1x128" else ""
     note = lambda *x: "；".join(filter(None, x))
-    points = used[pick, "start" if small else "large", "yes"] if pick else None
-    tiling = lambda i: "" if not pick else "builtin" if points[i] in ("L2", "L4", "L6", "L8", "L12", "L14", "L16", "L18") else "searched_packed"
-    rows = [("arrays", n or "", "", "model", "L2～L21、array_choice.csv", note(undecided, "前提是不同序列的 attention 可以重疊")), ("array_dim", d or "", "PE", "model", "同上", undecided),
+    four = pick == "4x64"
+    one_stack = "前提是 1 個 HBM2 stack，而且 activation 一列一列存放；2 個 stack 時 1 MiB／512 KiB 就夠（事後對照 F13～F20）" if four else ""
+    points = used[pick, size or "large", "yes"] if pick else None
+    tiling = lambda i: "" if not pick else "builtin" if points[i] in ("L2", "L4", "L6", "L8", "L12", "L14", "L16", "L18", "C1", "C3") else "searched_packed"
+    rows = [("arrays", n or "", "", "model", "L2～L21、array_choice.csv", note(undecided, "前提是不同序列的 attention 可以重疊", "每個陣列每 cycle 只載入一列 weight（Gemmini 的做法），4 個合計是 1 個 128x128 的兩倍，優勢主要來自這裡；沒有比較把 1 個 128x128 的載入加寬" if four else "")), ("array_dim", d or "", "PE", "model", "同上", undecided),
             ("dataflow", "WS", "", "rtl", "rtl-scale/", "P4d 只用 WS"),
-            ("tag_queue_entries", "" if entries is None else entries, "", "rtl" if entries == 6 else "model", "R2～R7", note(only128, "多列時只跑過 Q = 6 與不限，由使用者決定" if many and entries is None else "Q = 24 仍不夠，由使用者決定" if entries is None else "")),
-            ("max_in_flight_commands", "" if entries is None else entries - 1, "", "rtl" if entries == 6 else "model", "Q − 1", unknown),
-            ("max_rows_per_command", d or "", "列", "rtl", "陣列邊長", undecided), ("command_spans_output_rows", "yes" if many else "no", "", "model" if many else "rtl", "R6 對 R2～R5", note(only128, "要改 LoopConv 的位址產生邏輯，沒有 RTL 驗證" if many else "")),
+            ("tag_queue_entries", "" if entries is None or unsettled else entries, "", "rtl" if entries == 6 and not unsettled else "model", "R2～R7", unsettled or note(only128, "多列時只跑過 Q = 6 與不限，由使用者決定" if many and entries is None else "Q = 24 仍不夠，由使用者決定" if entries is None else "")),
+            ("max_in_flight_commands", "" if entries is None or unsettled else entries - 1, "", "rtl" if entries == 6 and not unsettled else "model", "Q − 1", "同 tag_queue_entries" if unsettled else unknown),
+            ("max_rows_per_command", d or "", "列", "rtl", "陣列邊長", undecided), ("command_spans_output_rows", "" if unsettled else "yes" if many else "no", "", "model" if many else "rtl", "R6 對 R2～R5", note("同 tag_queue_entries" if unsettled else only128, "要改 LoopConv 的位址產生邏輯，沒有 RTL 驗證" if many else "")),
             ("reservation_station_ex_entries", queue, "", "rtl" if queue == 16 else "assumed", "project-plan.md §3.4", note(unknown, "Q 大於 14 時要由 16 加到 32，沒有模擬也沒有驗證" if queue != 16 else "")),
-            ("spad_kib_per_array", each(kib(1)) if small else "", "KiB", "model", "array_choice.csv", note(undecided, wait)), ("spad_kib_total", kib(1), "KiB", "model", "同上", wait),
-            ("acc_kib_per_array", each(kib(2)) if small else "", "KiB", "model", "同上", note(undecided, wait)), ("acc_kib_total", kib(2), "KiB", "model", "同上", wait),
-            ("dma_bytes_per_cycle_per_array", each(256), "bytes/cycle", "model", "onnxim/results.csv", undecided), ("dma_bytes_per_cycle_total", 256, "bytes/cycle", "model", "onnxim/results.csv", "P4b 的 decode batch 32 用 128 會慢 14%，這次沒有再掃"),
-            ("hbm2_stacks", 1, "", "assumed", "project-plan.md §3.4", "這次沒有掃其他值；P4b 掃過 1 個陣列的"), ("pe_accumulator_bits", (d * 2 ** 14).bit_length() + 1 if d else "", "bits", "formula", "D 個 INT8 x INT8 相加，含正負號", undecided),
+            ("spad_kib_per_array", each(kib(1)) if size else "", "KiB", "model", "C1～C6、array_choice.csv" if why else "array_choice.csv", note(undecided, wait, one_stack)), ("spad_kib_total", kib(1), "KiB", "model", "同上", note(wait, one_stack)),
+            ("acc_kib_per_array", each(kib(2)) if size else "", "KiB", "model", "同上", note(undecided, wait, one_stack)), ("acc_kib_total", kib(2), "KiB", "model", "同上", note(wait, one_stack)),
+            ("dma_bytes_per_cycle_per_array", each(256), "bytes/cycle", "model", "onnxim/results.csv", undecided), ("dma_bytes_per_cycle_total", 256, "bytes/cycle", "model", "onnxim/results.csv", note("P4b 的 decode batch 32 用 128 會慢 14%，這次沒有再掃", "14% 是 1 個 128x128 的結果；4 個 64x64 的 decode 需要更多頻寬，見 README.md" if four else "")),
+            ("hbm2_stacks", 1, "", "assumed", "project-plan.md §3.4", note("這次沒有掃其他值；P4b 掃過 1 個陣列的", "decode batch 32 的 weight 加 KV 是 11.8 GB，放不進一個 8 GB 的 stack", "「一個 stack 就夠」只適用於 1 個 128x128，4 個 64x64 加第二個會明顯變快（事後對照 F13～F20）" if four else "")), ("pe_accumulator_bits", (d * 2 ** 14).bit_length() + 1 if d else "", "bits", "formula", "D 個 INT8 x INT8 相加，含正負號", undecided),
             ("vector_elements_per_array", each(128), "元素/cycle", "assumed", "project-plan.md §3.4", note(undecided, "每個元素 4 bytes")), ("vector_elements_total", 128, "元素/cycle", "assumed", "同上", ""),
             ("clock_ghz", 1, "GHz", "assumed", "project-plan.md §3.4", "陣列大小不同時，實際時脈可能不同"),
             ("sw_conv1x1_stride1", "matmul", "", "rtl", "rtl-scale/conv_wide_rows.csv", "當成一長列的矩陣乘法"), ("sw_downsample_layer2_layer3", "loopconv" if m["R2"] <= m["R1"] else "matmul_per_row", "", "model", "R1 對 R2", ""),
@@ -357,8 +408,11 @@ def main(folder=HERE, results_file=HERE.parent / "onnxim/results.csv", w=FULL, w
     rows, ops = map(read, files)
     e = verify(rows, ops, {(r["config"], r["workload"]): r["output_layer_cycles"] for r in read(results_file) if r["checker"] == "PASS"}, w, {})
     if e: print("\n".join(e[:30])); print(f"FAIL：{len(e)} 項不符，不下結論"); return False
-    print(f"PASS：{sum(r['checker'] == 'PASS' for r in rows)} 點由 log 與公式重算都相同，{sum(r['checker'] == 'INCOMPLETE' for r in rows)} 點選跑的沒有跑")
-    c = conclude({r["point"]: int(r["model_cycles"]) for r in rows if r["model_cycles"]}, llm.WORKLOADS[w["decode"]][2])
+    print(f"PASS：{sum(r['checker'] == 'PASS' for r in rows)} 點由 log 與公式重算都相同，{sum(r['checker'] == 'INCOMPLETE' for r in rows)} 點補點或選跑的沒有跑")
+    f = folder / "followup.csv"
+    if f.exists() and any(r["checker"] != "PASS" for r in read(f)): print("FAIL：followup.csv 有沒通過的點"); return False
+    follow = {r["point"]: int(r["cycles"]) for r in read(f)} if f.exists() else {}
+    c = conclude({r["point"]: int(r["model_cycles"]) for r in rows if r["model_cycles"]}, llm.WORKLOADS[w["decode"]][2], {r["point"]: int(r["cycles"]) for r in rows if r["cycles"]}, follow)
     print("\n".join(c["notes"]))
     if uneven := [f"{r['point']} 的 {r['worst_imbalance_op']} {r['worst_imbalance']} 倍" for r in rows if r["worst_imbalance"] and float(r["worst_imbalance"]) > 1.15]: print("分工不平均（最忙的陣列超過平均的 1.15 倍）：" + "、".join(uneven))
     print("只在需要時補的點：" + ("；".join(c["triggers"]) or "都沒有觸發"))

@@ -1,0 +1,32 @@
+point,topic,config,workload,change,cycles,read_bytes,write_bytes,limit_wait_cycles,checker,log
+F1,queue,ws64_c4_hbm2x1_dma64_sp2048_acc256_q6,resnet50-fastest,,620103,58501632,11115008,400252,PASS,.work/p4d/onnxim/logs/p4d-followup/F1.log
+F2,queue,ws64_c4_hbm2x1_dma64_sp2048_acc256_q12,resnet50-fastest,,521374,58501632,11115008,2240,PASS,.work/p4d/onnxim/logs/p4d-followup/F2.log
+F3,queue,ws64_c4_hbm2x1_dma64_sp2048_acc256_q24,resnet50-fastest,,520862,58501632,11115008,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F3.log
+F4,queue,ws64_c4_hbm2x1_dma64_sp512_acc256_q6,resnet50-fastest,,608255,58501632,11115008,400252,PASS,.work/p4d/onnxim/logs/p4d-followup/F4.log
+F5,queue,ws64_c4_hbm2x1_dma64_sp512_acc256_q12,resnet50-fastest,,510688,58501632,11115008,2222,PASS,.work/p4d/onnxim/logs/p4d-followup/F5.log
+F6,queue,ws64_c4_hbm2x1_dma64_sp512_acc256_q24,resnet50-fastest,,510308,58501632,11115008,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F6.log
+F7,queue,ws64_c4_hbm2x1_dma64_sp256_acc128_q6,resnet50-fastest,,611516,70345568,11256128,398528,PASS,.work/p4d/onnxim/logs/p4d-followup/F7.log
+F8,queue,ws64_c4_hbm2x1_dma64_sp256_acc128_q12,resnet50-fastest,,519629,70067040,11256128,2156,PASS,.work/p4d/onnxim/logs/p4d-followup/F8.log
+F9,queue,ws64_c4_hbm2x1_dma64_sp256_acc128_q24,resnet50-fastest,,518007,70067040,11256128,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F9.log
+F10,queue,ws64_c4_hbm2x1_dma64_sp512_acc256_q6_merge,resnet50-fastest,,497660,58486496,11115008,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F10.log
+F11,same_capacity,ws128_c1_hbm2x1_dma256_sp2048_acc1024_q6_merge,llama3-8b-prefill-p512-b1,,7387684,843513856,42991616,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F11.log
+F12,same_capacity,ws128_c1_hbm2x1_dma256_sp2048_acc1024_q6_merge,llama3-8b-decode-b32,,2840017,367138816,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F12.log
+F13,two_stacks,ws64_c4_hbm2x2_dma128_sp2048_acc256_q6_merge,llama3-8b-prefill-p512-b1,2 個 stack，合計 DMA 512,7309003,1662480384,42991616,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F13.log
+F14,two_stacks,ws64_c4_hbm2x2_dma128_sp2048_acc256_q6_merge,llama3-8b-decode-b32,2 個 stack，合計 DMA 512,1423914,375175168,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F14.log
+F15,two_stacks,ws64_c4_hbm2x2_dma128_sp512_acc256_q6_merge,llama3-8b-prefill-p512-b1,2 個 stack，合計 DMA 512,7272888,1345118208,42991616,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F15.log
+F16,two_stacks,ws64_c4_hbm2x2_dma128_sp512_acc256_q6_merge,llama3-8b-decode-b32,2 個 stack，合計 DMA 512,1445331,375437312,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F16.log
+F17,two_stacks,ws64_c4_hbm2x2_dma128_sp256_acc128_q6_merge,llama3-8b-prefill-p512-b1,2 個 stack，合計 DMA 512,7279041,1786490880,42991616,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F17.log
+F18,two_stacks,ws64_c4_hbm2x2_dma128_sp256_acc128_q6_merge,llama3-8b-decode-b32,2 個 stack，合計 DMA 512,1456557,382076928,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F18.log
+F19,two_stacks,ws128_c1_hbm2x2_dma512_sp1024_acc512_q6_merge,llama3-8b-prefill-p512-b1,2 個 stack，合計 DMA 512,7295744,906887168,42991616,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F19.log
+F20,two_stacks,ws128_c1_hbm2x2_dma512_sp1024_acc512_q6_merge,llama3-8b-decode-b32,2 個 stack，合計 DMA 512,2895085,371464192,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F20.log
+F21,context,ws128_c1_hbm2x1_dma256_sp8192_acc1024_q6_merge,llama3-8b-decode-c640-b32,context 640,2132331,274864128,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F21.log
+F22,context,ws128_c1_hbm2x1_dma256_sp1024_acc512_q6_merge,llama3-8b-decode-c640-b32,context 640,2116679,279058432,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F22.log
+F23,context,ws64_c4_hbm2x1_dma64_sp2048_acc256_q6_merge,llama3-8b-decode-c640-b32,context 640,1456036,275560448,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F23.log
+F24,context,ws64_c4_hbm2x1_dma64_sp512_acc256_q6_merge,llama3-8b-decode-c640-b32,context 640,1435776,282900480,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F24.log
+F25,context,ws64_c4_hbm2x1_dma64_sp256_acc128_q6_merge,llama3-8b-decode-c640-b32,context 640,1489001,289409024,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F25.log
+F26,no_overlap,ws64_c4_hbm2x1_dma64_sp2048_acc256_q6_merge,llama3-8b-decode-b32,不重疊；attention 每塊 1x448,2120294,368359424,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F26.log
+F27,no_overlap,ws64_c4_hbm2x1_dma64_sp512_acc256_q6_merge,llama3-8b-decode-b32,不重疊,2134493,375437312,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F27.log
+F28,activation,ws64_c4_hbm2x1_dma64_sp256_acc128_q6_merge,llama3-8b-prefill-p512-b1,activation 的讀取也連續存放,8814993,1786490880,42991616,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F28.log
+F29,activation,ws64_c4_hbm2x1_dma64_sp256_acc128_q6_merge,llama3-8b-decode-b32,activation 的讀取也連續存放,1931084,382076928,2686976,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F29.log
+F30,activation,ws64_c4_hbm2x1_dma64_sp512_acc256_q6_merge,llama3-8b-prefill-p512-b1,activation 的讀取也連續存放,7451604,1345118208,42991616,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F30.log
+F31,activation,ws64_c4_hbm2x1_dma64_sp2048_acc256_q6_merge,llama3-8b-prefill-p512-b1,activation 的讀取也連續存放,7411988,1343713280,42991616,0,PASS,.work/p4d/onnxim/logs/p4d-followup/F31.log

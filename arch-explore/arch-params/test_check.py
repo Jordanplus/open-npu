@@ -3,7 +3,7 @@
 
 用法：.work/p4d/onnxim/venv/bin/python test_check.py         用小案例的結果
       .work/p4d/onnxim/venv/bin/python test_check.py sweep   「CSV 被改過」改用正式的 sweep.csv，掃描完成後執行
-  規則   用編造的小表格走過 §3.4「怎麼下結論」的每個分支，門檻的兩側都測
+  規則   用編造的小表格走過 §3.4「怎麼下結論」的每個分支，門檻的兩側都測；另測事後對照和正式答案不同時，規格留空
   CSV    改掉一格、少一列、換成別的 log，check.py 都要抓到；沒有改的對照組要 PASS
   流程   第二次檢驗沒過時不可以掃描；沿用的 log 要核對 Simulator 與設定；S1～S8 的重疊檢查是反過來的
 結束碼 0 = 全部符合預期。
@@ -109,6 +109,30 @@ def rules():
     expect("只有沒選上的硬體在起點變慢 → 不觸發 (b)", check.conclude(arrays(0.8, 0.8, **both))["triggers"] == [] and check.conclude(arrays(0.8, 0.8, **both))["pick"] == "4x64")
     expect("4 個 64x64 的 prefill 慢剛好 10.0% → 不觸發 (a)；多 1 cycle → 觸發，並寫明是哪個容量", [[t[:3] + t[3:9] for t in check.conclude(table(L8=x, L9=x))["triggers"]] for x in (1_100_000, 1_100_001)] == [[], ["(a) 8 MiB"]])
     expect("兩個容量都觸發 (a) 時各列一項", len(check.conclude(table(**dict.fromkeys(("L8", "L9", "L18", "L19"), 2 * M), **dict.fromkeys(("L6", "L7", "L16", "L17"), M // 2)))["triggers"]) == 2)
+    size = lambda c: tuple(field(c, n) for n in ("spad_kib_total", "acc_kib_total", "spad_kib_per_array", "acc_kib_per_array"))
+    slow4 = lambda x, start=2 * M, **k: check.conclude(arrays(1, 1, **dict.fromkeys(("L1", "L2", "L3", "L4", "L5", "L12", "L13", "L14", "L15", "S1", "S2", "S5", "S6"), 3 * M), **{**dict.fromkeys(("L16", "L17", "L18", "L19"), start), **dict.fromkeys(("C1", "C2", "C3", "C4"), x), **k}))
+    a, b, c = slow4(M), slow4(1_050_000), slow4(1_050_001)
+    expect("補點 (b)：4 個 64x64 的起點是 2 倍慢。2 MiB／1 MiB 和大容量相同、慢剛好 5.0% → 用 2 MiB／1 MiB", all(x["pick"] == "4x64" and size(x) == (2048, 1024, 512, 256) and said(x, "改用 2 MiB、1 MiB") for x in (a, b)))
+    expect("補點 (b)：多 1 cycle → 用 8 MiB／1 MiB，結論與規格都註明沒有找到最小值", size(c) == (8192, 1024, 2048, 256) and said(c, "沒有找到最小值") and all("沒有找到最小值" in remark(c, n) for n in ("spad_kib_total", "acc_kib_total")) and not said(b, "沒有找到最小值"))
+    expect("補點 (b)：觸發的項目寫明已跑；規格的切塊用選出的容量那一組", "已跑" in c["triggers"][-1] and [next(r["evidence"] for r in x["spec"] if r["field"] == "sw_tiling_decode") for x in (slow4(M, C4=M - 1), c)] == ["C4", "L6"] and [field(slow4(M, C3=y, C4=z), "sw_tiling_decode") for y, z in ((M - 1, M), (M, M - 1))] == ["builtin", "searched_packed"])
+    x = slow4(M, C1=3 * M, C2=2 * M, C3=1_100_000, C4=M)          # T(256) = 2 + 8 = 10 對 9，慢 11.1%；T(64) 是 4 對 3；T(1024) 是 34 對 33
+    expect("補點 (b)：prefill 與 decode 各取較快的，三個 N 都和手算相同，只用 N = 256 決定", said(x, "慢 33.3%（N = 64）、11.1%（N = 256）、3.0%（N = 1024）") and size(x)[0] == 8192)
+    x = slow4(M, start=1_050_000)
+    expect("補點 (b)：起點已經在 5% 以內 → 維持起點，不看補點", size(x) == (1024, 512, 256, 128) and x["triggers"] == [] and not said(x, "補點 (b)"))
+    x = check.conclude(table(**both, C1=M, C2=M, C3=M, C4=M, **dict.fromkeys(("L16", "L17", "L18", "L19"), 2 * M)))
+    expect("補點 (b)：選的是 1 個 128x128 時，4 個 64x64 的補點不能拿來決定容量", x["pick"] == "1x128" and size(x) == ("",) * 4 and "已跑" not in "".join(x["triggers"]))
+    slow_prefill = arrays(1, 1, **dict.fromkeys(("L18", "L19"), 2 * M))
+    acc = lambda x: check.conclude(slow_prefill, 32, dict(L14=9 * M, L15=M, L18=9 * M, L19=2 * M, C7=9 * M, C8=x))
+    words = ("加大 accumulator 就能消除差距", "只能消除一部分差距", "加大 accumulator 不能消除差距")
+    expect("補點 (a)：加大後慢剛好 10.0%／多 1 cycle／只快剛好 5.0%（2,000,000 對 1,904,762 是 5.0% 以內）→ 三種說法", [[said(acc(x), t) for t in words] for x in (1_100_000, 1_100_001, 1_904_761, 1_904_762)] == [[True, False, False], [False, True, False], [False, True, False], [False, False, True]])
+    expect("補點 (a)：沒有跑時只列出觸發；跑了也不改變其他規格", not said(check.conclude(slow_prefill), "補點 (a)") and "已跑" not in check.conclude(slow_prefill)["triggers"][0] and "已跑" in acc(M)["triggers"][0] and acc(M)["spec"] == check.conclude(slow_prefill)["spec"])
+    m, open_ = arrays(0.8, 0.8, R2=2 * M, R3=2 * M, R4=2 * M, R5=2 * M), ("tag_queue_entries", "max_in_flight_commands", "command_spans_output_rows")
+    after = lambda one: check.conclude(m, after={f"F{i}": M for i in range(1, 11)} | {n: one for n in ("F2", "F3", "F5", "F6", "F8", "F9")} | {n: 2 * M for n in ("F1", "F4", "F7")})
+    a, b, c = check.conclude(m), after(1_050_001), after(1_050_000)
+    expect("事後對照：沒有跑時照正式規則；三種容量都要 Q = 12 或多列，多列快剛好 5.0% → 和正式的「多列、Q = 6」不同，三個欄位留空並列出兩個選項；多 1 cycle → 相同，照填",
+           [[field(x, n) for n in open_] for x in (a, b, c)] == [[6, 5, "yes"], [6, 5, "yes"], ["", "", ""]] and "一列、Q = 12" in remark(c, "tag_queue_entries") and "多列、Q = 6" in remark(c, "tag_queue_entries"))
+    only = check.conclude(m, after={f"F{i}": M for i in range(1, 11)} | {"F4": 2 * M, "F5": 2 * M, "F6": 2 * M} | {n: 2 * M for n in ("F1", "F2", "F3")})
+    expect("事後對照：只有一種容量的答案不同，也留空；選 1 個 128x128 時不看事後對照", field(only, "tag_queue_entries") == "" and field(check.conclude(table(R2=2 * M, R3=2 * M, R4=2 * M, R5=2 * M), after={f"F{i}": M for i in range(1, 11)}), "tag_queue_entries") == 6)
     a, b = check.conclude(arrays(1, 1)), check.conclude(arrays(0.8, 0.8))
     names = ("arrays", "array_dim", "spad_kib_per_array", "acc_kib_per_array", "dma_bytes_per_cycle_per_array", "vector_elements_per_array", "pe_accumulator_bits")
     expect("規格：兩種切法各自的每個陣列的值", [[field(c, n) for n in names] for c in (a, b)] == [[1, 128, 1024, 512, 256, 128, 23], [4, 64, 256, 128, 64, 32, 22]])
@@ -137,8 +161,9 @@ def tampered(folder, results_file, w):
     swap = lambda a, b: verify(edit(rows, at(rows, point=a), log=rows[at(rows, point=b)]["log"]), ops)
     expect("log 換成別的點：重疊的換成不重疊的、內建切塊換成搜尋的切塊", swap("L7", "S4") and swap("L6", "L7"))
     expect("沒有通過的點還留著結果；必跑的點沒有跑", verify(edit(rows, at(rows, point="L7"), checker="FAIL: x"), ops) and verify(edit(rows, at(rows, point="L1"), checker="INCOMPLETE", **dict.fromkeys(check.RESULTS, "")), [o for o in ops if o["point"] != "L1"]))
-    blank = lambda r: {**r, "checker": "INCOMPLETE", "log": "", **dict.fromkeys(check.RESULTS, "")} if r["point"][0] == "O" else r
-    expect("對照組：O1～O4 沒有跑，仍然 PASS", not verify(list(map(blank, rows)), [o for o in ops if o["point"][0] != "O"]))
+    blank = lambda r: {**r, "checker": "INCOMPLETE", "log": "", **dict.fromkeys(check.RESULTS, "")} if r["point"][0] in "CO" else r
+    expect("對照組：C1～C8、O1～O4 沒有跑，仍然 PASS", not verify(list(map(blank, rows)), [o for o in ops if o["point"][0] not in "CO"]))
+    expect("補點：C7、C8 不可以有整個模型的 cycles；C2 的輸出層不可以用別的容量", verify(edit(rows, at(rows, point="C8"), model_cycles="1"), ops) and verify(edit(rows, at(rows, point="C2"), output_layer_source="L20"), ops))
     with tempfile.TemporaryDirectory(dir=WORK) as top:             # log 本身被改：複製一份，改總時間
         i = at(rows, point="L7"); log = ROOT / rows[i]["log"]; copy = Path(top) / log.parent.name / log.name; copy.parent.mkdir()
         for f in (log, log.with_suffix(".config.json"), log.with_suffix(".models.json")): (copy.parent / f.name).write_text(f.read_text())
@@ -227,7 +252,7 @@ def flow():
     expect("S1～S8 的檢查：不重疊的 log 是 PASS，重疊的 log 是 FAIL", all(not sweep.one_sequence([same], ops(s)) for s in ("S1", "S2", "S3", "S4")) and all(sweep.one_sequence([], ops(n)) for n in ("L2", "L3", "L6", "L7")))
     expect("S1～S8 的檢查不會蓋掉其他錯誤", sweep.one_sequence([same, "別的錯誤"], ops("S4")) == ["別的錯誤"])
     full = sweep.points(check.FULL)
-    expect("正式的 50 點各有自己的 log，沒有兩點設定相同", len({sweep.log_of(x, logs) for x in full.values()}) == len(full) == 50)
+    expect("正式的 58 點各有自己的 log，沒有兩點設定相同", len({sweep.log_of(x, logs) for x in full.values()}) == len(full) == 58)
     mine = check.expected(check.FULL)
     expect("sweep.py 與 check.py 各自寫的清單相同", list(full) == list(mine) and all((name_of(x["p"]), x["p"], x["workload"], x["tiling"], x["overlap"]) == (y["config"], y["p"], y["workload"], y["tiling"], y["overlap"]) for x, y in zip(full.values(), mine.values())))
 

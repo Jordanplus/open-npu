@@ -1,0 +1,26 @@
+field,value,unit,basis,evidence,note
+arrays,4,,model,L2～L21、array_choice.csv,前提是不同序列的 attention 可以重疊；每個陣列每 cycle 只載入一列 weight（Gemmini 的做法），4 個合計是 1 個 128x128 的兩倍，優勢主要來自這裡；沒有比較把 1 個 128x128 的載入加寬
+array_dim,64,PE,model,同上,
+dataflow,WS,,rtl,rtl-scale/,P4d 只用 WS
+tag_queue_entries,,,model,R2～R7,由使用者決定：多列、Q = 6（正式規則，但 R2～R7 只掃 1 個 128x128），或一列、Q = 12（同一條規則用在 4 個 64x64，事後對照 F1～F10；多列比它快 2.6%，不到 5%）
+max_in_flight_commands,,,model,Q − 1,同 tag_queue_entries
+max_rows_per_command,64,列,rtl,陣列邊長,
+command_spans_output_rows,,,model,R6 對 R2～R5,同 tag_queue_entries；要改 LoopConv 的位址產生邏輯，沒有 RTL 驗證
+reservation_station_ex_entries,16,,rtl,project-plan.md §3.4,
+spad_kib_per_array,512,KiB,model,C1～C6、array_choice.csv,T(256) 比 8 MiB／1 MiB 慢 2.4%，1 MiB／512 KiB 慢 21.9%；中間的容量沒有跑；前提是 1 個 HBM2 stack，而且 activation 一列一列存放；2 個 stack 時 1 MiB／512 KiB 就夠（事後對照 F13～F20）
+spad_kib_total,2048,KiB,model,同上,T(256) 比 8 MiB／1 MiB 慢 2.4%，1 MiB／512 KiB 慢 21.9%；中間的容量沒有跑；前提是 1 個 HBM2 stack，而且 activation 一列一列存放；2 個 stack 時 1 MiB／512 KiB 就夠（事後對照 F13～F20）
+acc_kib_per_array,256,KiB,model,同上,T(256) 比 8 MiB／1 MiB 慢 2.4%，1 MiB／512 KiB 慢 21.9%；中間的容量沒有跑；前提是 1 個 HBM2 stack，而且 activation 一列一列存放；2 個 stack 時 1 MiB／512 KiB 就夠（事後對照 F13～F20）
+acc_kib_total,1024,KiB,model,同上,T(256) 比 8 MiB／1 MiB 慢 2.4%，1 MiB／512 KiB 慢 21.9%；中間的容量沒有跑；前提是 1 個 HBM2 stack，而且 activation 一列一列存放；2 個 stack 時 1 MiB／512 KiB 就夠（事後對照 F13～F20）
+dma_bytes_per_cycle_per_array,64,bytes/cycle,model,onnxim/results.csv,
+dma_bytes_per_cycle_total,256,bytes/cycle,model,onnxim/results.csv,P4b 的 decode batch 32 用 128 會慢 14%，這次沒有再掃；14% 是 1 個 128x128 的結果；4 個 64x64 的 decode 需要更多頻寬，見 README.md
+hbm2_stacks,1,,assumed,project-plan.md §3.4,這次沒有掃其他值；P4b 掃過 1 個陣列的；decode batch 32 的 weight 加 KV 是 11.8 GB，放不進一個 8 GB 的 stack；「一個 stack 就夠」只適用於 1 個 128x128，4 個 64x64 加第二個會明顯變快（事後對照 F13～F20）
+pe_accumulator_bits,22,bits,formula,D 個 INT8 x INT8 相加，含正負號,
+vector_elements_per_array,32,元素/cycle,assumed,project-plan.md §3.4,每個元素 4 bytes
+vector_elements_total,128,元素/cycle,assumed,同上,
+clock_ghz,1,GHz,assumed,project-plan.md §3.4,陣列大小不同時，實際時脈可能不同
+sw_conv1x1_stride1,matmul,,rtl,rtl-scale/conv_wide_rows.csv,當成一長列的矩陣乘法
+sw_downsample_layer2_layer3,loopconv,,model,R1 對 R2,
+sw_merge_query_heads,yes,,model,L1 對 L2,
+sw_tiling_prefill,searched_packed,,model,C2,
+sw_tiling_decode,searched_packed,,model,C4,
+sw_overlap_sequences,yes,,assumed,S1～S8,不同序列的 attention 不在中間等待；不重疊的結果見 array_choice.csv

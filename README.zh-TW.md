@@ -8,7 +8,7 @@
 |---|---|---|
 | [`docs/survey/`](docs/survey/) | 盤點 157 個開源 NPU 專案的優缺點、授權與適用場景，其中 28 個有詳細說明 | 完成 |
 | [`vp/`](vp/) | 虛擬平台：Arm Cortex-A53（QEMU）＋ Google Coral NPU（指令集模擬器），以 qbox 在 SystemC/TLM-2.0 中連接，用 ResNet-8 辨識 CIFAR-10 影像 | 完成 |
-| [`arch-explore/`](arch-explore/) | 用 16×16～128×128 的 Gemmini RTL，檢驗 SCALE-Sim、公式與 ONNXim 的 cycle 估算 | RTL 對照、頻寬估算、HBM2 模擬與大陣列的 RTL 對照完成；接著探討架構參數 |
+| [`arch-explore/`](arch-explore/) | 用 16×16～128×128 的 Gemmini RTL，檢驗 SCALE-Sim、公式與 ONNXim 的 cycle 估算 | RTL 對照、頻寬估算、HBM2 模擬、大陣列的 RTL 對照與架構參數比較完成；接著決定 RTL 怎麼做 |
 
 ## 盤點報告
 
@@ -70,9 +70,19 @@ decode 的絕對時間偏樂觀，prefill 兩個方向的誤差都有。詳見 [
 - **矩陣乘法：估算是對的。** 64×64 與 128×128 的公式誤差在 3.6% 以內，ONNXim 在 1.9% 以內，所以 LLM 結論中運算的部分成立。16×16、32×32 有 3 個很小的案例超過 5%，固定多算 8 cycles，量測前就知道。
 - **卷積：原本對 Gemmini 的推估在大陣列是錯的。** 44 個點有 17 個超過 10%，最多低估 61%。Gemmini 的陣列內同時只能進行約 5 個運算指令，而卷積單元一個指令只算一列輸出，所以影像窄時，大陣列有很多時間空著。加入這個上限的公式也是在量測前固定的，44 個點的誤差都在 2% 以內。
 - **Gemmini 做 ResNet-50，只算運算：** 1 GHz 時 128×128 一張約 0.88 ms，不是 0.57 ms；比 64×64 約快 2.09 倍，不是 2.44 倍。這是照 Gemmini 自己的 ResNet-50 程式計算：它把 stride 1 的 1×1 層當成矩陣乘法，不受這個上限影響。如果卷積全部交給卷積單元，是 1.06 ms、1.96 倍。這些都是用 RTL 對照過的公式逐層相加，沒有用 RTL 跑過整個模型。
-- **這是 Gemmini 現有設計的限制，不是 128×128 陣列本身的限制。** 有兩種 1×1 的層，把影像排成一長列後（效果和當成矩陣乘法相同），同一份 RTL 在 128×128 就快 2.8～3.0 倍。3×3 的層與一個 stride 2 的 1×1 層仍受影響。下一階段比較怎麼解決；在那之前，選 128×128 對 LLM 有依據，對 ResNet-50 還不能確定。
+- **這是 Gemmini 現有設計的限制，不是 128×128 陣列本身的限制。** 有兩種 1×1 的層，把影像排成一長列後（效果和當成矩陣乘法相同），同一份 RTL 在 128×128 就快 2.8～3.0 倍。3×3 的層與一個 stride 2 的 1×1 層仍受影響。怎麼解決見下面的架構參數比較。
 
 詳見 [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md)。
+
+**架構參數比較（HBM2 模擬，沒有這個架構的 RTL）：** 把 Gemmini 的指令數上限加進 ONNXim，先用 RTL 檢驗，再比較幾種設計。第一次檢驗 12 點有 3 點沒過；找到原因並修正後，另選 24 個沒量過的點，先公開預測再量 RTL，誤差都在 3.2% 以內。
+
+- **建議用 4 個 64×64，不用 1 個 128×128。** PE、記憶體與頻寬的總量相同時，回答 256 個 token 的平均時間是 0.76 倍。decode 快很多，prefill 相同或較慢；ResNet-50 也較快。
+- **這個優勢有前提：每個陣列每 cycle 只能載入一列 weight，** 所以 4 個 64×64 合計的載入寬度是兩倍。如果 128×128 每 cycle 能載入兩列，公式推算兩者差不多快。決定 RTL 之前要先評估這個替代方案。
+- **容量：** 1 個 HBM2 stack 時，scratchpad 合計 2 MiB、accumulator 合計 1 MiB。前面給 1 個 128×128 的 1 MiB／512 KiB，用在 4 個 64×64 會慢 21.9%。有 2 個 stack 時 1 MiB／512 KiB 就夠；32 個使用者一起 decode，資料量也放不進一個 8 GB 的 stack。
+- **指令數上限：** 4 個 64×64 把 tag queue 由 6 筆加到 12 筆就夠。讓一個指令跨多列輸出只再快 2.6%～4.1%，卻要改卷積控制單元，還沒有決定用哪一種。
+- 回答很短、記憶體又小時，結果會反過來。多陣列、attention 與 HBM2 端到端都只有模型依據。
+
+詳見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)。
 
 **限制：** 32×32 以上只用 RTL 量過運算時間。HBM 的端到端時間、attention 與 softmax 在任何大小都沒有對照過 RTL；RTL 的端到端數字不能套用到 HBM 等高頻寬設計。完整結果與原因見 [`arch-explore/README.md`](arch-explore/README.md)。
 
