@@ -73,6 +73,16 @@ quad64_dp_n256,D2,m2,4,2,40707,40341,37708,7.95,3,36484,494,278,903,0,79919,2138
 quad64_sp_n256,B4,m2,4,1,37727,38084,31314,20.48,2,30541,1367,306,1189,8381,191705,1966080,14336,,,PASS,.work/p5b/runs/measure/quad64_sp_n256_B4_m2_run1.log
 quad64_sp_n256,C4,m2,4,1,47931,48171,42714,12.21,1,33255,245,292,225,5354,50140,1966080,65536,,,PASS,.work/p5b/runs/measure/quad64_sp_n256_C4_m2_run1.log
 quad64_sp_n256,D2,m2,4,1,41270,41572,37708,9.45,3,36960,1365,275,519,7298,75940,2138112,36864,,,PASS,.work/p5b/runs/measure/quad64_sp_n256_D2_m2_run1.log
+one64_dp_n256_ch,A1,m1_l100,1,1,16549,16543,,,0,15419,153,500,20,0,,1048576,0,,,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_A1_m1_l100_run1.log
+one64_dp_n256_ch,A1,m1_l200,1,1,16649,16643,,,0,15519,253,800,8,0,,1048576,0,,,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_A1_m1_l200_run1.log
+one64_dp_n256_ch,A1,m1_l50,1,1,16499,16493,,,0,15369,103,350,0,0,,1048576,0,,2,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_A1_m1_l50_run1.log
+one64_dp_n256_ch,A1,m2,1,1,16476,16470,,,0,15346,80,279,27,0,0,1048576,0,,2,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_A1_m2_run1.log
+one64_dp_n256_ch,B1,m2,1,1,31413,31413,31182,0.74,0,24929,79,208,47,0,8003,1966080,14336,,3;6,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_B1_m2_run1.log
+one64_dp_n256_ch,C1,m2,1,1,42336,42330,42472,-0.32,0,28638,72,208,11,0,0,1966080,65536,,3;6,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_C1_m2_run1.log
+one64_dp_n256_ch,T_128x1024x64,m1_l50,1,1,2262,2262,2262,0.00,,1378,,,,,,,,,1,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_T_128x1024x64_m1_l50_run1.log
+one64_dp_n256_ch,T_128x128x128,m1_l50,1,1,728,728,728,0.00,,52,,,,,,,,yes,1,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_T_128x128x128_m1_l50_run1.log
+one64_dp_n256_ch,T_128x128x128,m1_l50,1,2,728,728,728,0.00,,52,,,,,,,,yes,1,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_T_128x128x128_m1_l50_run2.log
+one64_dp_n256_ch,T_64x64x64,m1_l50,1,1,273,273,273,0.00,,3,,,,,,,,,1,PASS,.work/p5b/runs-v3/measure/one64_dp_n256_ch_T_64x64x64_m1_l50_run1.log
 quad16_dp_n256_cha,AIS,m2,4,1,16551,16550,,,2,16245,219,325,0,0,0,1048576,0,,,PASS,.work/p5b/runs-v3/measure/quad16_dp_n256_cha_AIS_m2_run1.log
 quad16_dp_n256_cha,AIW,m2,4,1,16730,18507,,,3,16444,212,330,64,0,5152,1032192,0,,,PASS,.work/p5b/runs-v3/measure/quad16_dp_n256_cha_AIW_m2_run1.log
 quad16_dp_n256_cha,AS,m2,4,1,16545,16548,,,2,15385,200,350,54,0,0,262144,0,,,PASS,.work/p5b/runs-v3/measure/quad16_dp_n256_cha_AS_m2_run1.log
