@@ -885,7 +885,7 @@ open-npu/
 │   ├── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
 │   ├── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查（sweep.py、check.py；58 點）、事後對照（followup*；31 點，不參與選擇）、架構規格（arch_spec.csv）；§3.5 每 cycle 載入兩列 weight 的模擬與判斷（wide*；126 點，結論是速度不能決定）、陣列的行為模型與 16×16 Verilog 檢查（split_load*）、硬體成本粗估（hw_cost*）；結論與限制見它的 README.md
 │   │   └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待、每 cycle 載入幾列 weight；negative/、wide-negative/ 給 negative test 用
-│   └── rtl-multi/           P5b：4 個 64×64 的 SoC 設定、多核心測試程式、模擬用記憶體模型、monitor、執行腳本、checker、預測與量測（§3.6）。步驟 0（fit*）、步驟 1（4 個 16×16）與步驟 2（1 個 64×64 的功能測試）已跑完；步驟 1 有一項沒過；步驟 3 的預測（predictions.csv）與雜湊（frozen.sha256）已固定，不可以再改。步驟 4（量 1 個 64×64）已跑完，decode 沒過，4 個 64×64 沒有編譯；第二版（§3.7）的預測與雜湊是 predictions2.csv、frozen2.sha256。檔案清單與結論見它的 README.md
+│   └── rtl-multi/           P5b：4 個 64×64 的 SoC 設定、多核心測試程式、模擬用記憶體模型、monitor、執行腳本、checker、預測與量測（§3.6）。步驟 0（fit*）、步驟 1（4 個 16×16）與步驟 2（1 個 64×64 的功能測試）已跑完；步驟 1 有一項沒過；步驟 3 的預測（predictions.csv）與雜湊（frozen.sha256）已固定，不可以再改。步驟 4（量 1 個 64×64）已跑完，decode 沒過；第二版（§3.7）的步驟 4 通過，正在做步驟 5，預測與雜湊是 predictions2.csv、frozen2.sha256。檔案清單與結論見它的 README.md
 │       ├── patches/         rocket-chip 的 TLToAXI4 修正（D20）；ONNXim 的通道對應、位址與讀取先後、輸入每列多留 64 bytes（D21）；tag queue 筆數的設定（Q = 12，D19）
 │       ├── step1_before_fix/  修正 TLToAXI4 之前的步驟 1 結果，保留不改
 │       ├── memory/          固定延遲與 HBM2 兩種記憶體模型、單元測試、HBM2 的驗收

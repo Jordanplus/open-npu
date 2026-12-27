@@ -3,6 +3,10 @@ one64_dp,A1,m1_l100,1,1,0,107,14335,64.0,64.0,64,,PASS,.work/p5b/runs/measure/on
 one64_dp,A1,m1_l200,1,1,0,207,24756,39.05,32.0,39.57,,PASS,.work/p5b/runs/measure/one64_dp_A1_m1_l200_run1.log
 one64_dp,A1,m1_l50,1,1,0,57,14335,64.0,64.0,64,2,PASS,.work/p5b/runs/measure/one64_dp_A1_m1_l50_run1.log
 one64_dp,A1,m2,1,1,0,34,14335,64.0,64.0,64,2,PASS,.work/p5b/runs/measure/one64_dp_A1_m2_run1.log
+one64_dp_n256,A1,m1_l100,1,1,0,107,14335,64.0,64.0,64,,PASS,.work/p5b/runs/measure/one64_dp_n256_A1_m1_l100_run1.log
+one64_dp_n256,A1,m1_l200,1,1,0,207,14335,64.0,64.0,64,,PASS,.work/p5b/runs/measure/one64_dp_n256_A1_m1_l200_run1.log
+one64_dp_n256,A1,m1_l50,1,1,0,57,14335,64.0,64.0,64,2,PASS,.work/p5b/runs/measure/one64_dp_n256_A1_m1_l50_run1.log
+one64_dp_n256,A1,m2,1,1,0,34,14335,64.0,64.0,64,2,PASS,.work/p5b/runs/measure/one64_dp_n256_A1_m2_run1.log
 quad16_dp,A1,m1_l100,1,1,0,107,14332,16.0,16.0,16,,PASS,.work/p5b/runs/measure/quad16_dp_A1_m1_l100_run1.log
 quad16_dp,A1,m1_l200,1,1,0,207,14332,16.0,16.0,16,,PASS,.work/p5b/runs/measure/quad16_dp_A1_m1_l200_run1.log
 quad16_dp,A1,m1_l50,1,1,0,57,14332,16.0,16.0,16,,PASS,.work/p5b/runs/measure/quad16_dp_A1_m1_l50_run1.log
