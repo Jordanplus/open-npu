@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""P5b：由 RTL 模擬的原始輸出重算結果，依 project-plan.md §3.6、§3.7 判斷。只讀檔案，不執行模擬。檔案格式見 docs/data-structures.md §8。
+"""P5b：由 RTL 模擬的原始輸出重算結果，依 project-plan.md §3.6、§3.7、§3.9 判斷。只讀檔案，不執行模擬。檔案格式見 docs/data-structures.md §8。
 
 用法（都用 .work/p4d/onnxim/venv/bin/python，需要 numpy）：
   check.py selftest                 用編造的 log 測試每一條規則，不需要模擬器（測試在 check_test.py）
   check.py run <前綴>               檢查一次模擬，印出錯誤與數字。前綴是檔名去掉副檔名
-  check.py functional               .work/p5b/runs/func/ → functional.csv
-  check.py measure                  .work/p5b/runs/measure/ → measurements.csv、supply.csv（64x64 量完之後再加 overall.csv）
+  check.py functional               .work/p5b/runs/func/ 與第三版的 runs-v3/func/ → functional.csv
+  check.py measure                  .work/p5b/runs/measure/ 與第三版的 runs-v3/measure/ → measurements.csv、supply.csv（64x64 量完之後再加 overall.csv，第三版是 overall3.csv）
+  check.py choice                   §3.9：印出候選甲（cha）、乙（chb）的比較，並確認 CANDIDATE 就是照規則該選的那一種
   check.py judge                    先由 log 重算，確認 CSV 相同，再逐條印出通過條件；有 64x64 的結果時，每一版另外印只列出的數字、換算的整體時間與 §3.6 該寫的結論
   check.py q12                      .work/p5b/runs-q12/ → q12.csv，並和 Q = 6 比（D19：B4、C4、D2 相差 1% 以內）。不影響上面的 CSV
   check.py compare <目錄甲> <目錄乙>  兩個目錄（例如 Mac 與 Modal）裡同名的模擬，原始輸出要完全相同
@@ -13,12 +14,15 @@
 「checker」與「條件」分開：checker 是這次模擬可不可以採計（輸出、搬運量、位址、先後…），不是 PASS 就沒有 cycle 數；
 條件是採計之後和門檻比，沒過仍然列出數字。百分比都用整數或分數比較，剛好等於門檻算通過。
 
-64x64 有兩版（§3.7）：第一版 N = 128、輸入矩陣 A 連續存放，已經結束，只剩採計舊的 log；第二版（名稱有 _n256）N = 256、B 與 C 的 A 每列多留 64 bytes。
-條件與門檻兩版相同，結果放同一份 CSV，用 config 分。judge 兩版都印；有第二版的 64x64 結果時，結束碼只看第二版。
+64x64 有三版：第一版 N = 128、輸入矩陣 A 連續存放；第二版（§3.7，名稱有 _n256）N = 256、B 與 C 的 A 每列多留 64 bytes。這兩版已經結束，只剩採計舊的 log。
+第三版（§3.9，名稱有 _n256_ch）用第二版的模擬器，只有 B 的位址不同；C、D、A、T 和第二版是同一份檔案，cycle 數也要相同，不同就停下來查。案例 AS（§3.9 的 A4S）只列出，不可以當成條件 4 的 A4。
+第三版 B1、B4 的比較對象是 predictions2.csv 已經公開的值（§3.9「量測前的修改」，D23），不是新位址的 ONNXim；換成別的值，frozen_errors() 會擋下。
+條件與門檻三版相同，結果放同一份 CSV，用 config 分。judge 三版都印；結束碼只看有 64x64 結果的最新一版。
 one64_dp_pad、one64_dp_n256_nopad 是各只改一項的對照，只列出，不影響任何一條判斷。
 """
-import csv, hashlib, json, os, re, subprocess, sys
+import csv, hashlib, json, multiprocessing, os, re, subprocess, sys
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from fractions import Fraction
 from functools import lru_cache
@@ -38,11 +42,17 @@ CONFIGS = {f"{c}_{p}{s}": dict(group=g, dim=d, harts=h, dp=p == "dp", version=v,
 for x in ("one64_sp", "one64_sp_n256", "quad16_sp_n256"): del CONFIGS[x]      # 沒有這幾份
 COMPARE = ("one64_dp_pad", "one64_dp_n256_nopad")                      # §3.7 的對照，只列出。RTL 與模擬器用去掉 _pad、_nopad 的那一份
 CONFIGS |= {COMPARE[0]: {**CONFIGS["one64_dp"], "version": 2, "pad": True}, COMPARE[1]: {**CONFIGS["one64_dp_n256"], "pad": False}}
-NAMES = {v: dict(one=f"one64_dp{s}", dp=f"quad64_dp{s}", sp=f"quad64_sp{s}") for v, s in ((1, ""), (2, "_n256"))}      # 每一版要判斷的設定
+CANDIDATES = ("cha", "chb")                                            # §3.9 的候選甲、乙
+CANDIDATE = "chb"              # 選中的候選。照 §3.9 的規則選完，才改成 "cha" 或 "chb"（check.py choice 會核對）；固定預測之後不可以再改
+CONFIGS |= {f"{x}_ch": {**CONFIGS[x], "version": 3} for x in ("one64_dp_n256", "quad64_dp_n256", "quad64_sp_n256")} | {f"quad16_dp_n256_{x}": {**CONFIGS["quad16_dp_n256"], "version": 3, "ch": x} for x in CANDIDATES}      # RTL 與模擬器用去掉 _ch、_cha、_chb 的那一份
+NAMES = {v: dict(one=f"one64_dp{s}", dp=f"quad64_dp{s}", sp=f"quad64_sp{s}") for v, s in ((1, ""), (2, "_n256"), (3, "_n256_ch"))}      # 每一版要判斷的設定
+NOW = 3                        # 還可以執行的那一版，之前的都已經結束
 MEMORIES = {"m1_l50": 50, "m1_l100": 100, "m1_l200": 200, "m2": None}
 Q12 = ("quad16_dp_q12", "quad64_dp_q12", "quad64_dp_n256_q12")                               # Q = 12（D19），其餘參數和去掉 _q12 的設定相同
-FOUR = ("D2", "D1", "D0", "ACHK", "AICHK")                             # 名稱沒有陣列數，固定用全部 4 個陣列
-SUPPLY = ("A", "AI")
+SPREAD = ("AS", "ASCHK", "AIS", "AISCHK", "AIW", "AIWCHK")            # §3.9 的 A4S 與它的功能測試；AI 開頭的是 16x16 載入 int32 的，AIW 照 64x64 的 weight 排
+MOVED = ("B", *SPREAD)                                                 # 第三版位址和第二版不同的案例，其餘是同一份檔案
+FOUR = ("D2", "D1", "D0", "ACHK", "AICHK", *SPREAD)                    # 名稱沒有陣列數，固定用全部 4 個陣列
+SUPPLY = ("A", "AI", "AS", "AIS", "AIW")
 ALIAS, MEM_BASE, MEM_SIZE = 0x10_0000_0000, 0x8000_0000, 0x1000_0000
 FILE_LIMIT, LOG_LIMIT = 200 * 1000 * 1000, 10 * 1000 * 1000
 
@@ -55,8 +65,8 @@ SYNC_LIMIT = 16                # 這個是 §3.6 寫的
 
 def config_of(name): return CONFIGS[name.removesuffix("_q12") if name in Q12 else name]
 def version_of(config): return config_of(config)["version"]
-def rtl_of(config): return config.removesuffix("_nopad").removesuffix("_pad")
-def runs_of(config): return RUNS.with_name("runs-q12") if config in Q12 else RUNS      # Q = 12 的結果分開放，正式的 CSV 才不會混進去
+def rtl_of(config): return re.sub("_(nopad|pad|ch[ab]?)$", "", config)
+def runs_of(config): return RUNS.with_name("runs-q12") if config in Q12 else RUNS.with_name("runs-v3") if version_of(config) == 3 else RUNS      # Q = 12 的結果分開放，正式的 CSV 才不會混進去；第三版的放新目錄，不動前兩版的
 
 
 def split_case(case):
@@ -71,7 +81,7 @@ def stem(config, case, memory, run): return f"{config}_{case}_{memory}_run{run}"
 
 
 def split_stem(s):
-    m = re.fullmatch(r"((?:quad|one)\d+_[ds]p(?:_n256)?(?:_q12|_pad|_nopad)?)_(.+)_(m1_l\d+|m2)_run(\d+)", s)
+    m = re.fullmatch(r"((?:quad|one)\d+_[ds]p(?:_n256)?(?:_q12|_pad|_nopad|_ch[ab]?)?)_(.+)_(m1_l\d+|m2)_run(\d+)", s)
     if not m or m[1] not in (*CONFIGS, *Q12) or m[3] not in MEMORIES: raise ValueError(f"檔名不合格式：{s}")
     split_case(m[2])
     return m[1], m[2], m[3], int(m[4])
@@ -81,7 +91,12 @@ def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 OTHER_PLACES = ("P5B_SIM_DIR", "P5B_CASES_DIR", "P5B_ELF_DIR")          # 試別的模擬器或 ELF 時才設的環境變數，名稱和 build_rtl.sh、cases.py 相同。只准用在 16x16
 def place(env, name): return Path(os.environ.get(env, W / name))
 def sim_dir(): return place("P5B_SIM_DIR", "sim")
-def group_of(config, base): return config_of(config)["group"] + ("_pad" if config_of(config)["pad"] and base in ("B", "C") else "")
+def group_of(config, base):
+    c = config_of(config)
+    if c["version"] == 3 and base in MOVED:
+        if not (ch := c.get("ch", CANDIDATE)): raise ValueError("還沒有選候選甲或乙（check.py 的 CANDIDATE），第三版的 B 與 AS 沒有案例")
+        return f"{c['group']}_{ch}"
+    return c["group"] + ("_pad" if c["pad"] and base in ("B", "C") else "")
 def files_of(config, base):
     g = group_of(config, base); d = place("P5B_CASES_DIR", "cases") / g
     return dict(elf=place("P5B_ELF_DIR", "elf") / g / f"{base}.elf", data=d / f"{base}.bin", out=d / f"{base}.out.bin", layout=d / f"{base}.layout.json")
@@ -378,6 +393,7 @@ def check_run(prefix, ids=None, inject=0):
     if bad := [h for h in beats if len(beats[h]) != len(acks.get(h, []))]: e.append(f"陣列 {bad} 的寫入回覆筆數和寫入不同")
     if stage == "func" or e: return out                                # 有錯時不算時間，免得用錯的切法算出數字
     out["max_read_latency"] = max(x[3] - x[0] for v in reads.values() for x in v)      # 三次重複裡最長的；不寫進 CSV，只由 judge 列出
+    out["start_spread"] = [max(s) - min(s) for k in range(1, L["reps"] + 1) for s in [[log["reps"][k, h]["start"] for h in range(active)]]]      # 每次重複，最晚與最早開始的陣列差幾 cycles；同樣只列出
     e += check_time(log, reads, sync, writes, acks, L, active)
     if MEMORIES[memory] and not all(MEMORIES[memory] + LATENCY_EXTRA[0] <= x[3] - x[0] <= MEMORIES[memory] + LATENCY_EXTRA[1] for x in sync.values()): e.append("單獨一筆讀取的延遲和 L_mem 不符，記憶體延遲可能沒有生效")
     t = {k: [log["reps"][k, h] for h in range(active)] for k in range(1, L["reps"] + 1)}
@@ -396,7 +412,7 @@ def check_run(prefix, ids=None, inject=0):
     least = max(L.get("array_min_cycles") or 0, up(max(r + w for r, w in moved), 64))
     if min(took(k) for k in t) < least: e.append(f"cycle 數 {min(took(k) for k in t)} 小於下限 {least}")
     if base in SUPPLY:
-        out["supply"] = supply(reads, sync, active, 2, cfg["dim"] * (4 if base == "AI" else 1), cfg["n"]); e += window_error(out["supply"])
+        out["supply"] = supply(reads, sync, active, 2, cfg["dim"] * (4 if base.startswith("AI") else 1), cfg["n"]); e += window_error(out["supply"])
     return out
 
 
@@ -430,17 +446,19 @@ def frozen_hash(root, name):
 
 
 RTL_MULTI = "arch-explore/rtl-multi/"
-FROZEN = {1: RTL_MULTI + "frozen.sha256", 2: RTL_MULTI + "frozen2.sha256"}
-PREDICTIONS = {1: RTL_MULTI + "predictions.csv", 2: RTL_MULTI + "predictions2.csv"}
+FROZEN = {1: RTL_MULTI + "frozen.sha256", 2: RTL_MULTI + "frozen2.sha256", 3: RTL_MULTI + "frozen3.sha256"}
+PREDICTIONS = {1: RTL_MULTI + "predictions.csv", 2: RTL_MULTI + "predictions2.csv", 3: RTL_MULTI + "predictions3.csv"}
+CAUSE = RTL_MULTI + "cause_model.csv"           # 找原因的模型對兩種候選的 B1、B4 的預測（§3.9），欄位 candidate,case,start,cycles；start 是開始時間的名稱，見 STARTS。用來選候選，量完再列出差多少
 SECTIONS = {1: ("project-plan.md#3.6", RTL_MULTI + "README.md#量測前已經看過的數字")}
 SECTIONS[2] = (SECTIONS[1][0], "project-plan.md#3.7", SECTIONS[1][1], RTL_MULTI + "README.md#第二版量測前已經看過的數字")
+SECTIONS[3] = (*SECTIONS[2][:2], "project-plan.md#3.9", *SECTIONS[2][2:], RTL_MULTI + "README.md#第三版量測前已經看過的數字")
 SOURCES = ("arch-explore/rtl-scale/matmul_measurements.csv", rel(HBM2_YAML))          # 條件 1 的比較對象、HBM2 的設定
 # 會影響結果或判斷的程式。predict.py freeze 會列這個目錄的全部程式，這裡是少了就不准量的
 PROGRAMS = tuple(RTL_MULTI + n for n in ("ArchExploreMultiConfigs.scala", "build_rtl.sh", "cases.py", "check.py", "check_rtl.py", "dma_monitor.sv", "memory/build.sh", "memory/p5b_mem.cc", "memory/p5b_simdram.v",
            "onnxim_rtl.py", *sorted(f"patches/{f.name}" for f in (HERE / "patches").glob("*.patch")), "predict.py", "run.py", "simulate.py", "sw/build.sh", "sw/crt.S", "sw/p5b.c", "sw/p5b.ld", "sw/t1.c"))
 
 
-def sim_name(config): return f".work/p5b/sim/{rtl_of(config)}_modal/sim.json"      # 1 個 64x64 唯一可以採計的模擬器
+def sim_name(config): return f".work/p5b/sim/{rtl_of(config)}_modal/sim.json"      # 64x64 唯一可以採計的模擬器
 
 
 def names_of(config, base):
@@ -450,22 +468,40 @@ def names_of(config, base):
 
 
 def must_freeze():
-    """frozen2.sha256 至少要有的項目。4 個 64x64 的模擬器要等步驟 4 通過才編譯，固定時還沒有，所以只列 RTL 清單；run.py 會確認模擬器是用它編的。第一版的清單不會再產生，也不用這裡的規則。"""
-    n = NAMES[2]; used = {(conf, case) for conf, points in POINTS_64.items() if version_of(conf) == 2 for case, _ in points} | {(n["one"], x) for x in (*FUNC_1, *STEP4_T_MORE)} | {(n["dp"], x) for x in FUNC_4[n["dp"]]}
-    files = {x for conf, case in used for x in names_of(conf, split_case(case)[0]).values()} | {names_of(conf, "A")["rtl"] for conf in FUNC_4 if version_of(conf) == 2} | {sim_name(conf) for conf in (n["one"], *COMPARE)}
-    return [PREDICTIONS[2], PREDICTIONS[1], FROZEN[1], RTL_MULTI + "fit.csv", RTL_MULTI + "fit_ops.csv", *SOURCES, *PROGRAMS, *sorted(files), *SECTIONS[2]]
+    """frozen3.sha256 至少要有的項目。第三版不編譯，三個 64x64 的模擬器都已經有了，所以也要列。前兩版的清單不會再產生，也不用這裡的規則，但它們的預測檔與清單本身要列。"""
+    n = NAMES[NOW]; used = {(conf, case) for conf in n.values() for case in (*(x for x, _ in POINTS_64.get(conf, ())), *FUNC_4.get(conf, FUNC_1))} | {(n["one"], x) for x in STEP4_T_MORE}
+    files = {x for conf, case in used for x in names_of(conf, split_case(case)[0]).values()} | {sim_name(conf) for conf in n.values()}
+    return [PREDICTIONS[NOW], *(x[v] for v in PREDICTIONS if v < NOW for x in (PREDICTIONS, FROZEN)), CAUSE, RTL_MULTI + "fit.csv", RTL_MULTI + "fit_ops.csv", *SOURCES, *PROGRAMS, *sorted(files), *SECTIONS[NOW]]
 
 
-def missing_predictions(path):
-    """第二版 64x64 每一個要預測的點都要有一列，而且有數字：A 是資料供應，其餘是模型 cycle 數。D0 只列出，模型沒有對應，有那一列就好。"""
+LISTED = ("listed_new_address", "listed_new_address_hash", "listed_cause_model")      # predictions3.csv 才有，只有 B1、B4 有值，都不影響判斷：原本的 ONNXim 用新位址的值（和 RTL 相同的通道、原本的雜湊）、找原因的模型三組開始時間的中位數
+SAME_AS_2 = ("model_cycles", "model_cycles_hash", "supply_bytes_per_cycle", "array_min_cycles", "dma_min_cycles", "read_bytes", "write_bytes")
+
+
+def reference_errors(rows, root):
+    """第三版的比較對象（§3.9、D23）：B1、B4 要是第二版已經公開的值，不可以換成新位址的 ONNXim 或其他值；C、D、A、T 沒有改位址，也要和第二版是同一個值。AS 第二版沒有，不比。"""
+    e = []
+    try: old = predictions(Path(root) / PREDICTIONS[2])
+    except (KeyError, ValueError) as x: return [f"讀不到第二版公開的值：{x}"]
+    for (conf, case, m), r in rows.items():
+        moved = split_case(case)[0] in MOVED; o = old.get((rtl_of(conf), case, m), {})
+        if case != "AS": e += [f"{conf} {case} {m} 的 {k} 是 {r.get(k)}，第二版公開的是 {o.get(k)}{'；B1、B4 的比較對象要用第二版的值（D23）' if moved else ''}" for k in SAME_AS_2 if r.get(k) != o.get(k)]
+        if case != "AS" and moved and (r.get("model") != "predictions2" or not all(re.fullmatch(r"[1-9]\d*", r.get(k) or "") for k in LISTED)): e.append(f"{conf} {case} {m} 的來源要寫 predictions2，而且要列出 {'、'.join(LISTED)}")
+        elif (case == "AS" or not moved) and any(r.get(k) for k in LISTED): e.append(f"{conf} {case} {m} 沒有改位址，不該有只列出的值")
+    return e
+
+
+def missing_predictions(path, root=ROOT):
+    """第三版 64x64 每一個要預測的點都要有一列，而且有數字：A 與 AS 是資料供應，其餘是模型 cycle 數。D0 只列出，模型沒有對應，有那一列就好。都有之後，再核對比較對象（reference_errors()）。"""
     try: rows = predictions(path)
     except KeyError: return [f"{Path(path).name} 的欄位不對"]
     except ValueError as x: return [str(x)]
     def good(conf, case, memory):
-        r = rows.get((conf, case, memory)); v = r and r.get("supply_bytes_per_cycle" if split_case(case)[0] == "A" else "model_cycles")
+        r = rows.get((conf, case, memory)); v = r and r.get("supply_bytes_per_cycle" if split_case(case)[0] in SUPPLY else "model_cycles")
         return r is not None and (case == "D0" or bool(re.fullmatch(r"\d+(\.\d+)?", v or "")) and float(v) > 0)
-    bad = [f"{conf} {case} {m}" for conf, points in POINTS_64.items() if version_of(conf) == 2 for case, m in points if not good(conf, case, m)]
-    return [f"{Path(path).name} 少了 {len(bad)} 點的預測：{'、'.join(bad[:3])}{'…' if len(bad) > 3 else ''}"] if bad else []
+    bad = [f"{conf} {case} {m}" for conf, points in POINTS_64.items() if version_of(conf) == NOW for case, m in points if not good(conf, case, m)]
+    if bad: return [f"{Path(path).name} 少了 {len(bad)} 點的預測：{'、'.join(bad[:3])}{'…' if len(bad) > 3 else ''}"]
+    return [f"{Path(path).name} 的比較對象不對，共 {len(e)} 處，例如 {e[0]}"] if (e := reference_errors(rows, root)) else []
 
 
 def frozen_rows(root, v): return {n: h for h, n in (l.split("  ", 1) for l in (Path(root) / FROZEN[v]).read_text().splitlines() if l)}
@@ -485,24 +521,25 @@ def other_places():
 
 
 def frozen_errors(root=ROOT):
-    """第二版：frozen2.sha256 列的每一項都要和現在相同，must_freeze() 的每一項都要列，而且預測要完整。也不可以用環境變數換成別的 ELF、資料、模擬器：那些不是固定的那一份。"""
+    """第三版：frozen3.sha256 列的每一項都要和現在相同，must_freeze() 的每一項都要列，而且預測要完整。也不可以用環境變數換成別的 ELF、資料、模擬器：那些不是固定的那一份。"""
     if e := other_places(): return e
-    if not (Path(root) / FROZEN[2]).exists(): return ["還沒有固定預測（沒有 frozen2.sha256）"]
-    rows = frozen_rows(root, 2)
-    return [f"frozen2.sha256 沒有 {n}" for n in must_freeze() if n not in rows] + not_frozen(root, rows, rows) + missing_predictions(Path(root) / PREDICTIONS[2])
+    if CANDIDATE not in CANDIDATES: return ["還沒有選候選甲或乙（check.py 的 CANDIDATE），不可以固定預測，也不可以量"]
+    if not (Path(root) / FROZEN[NOW]).exists(): return ["還沒有固定預測（沒有 frozen3.sha256）"]
+    rows = frozen_rows(root, NOW)
+    return [f"frozen3.sha256 沒有 {n}" for n in must_freeze() if n not in rows] + not_frozen(root, rows, rows) + missing_predictions(Path(root) / PREDICTIONS[NOW], root)
 
 
 def push_state(root=ROOT):
-    """第二版的預測有沒有 commit 並 push，而且固定清單裡公開的檔案（不在 .work/ 的）在遠端的 main 都是固定的那一份。直接問遠端，不看本機記的 origin/main。回傳 (commit, commit 時間, 錯誤清單)。"""
+    """第三版的預測有沒有 commit 並 push，而且固定清單裡公開的檔案（不在 .work/ 的）在遠端的 main 都是固定的那一份。直接問遠端，不看本機記的 origin/main。回傳 (commit, commit 時間, 錯誤清單)。"""
     git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True)
-    names = [FROZEN[2], PREDICTIONS[2]]
-    if git("ls-files", "--error-unmatch", *names).returncode or git("status", "--porcelain", "--", *names).stdout.strip(): return "-", None, ["預測或 frozen2.sha256 還沒有 commit，或 commit 之後改過"]
+    names = [FROZEN[NOW], PREDICTIONS[NOW]]
+    if git("ls-files", "--error-unmatch", *names).returncode or git("status", "--porcelain", "--", *names).stdout.strip(): return "-", None, ["預測或 frozen3.sha256 還沒有 commit，或 commit 之後改過"]
     commit, when = git("log", "-1", "--format=%H %cI", "--", *names).stdout.split()
     r = git("ls-remote", "origin", "refs/heads/main")
     if r.returncode or not r.stdout.strip(): return commit, when, ["問不到遠端的 main，不能確認已經 push"]
     if git("merge-base", "--is-ancestor", commit, head := r.stdout.split()[0]).returncode: return commit, when, ["預測還沒有 push 到遠端的 main"]
     bad = []
-    for n, h in frozen_rows(root, 2).items():
+    for n, h in frozen_rows(root, NOW).items():
         path, _, title = n.partition("#")
         if path.startswith(".work/"): continue
         got = subprocess.run(["git", "-C", str(root), "show", f"{head}:{path}"], capture_output=True)      # 用 bytes 比：有的 patch 有 CRLF，當成文字讀會被換掉
@@ -525,34 +562,34 @@ def later(start, commit):
     except (TypeError, ValueError): return False
 
 
-def first_version_errors(h, config, base, root):
-    """第一版已經結束，程式後來改過，所以不要求清單裡的程式和現在相同。改成確認：清單就是第一行寫的那個 commit 裡的那一份、那個 commit 在現在的歷史裡、
-    開始時間比它晚，而且預測、條件文字與這次用到的檔案（RTL 清單、ELF、資料、期望值、位址表、模擬器）都還是固定的那一份。"""
+def finished_version_errors(h, config, base, root):
+    """第一、二版已經結束，程式後來改過，所以不要求清單裡的程式和現在相同。改成確認：清單就是第一行寫的那個 commit 裡的那一份、那個 commit 在現在的歷史裡、
+    開始時間比它晚，而且預測、條件文字與這次用到的檔案（RTL 清單、ELF、資料、期望值、位址表、1 個 64x64 的模擬器）都還是固定的那一份。"""
     if e := other_places(): return e
-    f, commit, e = Path(root) / FROZEN[1], h.get("predictions_commit") or "-", []
-    if not f.exists(): return ["沒有 frozen.sha256"]
+    v = version_of(config); f, name, commit, e = Path(root) / FROZEN[v], Path(FROZEN[v]).name, h.get("predictions_commit") or "-", []
+    if not f.exists(): return [f"沒有 {name}"]
     git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True)
-    if h.get("frozen") != sha(f): e.append("第一行的 frozen.sha256 雜湊不符")
+    if h.get("frozen") != sha(f): e.append(f"第一行的 {name} 雜湊不符")
     if not re.fullmatch("[0-9a-f]{40}", commit) or git("merge-base", "--is-ancestor", commit, "HEAD").returncode: e.append("第一行的預測 commit 不在現在的歷史裡")
     else:
-        if git("show", f"{commit}:{FROZEN[1]}").stdout != f.read_bytes(): e.append("第一行的預測 commit 裡的 frozen.sha256 不是現在這一份")
+        if git("show", f"{commit}:{FROZEN[v]}").stdout != f.read_bytes(): e.append(f"第一行的預測 commit 裡的 {name} 不是現在這一份")
         if not later(h.get("start_utc"), git("show", "-s", "--format=%cI", commit).stdout.decode().strip()): e.append("開始時間早於預測的 commit，或第一行沒有開始時間")
-    return e + not_frozen(root, frozen_rows(root, 1), [PREDICTIONS[1], *SECTIONS[1], *SOURCES, *names_of(config, base).values(), *([sim_name(config)] if config_of(config)["harts"] == 1 else [])])
+    return e + not_frozen(root, frozen_rows(root, v), [PREDICTIONS[v], *SECTIONS[v], *SOURCES, *names_of(config, base).values(), *([sim_name(config)] if config_of(config)["harts"] == 1 else [])])
 
 
 def check_frozen_header(log, config, case, root=ROOT):
-    """64x64 的正式 log：第一行的預測 commit、固定清單的雜湊要對，開始時間要晚於那個 commit；RTL、ELF、資料、1 個 64x64 的模擬器都要是固定的那一份。
+    """64x64 的正式 log：第一行的預測 commit、固定清單的雜湊要對，開始時間要晚於那個 commit；RTL、ELF、資料、模擬器都要是固定的那一份（前兩版的 4 個 64x64 固定時還沒有編，清單裡沒有它的模擬器）。
     期望值與位址表也確認現在的檔案就是固定的，check_run() 用的就是它們。第一行缺欄位就是不符。"""
     h, v, base = log["header"], version_of(config), split_case(case)[0]
-    if v == 1: e = first_version_errors(h, config, base, root)
+    if v < NOW: e = finished_version_errors(h, config, base, root)
     else: commit, when, e = frozen_state(root); e = list(e)
     if e: return e
-    if v == 2 and (h.get("predictions_commit") != commit or h.get("frozen") != sha(Path(root) / FROZEN[2])): e.append("第一行的預測 commit 或 frozen2.sha256 的雜湊不符")
-    if v == 2 and not later(h.get("start_utc"), when): e.append("開始時間早於預測的 commit，或第一行沒有開始時間")
+    if v == NOW and (h.get("predictions_commit") != commit or h.get("frozen") != sha(Path(root) / FROZEN[v])): e.append(f"第一行的預測 commit 或 {Path(FROZEN[v]).name} 的雜湊不符")
+    if v == NOW and not later(h.get("start_utc"), when): e.append("開始時間早於預測的 commit，或第一行沒有開始時間")
     rows, names = frozen_rows(root, v), names_of(config, base)
     for what, k in (("RTL", "rtl"), ("ELF", "elf"), ("資料", "data")):
         if h.get(k) is None or rows.get(names[k]) != h[k]: e.append(f"{what} 和固定時不同")
-    if config_of(config)["harts"] == 1 and json.loads((Path(root) / sim_name(config)).read_text())["sim_sha256"] != h.get("sim"): e.append("模擬器和固定時不同")
+    if (v == NOW or config_of(config)["harts"] == 1) and json.loads((Path(root) / sim_name(config)).read_text())["sim_sha256"] != h.get("sim"): e.append("模擬器和固定時不同")
     return e
 
 
@@ -595,25 +632,38 @@ def model_of(pred, config, case, memory):
 
 
 def condition_of(config, case, memory):
-    """這一列用在 §3.6 的哪個通過條件；只列出的是空字串，§3.7 的對照也是。16x16 只有步驟 1 的條件，N = 256 的 16x16 沒有條件。"""
+    """這一列用在 §3.6 的哪個通過條件；只列出的是空字串，§3.7 的對照與 §3.9 的 AS 也是。16x16 只有步驟 1 的條件，N = 256 的 16x16 沒有條件。"""
     c, (base, active) = config_of(config), split_case(case)
-    if not c["dp"] or "_q12" in config or config in (*COMPARE, "quad16_dp_n256"): return ""
+    if not c["dp"] or "_q12" in config or config in COMPARE or c["dim"] == 16 and c["version"] > 1: return ""
     if c["dim"] == 16: return "step1" if (case, memory) == ("AI4", "m1_l50") or base in ("B", "C") and memory == "m2" or base.startswith("T_") else ""
     if base.startswith("T_"): return "1"
     if base == "A" and memory in ("m1_l50", "m2"): return "2" if active == 1 else "4"
     return {"B1": "3;6", "C1": "3;6", "B4": "5;6", "C4": "5;6", "D2": "5;7", "D1": "7"}.get(case, "") if memory == "m2" else ""
 
 
+def use(*places):
+    global W, RUNS, CANDIDATE
+    W, RUNS, CANDIDATE = places
+
+
+def check_runs(prefixes):
+    """依序檢查，結果的順序不變。數量多時分給 2 個行程（環境變數 P5B_JOBS 可以改），只為了快。"""
+    n = int(os.environ.get("P5B_JOBS", 2))
+    if n < 2 or len(prefixes) < 16: return [check_run(p) for p in prefixes]
+    with ProcessPoolExecutor(n, mp_context=multiprocessing.get_context("spawn"), initializer=use, initargs=(W, RUNS, CANDIDATE)) as pool: return list(pool.map(check_run, prefixes, chunksize=2))
+
+
 def scan(stage, root=None, config=""):
-    """一個階段的全部模擬（可以只看一個設定），依檔名排序。有原始輸出但沒有 .log 的（中途失敗）也要列出來。"""
-    d = Path(root or RUNS) / stage
-    stems = sorted({f.name.rsplit(".", 1)[0] for f in d.glob(f"{config}*") if f.suffix in (".log", ".rd", ".wr", ".stall", ".dram")}) if d.exists() else []
+    """一個階段的全部模擬（可以只看一個設定），依檔名排序；沒有指定目錄時，先是前兩版的，再接第三版的。有原始輸出但沒有 .log 的（中途失敗）也要列出來。"""
     out = []
-    for s in stems:
-        if config and split_stem(s)[0] != config: continue             # one64_dp 不可以連 one64_dp_n256 也算進來
-        r = check_run(d / s)
-        if r["meas"] and config_of(r["config"])["dim"] == 64: r["errors"] += check_frozen_header(read_log(d / f"{s}.log"), r["config"], r["case"])
-        out.append(r)
+    for top in [Path(root)] if root else [runs_of(config)] if config else [RUNS, RUNS.with_name("runs-v3")]:
+        d = top / stage
+        stems = sorted({f.name.rsplit(".", 1)[0] for f in d.glob(f"{config}*") if f.suffix in (".log", ".rd", ".wr", ".stall", ".dram")}) if d.exists() else []
+        stems = [s for s in stems if not config or split_stem(s)[0] == config]      # one64_dp 不可以連 one64_dp_n256 也算進來
+        for s, r in zip(stems, check_runs([d / s for s in stems])):
+            if not root and runs_of(r["config"]) != top: r["errors"].append(f"放錯目錄，{r['config']} 的結果要在 {runs_of(r['config']).name}/")
+            if r["meas"] and config_of(r["config"])["dim"] == 64: r["errors"] += check_frozen_header(read_log(d / f"{s}.log"), r["config"], r["case"])
+            out.append(r)
     return out
 
 
@@ -625,10 +675,11 @@ def functional_rows(results): return [{**{k: r[k] for k in (*KEY, "run", "log")}
 
 def measure_rows(results, pred, root=None):
     """measurements.csv 與 supply.csv 的內容。checker 不是 PASS 的列不寫 cycle 與頻寬。"""
-    d, rows, sup = Path(root or RUNS) / "measure", [], []
+    rows, sup = [], []
     runs = {}
     for r in results: runs.setdefault((r["config"], r["case"], r["memory"]), []).append(r)
     for (config, case, memory), rs in runs.items():
+        d = Path(root or runs_of(config)) / "measure"
         diff = [x for r in rs[1:] for x in same_output(d / stem(config, case, memory, rs[0]["run"]), d / stem(config, case, memory, r["run"]))]
         for r in rs:
             e = r["errors"] + ([f"重跑的 {'、'.join(sorted(set(diff)))} 和第一遍不同"] if diff else [])
@@ -670,15 +721,18 @@ TWICE = {"quad16_dp": (("T_32x32x32", "m1_l50"), ("AI4", "m2"), ("B4", "m2"), ("
          **{n["one"]: (("T_128x128x128", "m1_l50"),) for n in NAMES.values()}, **{n["dp"]: (("A4", "m2"), ("B4", "m2"), ("D2", "m2")) for n in NAMES.values()}}
 
 
-# 64x64 要先固定預測的點，兩版相同。單 port 的預測和雙 port 相同。最後是第二版只列出的對照
+# 64x64 要先固定預測的點，三版相同；第三版的 4 個陣列多一點只列出的 AS。單 port 的預測和雙 port 相同。最後是第二版只列出的對照
 POINTS_64 = {**{n["one"]: [(t, "m1_l50") for t in STEP4_T] + [("A1", m) for m in MEMORIES] + [("B1", "m2"), ("C1", "m2")] for n in NAMES.values()},
              **{n["dp"]: [("A4", m) for m in ("m1_l50", "m1_l100", "m2")] + [(a, "m2") for a in ("B4", "C4", "D2", "D1", "D0")] for n in NAMES.values()}, **{x: [("B1", "m2"), ("C1", "m2")] for x in COMPARE}}
+POINTS_64[NAMES[3]["dp"]].append(("AS", "m2"))
 STEP4_T_MORE = ("T_16x16x16", "T_32x32x32", "T_256x64x64", "T_64x256x64", "T_64x64x256", "T_1x256x256")      # §3.6：T 有任何一個沒過，就跑 P5a 的全部 9 個
 WORK_4 = ("B4", "C4", "D2")                                            # 單 port 與 Q = 12 要量的
 # 64x64 的功能測試，兩種記憶體各一次。全部 PASS 才可以量同一個設定（§3.6 步驟 5、§3.7）。單 port 只測要量的案例與 scratchpad 的內容
 FUNC_1 = ("ACHK1", "A1", "B1", "C1", *STEP4_T)
 ALL_4 = ("ACHK", "A4", "B4", "C4", "D2", "D1", "D0")
-FUNC_4 = {k: x for n in NAMES.values() for k, x in ((n["dp"], ALL_4), (n["sp"], ("ACHK", *WORK_4)), (n["dp"] + "_q12", ALL_4))}
+FUNC_4 = {k: x for n in NAMES.values() for k, x in ((n["dp"], ALL_4), (n["sp"], ("ACHK", *WORK_4)), (n["dp"] + "_q12", ALL_4)) if k in (*CONFIGS, *Q12)}
+FUNC_4[NAMES[3]["dp"]] += ("AS", "ASCHK")
+FUNC_16 = {"cha": ("B1", "B4", "AIW", "AIWCHK", "AS", "ASCHK", "AIS", "AISCHK"), "chb": ("B1", "B4", "AIW", "AIWCHK")}      # 4 個 16x16 的功能測試，只有新的位址。AS、AIS 兩種候選是同一份 ELF，只跑一次；choice() 會確認真的相同
 FUNC_MEMORIES = ("m1_l50", "m2")
 
 
@@ -710,7 +764,7 @@ def judge_64(rows, results, pred, v):
     ONE, DP = NAMES[v]["one"], NAMES[v]["dp"]; one, four, out, p5a = good_rows(rows, ONE), good_rows(rows, DP), [], p5a_reference(64)
     model = lambda c, conf=DP: int(pred[conf, c, "m2"]["model_cycles"])
     cyc = lambda g, c: int(g[c, "m2"]["cycles"]) if (c, "m2") in g else None
-    mine = [r for r in rows if r["config"] in NAMES[v].values()]
+    mine = [r for r in rows if r["config"] in NAMES[v].values() and split_case(r["case"])[0] not in SPREAD]      # AS 只列出，不屬於任何條件
     out.append(("0 功能：每次量測都通過檢查", f"{sum(r['checker'] == 'PASS' for r in mine)}/{len(mine)}", all(r["checker"] == "PASS" for r in mine) if mine else None))
     out += [("0 " + a, b, c) for conf in (ONE, DP) for x in TWICE[conf] for a, b, c in [repeat_row(rows, conf, *x)]]
     for t in (*STEP4_T, *(t for t in STEP4_T_MORE if any((r["config"], r["case"]) == (ONE, t) for r in rows))):
@@ -722,7 +776,7 @@ def judge_64(rows, results, pred, v):
             out.append((f"{n} {case} {m} 每個陣列至少 57.6 bytes/cycle", "、".join(str(s["bytes_per_cycle"]) for s in r["supply"]) if r else "沒有結果", all(map(supply_ok, r["supply"])) if r else None))
     def compare(n, g, conf, c):
         a = cyc(g, c)
-        out.append((f"{n} {c} 和模型相差 10% 以內", f"{a}，模型 {model(c, conf)}", cond3(a, model(c, conf)) if a else None))
+        out.append((f"{n} {c} 和模型相差 10% 以內", f"{a}，模型 {model(c, conf)}{'（第二版公開的值，D23）' if v == 3 and c[0] == 'B' else ''}", cond3(a, model(c, conf)) if a else None))
     supplied(2, ONE, "A1")
     for c in ("B1", "C1"): compare(3, one, ONE, c)
     supplied(4, DP, "A4")
@@ -749,24 +803,97 @@ def missing_points(rows, *configs):
     return [stem(conf, *x) for conf in configs for x in want[conf] if (conf, *x) not in have]
 
 
-def step4_errors(root=ROOT, v=2):
-    """這一版的步驟 4 通過才准編譯與執行 4 個 64x64，只列出的點也要有結果。由 log 重算，不看 CSV。"""
-    one, pred = NAMES[v]["one"], predictions(Path(root) / PREDICTIONS[v]); res = scan("measure", config=one); rows = measure_rows(res, pred)[0]
-    bad = [what for what, _, ok in judge_step4(rows, res, pred, v) if not ok] + [f"{x} 沒有可採計的結果" for x in missing_points(rows, one)]
-    return [f"步驟 4 還沒有通過，不可以量 4 個 64x64；沒過或沒有結果的有 {len(bad)} 條，例如「{bad[0]}」"] if bad else []
+def changed_errors(rows):
+    """第三版的 C、D、A、T 和第二版是同一份 ELF 與模擬器，cycle 數要完全相同（§3.9）。不同，或第二版沒有可以比的結果，都要停下來查。"""
+    e = []
+    for k in NAMES[3]:
+        new, old = (good_rows(rows, NAMES[v][k]) for v in (3, 2))
+        for (case, m), r in sorted(new.items()):
+            if split_case(case)[0] in MOVED: continue
+            if not (o := old.get((case, m))): e.append(f"{NAMES[3][k]} {case} {m}：第二版沒有可採計的結果，不能比")
+            elif bad := [f"{x} 是 {r.get(x)}，第二版 {o.get(x)}" for x in ("cycles", "cycles_rep3") if str(r.get(x)) != str(o.get(x))]: e.append(f"{NAMES[3][k]} {case} {m} 的 {'、'.join(bad)}")
+    return e
+
+
+def step3_errors(root=ROOT):
+    """§3.9 的步驟 3（1 個 64x64）通過才准做步驟 4，只列出的點也要有結果，C、A、T 的 cycle 數也要和第二版相同。由 log 重算，不看 CSV。"""
+    one, pred = NAMES[NOW]["one"], predictions(Path(root) / PREDICTIONS[NOW]); res = scan("measure", config=one); rows = measure_rows(res, pred)[0]
+    bad = [what for what, _, ok in judge_step4(rows, res, pred, NOW) if not ok] + [f"{x} 沒有可採計的結果" for x in missing_points(rows, one)] + changed_errors(rows + measure_rows(scan("measure", config=NAMES[2]["one"]), {})[0])
+    return [f"步驟 3 還沒有通過，不可以做步驟 4（4 個 64x64）；沒過或沒有結果的有 {len(bad)} 條，例如「{bad[0]}」"] if bad else []
+
+
+def func_ok(config, case, memory):
+    """這個案例的功能測試有沒有 PASS，由原始輸出重新檢查。第三版沒有改位址的案例，可以沿用第二版的功能測試，但那一次用的 RTL、ELF、資料、模擬器都要等於第三版現在要用的。"""
+    if not check_run(runs_of(config) / "func" / stem(config, case, memory, 1))["errors"]: return True
+    base, old = split_case(case)[0], rtl_of(config)
+    return version_of(config) == 3 and base not in MOVED and (runs_of(old) / "func" / f"{stem(old, case, memory, 1)}.log").exists() and not check_run(runs_of(old) / "func" / stem(old, case, memory, 1), expected_ids(config, base))["errors"]
 
 
 def func_errors(config):
-    """64x64 的功能測試（4 個陣列的含 attention 的 D2、D1、D0）全部 PASS，才准量同一個設定。由原始輸出重新檢查，不看 CSV。"""
-    todo = [stem(config, case, m, 1) for case in FUNC_4.get(config, FUNC_1) for m in FUNC_MEMORIES]
-    bad = [s for s in todo if check_run(runs_of(config) / "func" / s)["errors"]]
-    return [f"{config} 的功能測試還沒有全部 PASS，不可以量；沒過或沒有結果的有 {len(bad)}/{len(todo)} 個，例如 {bad[0]}"] if bad else []
+    """64x64 的功能測試（4 個陣列的含 attention 的 D2、D1、D0）全部 PASS，才准量同一個設定。不看 CSV。"""
+    todo = [(case, m) for case in FUNC_4.get(config, FUNC_1) for m in FUNC_MEMORIES]; bad = [stem(config, *x, 1) for x in todo if not func_ok(config, *x)]
+    return [f"{config} 的功能測試還沒有全部 PASS，不可以量；沒過、沒有結果或不能沿用第二版的有 {len(bad)}/{len(todo)} 個，例如 {bad[0]}"] if bad else []
 
 
-def q6_errors(v=2):
-    """Q = 12 要和 Q = 6 比，所以 Q = 6 的 B4、C4、D2 要先有可採計的結果。結果有沒有通過條件不影響。"""
-    dp = NAMES[v]["dp"]; g = good_rows(measure_rows(scan("measure", config=dp), {})[0], dp); bad = [x for x in WORK_4 if (x, "m2") not in g]
-    return [f"Q = 6 的 {'、'.join(bad)} 還沒有可採計的結果，不可以編譯或執行 Q = 12 的 4 個 64x64"] if bad else []
+# ---------- 選候選甲或乙（§3.9） ----------
+STARTS = ("rtl1", "rtl2", "rtl3")      # 找原因的模型用 RTL 量到的三組開始時間，選擇時取中位數；cause_model.csv 裡其他名稱的只列出
+def pick_candidate(pairs):
+    """pairs：[(甲的 B4, 乙的 B4)]，找原因的模型一對、4 個 16x16 的 RTL 一對。乙在兩對都不比甲慢超過 2%（剛好 2% 算可以）就用乙，否則用甲。"""
+    return "chb" if all(b * 100 <= a * 102 for a, b in pairs) else "cha"
+
+
+def cause_rows(root=ROOT):
+    """cause_model.csv → {(候選, 案例): {開始時間: cycles}}。少了任何一點、少了 STARTS 的任何一組、甲與乙的開始時間不同，都停止。"""
+    f = Path(root) / CAUSE; out = {}
+    if not f.exists(): raise ValueError(f"沒有 {f.name}")
+    for r in read_csv(f):
+        if set(r) != {"candidate", "case", "start", "cycles"} or (r["candidate"], r["case"]) not in {(x, y) for x in CANDIDATES for y in ("B1", "B4")} or not re.fullmatch(r"[1-9]\d*", r["cycles"] or ""): raise ValueError(f"{f.name} 有不合格式的列：{r}")
+        if r["start"] in out.setdefault((r["candidate"], r["case"]), {}): raise ValueError(f"{f.name} 的 {r['candidate']} {r['case']} {r['start']} 重複")
+        out[r["candidate"], r["case"]][r["start"]] = int(r["cycles"])
+    for case in ("B1", "B4"):
+        a, b = (out.get((x, case), {}) for x in CANDIDATES)
+        if not set(STARTS) <= set(a) or set(a) != set(b): raise ValueError(f"{f.name} 的 {case}：兩種候選要有相同的開始時間，而且要有 {'、'.join(STARTS)}")
+    return out
+
+
+NEGATIVE = {**{x: f"4 個 16x16，第三版 {x}：" for x in CANDIDATES}, "one64": "1 個 64x64，第三版：", "quad64": "4 個 64x64，第三版："}      # negative_tests.csv 裡第三版各部分的開頭
+
+
+def negative_errors(part, root=ROOT):
+    """§3.9 步驟 1、4 的 negative test 做完了沒有：5 個植入錯誤與 2 個改過的期望值都判 FAIL，2 個對照都 PASS。"""
+    f = Path(root) / RTL_MULTI / "negative_tests.csv"; mine = [r for r in read_csv(f) if r["injected"].removeprefix("（對照組）").startswith(NEGATIVE[part])] if f.exists() else []
+    good = Counter(r["expected"] for r in mine) == Counter(FAIL=7, PASS=2) and all(r["as_expected"] == "yes" and r["checker"] == r["expected"] for r in mine)
+    return [] if good else [f"「{NEGATIVE[part]}」的 negative test 還沒有做完，或有不符預期的（negative_tests.csv 有 {len(mine)} 列）"]
+
+
+def cause_middle(cause, ch, case):
+    """找原因的模型，三組開始時間（STARTS）的中位數。"""
+    return sorted(cause[ch, case][s] for s in STARTS)[1]
+
+
+def choice(root=ROOT):
+    """回傳 (要印的行, 錯誤清單)。錯誤：步驟 1 還沒有做完、有沒過的，或 CANDIDATE 不是照規則該選的。"""
+    lines, e, small = [], [], {x: f"quad16_dp_n256_{x}" for x in CANDIDATES}
+    try: cause = cause_rows(root)
+    except ValueError as x: cause, e = {}, [str(x)]
+    for x, conf in small.items():
+        if bad := [stem(conf, case, m, 1) for case in FUNC_16[x] for m in FUNC_MEMORIES if check_run(runs_of(conf) / "func" / stem(conf, case, m, 1))["errors"]]: e.append(f"{conf} 的功能測試還沒有全部 PASS：{len(bad)}/{len(FUNC_16[x]) * len(FUNC_MEMORIES)} 個，例如 {bad[0]}")
+    rows = [r for conf in small.values() for r in measure_rows(scan("measure", config=conf), {})[0]]; got = {x: good_rows(rows, conf).get(("B4", "m2")) for x, conf in small.items()}
+    if lost := [conf for x, conf in small.items() if not got[x]]: e.append(f"{'、'.join(lost)} 的 B4（m2）沒有可採計的結果")
+    pairs = ([("找原因的模型，三組開始時間的中位數", *(cause_middle(cause, x, "B4") for x in CANDIDATES))] if cause else []) + ([] if lost else [("4 個 16x16 的 RTL，HBM2", *(int(got[x]["cycles"]) for x in CANDIDATES))])
+    lines += [f"B4，{what}：甲 {a}，乙 {b}，乙慢 {(b / a - 1) * 100:+.2f}%（上限 2%）" for what, a, b in pairs]
+    lines += [f"只列出：找原因的模型，{case}，開始時間 {s}：甲 {a}，乙 {cause['chb', case][s]}" for case in ("B1", "B4") for s, a in cause.get(("cha", case), {}).items()]
+    same = lambda *f: all(x.exists() for x in f) and len(set(map(sha, f))) == 1
+    if bad := [x for x in FUNC_16["cha"] if x not in FUNC_16["chb"] and not same(*(files_of(conf, x)["elf"] for conf in small.values()))]: e.append(f"兩種候選的 {'、'.join(bad)} 不是同一份 ELF，不能只測一種")
+    if not e:
+        want = pick_candidate([x[1:] for x in pairs]); lines.append(f"照 §3.9 的規則該選 {want}")
+        if CANDIDATE != want: e.append(f"check.py 的 CANDIDATE 是 {CANDIDATE}，照規則該是 {want}")
+        e += negative_errors(want, root)
+    return lines, e
+
+
+@lru_cache(None)
+def choice_errors(root=ROOT): return [f"§3.9 的步驟 1 還沒有通過：{'；'.join(e)}"] if (e := choice(root)[1]) else []
 
 
 def is_64(r, v): return config_of(r["config"])["dim"] == 64 and version_of(r["config"]) == v      # 這一版的 64x64，含只列出的對照
@@ -780,6 +907,9 @@ def listed_64(rows, results, v):
         if is_64(r, v) and r["run"] == 1 and not r["errors"] and r["max_read_latency"]:
             out.append(f"讀取延遲最大值 {name(r)}：{r['max_read_latency']} cycles" + (f"，超過 {LONG_READ}，先查 TLToAXI4 是不是讀取回覆一直輪不到（README「修正後的限制」）" if r["max_read_latency"] > LONG_READ else ""))
     dp, sp = good_rows(rows, NAMES[v]["dp"]), good_rows(rows, NAMES[v]["sp"])
+    for r in results:
+        if (r["config"], r["case"]) == (NAMES[v]["dp"], "AS") and not r["errors"]: out.append(f"AS（§3.9 的 A4S，每 64 bytes 交錯）{r['memory']} 每個陣列 {'、'.join(str(s['bytes_per_cycle']) for s in r['supply'])} bytes/cycle；只列出，不是條件 4")
+        if v == 3 and is_64(r, 3) and r.get("start_spread") and r["active_arrays"] == 4 and not r["errors"]: out.append(f"4 個陣列開始的時間最多差 {name(r)}（第 {r['run']} 遍）：三次重複是 {'、'.join(map(str, r['start_spread']))} cycles")
     for k in ((c, "m2") for c in WORK_4):
         if k in dp: out.append(f"{k[0]} 換一次運算的代價 {dp[k]['switch_cycles']} cycles、陣列閒置 {dp[k]['idle_cycles']} cycles、為了照 ID 順序多等 {dp[k]['id_order_cycles']} cycles（16 個通道合計）")
         if k in dp and k in sp: out.append(f"{k[0]} 單 port 比雙 port 慢 {(int(sp[k]['cycles']) / int(dp[k]['cycles']) - 1) * 100:.1f}%；bank 要讀但被寫入擋住：單 port {sp[k]['bank_stall_cycles']}、雙 port {dp[k]['bank_stall_cycles']} cycles")
@@ -809,6 +939,41 @@ def conclusion(rows, results, pred, over, v):
     if x := pick(every, "234567", False): return "not_met", f"沒有達到：{text(x)}沒過，{ratio}（{'超過' if dp['result'] == 'ask_user' else '不超過'} 1.10）。寫明差多少與原因，照 §3.6「沒過時怎麼辦」處理{'；數字交給使用者重新決定' if dp['result'] == 'ask_user' else ''}"
     if dp["result"] == "ask_user": return "ask_user", f"各項都在容許範圍內，但合起來比 1 個 128x128 慢超過 10%（{ratio}），由使用者決定"
     return "keep", f"在這些工作上，用雙 port scratchpad{'、N = 256、輸入每列多留 64 bytes ' if v == 2 else ' '}的 4 個 64x64 達到模型假設的資料供應，cycle 數和模型相差 10% 以內；{ratio}，D18 維持"
+
+
+LIMITS_3 = "decode 的比較對象是第二版公開的模型值（D23）。4 個陣列在量測時幾乎同時開始，這個結果不涵蓋開始時間差很多的情況"
+
+
+def conclusion3(rows, results, pred, over):
+    """§3.9「結論怎麼寫」的那張表，回傳（代號, 該寫的結論）。三種結論是 keep_except_a4、not_met、ask_user，其餘是還沒有做完或要先查。條件 4 用連續存放的 A4，AS 不參與。"""
+    n, four, every = NAMES[3], judge_step4(rows, results, pred, 3), judge_64(rows, results, pred, 3)
+    pick = lambda v, n, bad: [w for w, _, ok in v if w[0] in n and ok is bad]
+    text = lambda v: "、".join(f"「{w}」" for w in v)
+    if x := changed_errors(rows): return "check_first", f"停下來查，沒有結論：和第二版同一份程式與模擬器，cycle 數卻不能確認相同，共 {len(x)} 點，例如 {x[0]}"
+    if x := pick(four, "01", False): return "no_result", f"沒有結論，先修：{text(x)}沒有通過。不做步驟 4"
+    if x := pick(four, "0123", None) or missing_points(rows, n["one"]): return "incomplete", f"步驟 3 還沒有做完，沒有結果的是{text(x)}"
+    stop = "停下來，由使用者決定要不要改硬體，不再改軟體重試"
+    if x := pick(four, "23", False): return "not_met", f"沒有達到：步驟 3 的{text(x)}沒過，不做步驟 4。{stop}"
+    if not any(r["config"] in (n["dp"], n["sp"]) for r in rows): return "step4", "步驟 3 通過，可以做步驟 4"
+    if x := pick(every, "01", False): return "no_result", f"沒有結論，先修：{text(x)}沒有通過"
+    dp = next((o for o in over if o["scratchpad"] == "dp"), None)
+    if (x := pick(every, "01234567", None) or missing_points(rows, n["dp"], n["sp"])) or not dp: return "incomplete", f"步驟 4 還沒有做完，沒有結果的是{text(x) or '換算的整體時間'}"
+    ratio, failed = f"換算的比值 {dp['ratio_after']}", pick(every, "234567", False); a4 = [w for w in failed if w.startswith("4 A4 m2 ")]
+    if x := [w for w in failed if w not in a4]: return "not_met", f"沒有達到：{text(failed)}沒過，{ratio}（{'超過' if dp['result'] == 'ask_user' else '不超過'} 1.10）。{stop}{'；數字交給使用者重新決定' if dp['result'] == 'ask_user' else ''}。{LIMITS_3}"
+    if not a4: return "check_first", "停下來查，沒有結論：A4（HBM2）和第二版是同一份程式與模擬器，第二版沒過，這次卻通過"
+    if dp["result"] == "ask_user": return "ask_user", f"除了{text(a4)}以外都在容許範圍內，但合起來比 1 個 128x128 慢超過 10%（{ratio}），由使用者重新決定。{LIMITS_3}"
+    return "keep_except_a4", f"decode、prefill、attention 的 cycle 數和模型相差 10% 以內，前提是 decode 的資料照這種方式放；4 個陣列各自讀連續存放的資料時，供應沒有達到（{text(a4)}沒過）；{ratio}，D18 維持。{LIMITS_3}"
+
+
+def listed_3(rows, cause, pred):
+    """第三版另外列出、不判斷的：和第二版相同的點數，以及找原因的模型、原本的 ONNXim 用新位址，對 B1、B4 的預測和量到的差。cause：cause_rows() 的結果。"""
+    new = [(NAMES[3][k], x) for k in NAMES[3] for x in good_rows(rows, NAMES[3][k]) if split_case(x[0])[0] not in MOVED]; e = changed_errors(rows)
+    out = [f"C、D、A、T 的 cycle 數和第二版{'不能確認相同' if e else '完全相同'}（{len(new)} 點）", *e]
+    for k, case in (("one", "B1"), ("dp", "B4")):
+        r, p = good_rows(rows, NAMES[3][k]).get((case, "m2")), cause.get((CANDIDATE, case), {})
+        out.append(f"找原因的模型預測 {case}：" + ("、".join(f"開始時間 {s} 是 {x}" + (f"（量到的 {int(r['cycles'])}，差 {(int(r['cycles']) / x - 1) * 100:+.2f}%）" if r else "") for s, x in p.items()) or "沒有") + ("" if r else "；沒有可採計的量測結果"))
+        x = pred.get((NAMES[3][k], case, "m2"), {}); out.append(f"原本的 ONNXim 用新位址預測 {case}：{x.get(LISTED[0]) or '沒有'}" + (f"（量到的差 {(int(r['cycles']) / int(x[LISTED[0]]) - 1) * 100:+.2f}%）" if r and x.get(LISTED[0]) else "") + f"；原本的通道雜湊是 {x.get(LISTED[1]) or '沒有'}。只列出，比較對象是 {x.get('model_cycles')}")
+    return out
 
 
 # ---------- Q = 12（D19） ----------
@@ -873,12 +1038,14 @@ def overall_rows(rows, pred, v):
 
 
 # ---------- 命令 ----------
+OVERALL = {2: "overall.csv", 3: "overall3.csv"}
 def tables():
-    """由 log 重算全部的表 → {檔名: (列, 欄位)}，以及 judge 要用的原始結果。第一版沒有量 4 個 64x64，所以換算的整體時間只有第二版的。"""
+    """由 log 重算全部的表 → {檔名: (列, 欄位)}，以及 judge 要用的原始結果。第一版沒有量 4 個 64x64，所以沒有換算的整體時間；第二、三版各一個檔。"""
     func, meas, pred = scan("func"), scan("measure"), predictions()
     rows, sup = measure_rows(meas, pred)
     t = {"functional.csv": (functional_rows(func), FUNC), "measurements.csv": (rows, MEAS), "supply.csv": (sup, SUPP)}
-    if o := overall_rows(rows, pred, 2): t["overall.csv"] = (o, OVER)
+    for v, name in OVERALL.items():
+        if o := overall_rows(rows, pred, v): t[name] = (o, OVER)
     return t, meas, pred
 
 
@@ -909,12 +1076,13 @@ def compare(a, b):
 
 def judge_version(v, rows, meas, pred, over):
     """印出一版 64x64 的每一條判斷、只列出的數字與結論。回傳有沒有通過。"""
-    name = {1: "第一版（N = 128，A 連續存放）", 2: "第二版（N = 256，B、C 的 A 每列多留 64 bytes）"}[v]
-    print(f"{name}步驟 4（1 個 64x64）："); ok = show(judge_step4(rows, meas, pred, v))
-    if any(r["config"] in (NAMES[v]["dp"], NAMES[v]["sp"]) for r in rows): print(f"{name}步驟 4、5 合起來："); ok &= show(judge_64(rows, meas, pred, v))
-    print("只列出，不判斷："); print("\n".join([*listed_64(rows, meas, v), *(compare_table(rows) if v == 2 else [])]))
+    name = {1: "第一版（N = 128，A 連續存放）", 2: "第二版（N = 256，B、C 的 A 每列多留 64 bytes）", 3: "第三版（N = 256，decode 的資料分用記憶體通道）"}[v]; s = 3 if v == 3 else 4      # §3.9 把 1 個、4 個 64x64 叫做步驟 3、4
+    print(f"{name}步驟 {s}（1 個 64x64）："); ok = show(judge_step4(rows, meas, pred, v))
+    if any(r["config"] in (NAMES[v]["dp"], NAMES[v]["sp"]) for r in rows): print(f"{name}步驟 {s}、{s + 1} 合起來："); ok &= show(judge_64(rows, meas, pred, v))
+    print("只列出，不判斷："); print("\n".join([*listed_64(rows, meas, v), *(compare_table(rows) if v == 2 else listed_3(rows, cause_rows(), pred) if v == 3 else [])]))
     for o in over: print(f"換算成整體時間，{o['scratchpad']}{'（只列出）' if o['scratchpad'] == 'sp' else ''}：和步驟 0 的 1 個 128x128 比，由 {o['ratio_before']} 變成 {o['ratio_after']} → {o['result']}；分母改用 D18 的 cycle 數（只列出），由 {o['ratio_before_d18']} 變成 {o['ratio_after_d18']}")
-    code, note = conclusion(rows, meas, pred, over, v); print(f"{name}結論（{code}）：{note}"); return ok and code in ("keep", "step5")
+    code, note = conclusion3(rows, meas, pred, over) if v == 3 else conclusion(rows, meas, pred, over, v); print(f"{name}結論（{code}）：{note}")
+    return code in ("keep_except_a4", "step4") if v == 3 else ok and code in ("keep", "step5")      # 第三版預期條件 4 的 A4 沒過
 
 
 def main(a):
@@ -939,10 +1107,13 @@ def main(a):
         if any(config_of(r["config"])["dim"] == 16 and version_of(r["config"]) == 1 for r in rows):
             print("步驟 1（4 個 16x16）："); ok &= show(judge_step1(rows, meas, {c: json.loads(files_of("quad16_dp", c)["layout"].read_text()) for c in "BC"}))
         for v in NAMES:
-            if any(is_64(r, v) for r in rows): done = judge_version(v, rows, meas, pred, t.get("overall.csv", ([], 0))[0] if v == 2 else []); ok = done if v == 2 else ok and done      # 有第二版的結果時，結束碼只看第二版
-        # 第一版 B1 沒過不影響結束碼，但第一版的 log 要一直可以採計；預測或條件文字被改到時這裡會發現
-        if bad := [r for r in rows if is_64(r, 1) and r["checker"] != "PASS"]: print(f"FAIL：第一版的 64x64 有 {len(bad)} 個 log 不採計，例如 {bad[0]['config']} {bad[0]['case']}：{bad[0]['checker']}"); ok = False
+            if any(is_64(r, v) for r in rows): done = judge_version(v, rows, meas, pred, t.get(OVERALL.get(v), ([], 0))[0]); ok = done if v > 1 else ok and done      # 結束碼只看有結果的最新一版
+        # 前兩版沒過不影響結束碼，但它們的 log 要一直可以採計；預測或條件文字被改到時這裡會發現
+        for v, name in ((1, "第一版"), (2, "第二版")):
+            if bad := [r for r in rows if is_64(r, v) and r["checker"] != "PASS"]: print(f"FAIL：{name}的 64x64 有 {len(bad)} 個 log 不採計，例如 {bad[0]['config']} {bad[0]['case']}：{bad[0]['checker']}"); ok = False
         return ok
+    if a == ["choice"]:
+        lines, e = choice(); print("\n".join([*lines, *e])); print("PASS" if not e else "FAIL"); return not e
     if a == ["q12"]:
         rows = q12_table(measure_rows(scan("measure"), predictions())[0]); write_csv(HERE / "q12.csv", rows, Q12_FIELDS); print(f"q12.csv：{len(rows)} 列")
         print("\n".join(f"{r['config']} {r['case']} {r['memory']} {r['stage']}：{r['checker']}" for r in rows if r["checker"] != "PASS")); return bool(rows) and show(judge_q12(rows))

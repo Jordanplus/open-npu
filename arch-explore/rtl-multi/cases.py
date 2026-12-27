@@ -8,6 +8,8 @@
   cases.py selftest             檢查規則的測試：不合規則的切塊、會溢位的資料都要被擋下
 組：q16 是 4 個 16x16（步驟 1 的縮小版），o64、q64 是 1 個、4 個 64x64（正式版）。形狀見 project-plan.md §3.6「工作負載」。
 名稱加 _pad 的三組只有 B、C：輸入矩陣 A 每列多留 64 bytes（§3.7），其餘和沒有 _pad 的相同。
+名稱加 _cha、_chb 的是第三版的兩種排法（§3.9）：B 的內容和 _pad 相同，weight 每列隔 1,024 bytes，4 個陣列錯開記憶體通道。另有只載入的 AS、ASCHK（4 個陣列每 64 bytes 交錯，各用 4 個通道）；
+  16x16 再加 int32 載入的 AIS、AISCHK（同 AS）與 AIW、AIWCHK（照 64x64 的 weight 排，一列 7 個 mvin）。
 環境變數 P5B_CASES_DIR、P5B_ELF_DIR 可以把產物改放別處。
 """
 import hashlib, json, os, re, subprocess, sys
@@ -24,17 +26,21 @@ up = lambda a, b: -(-a // b)
 
 GROUPS = {"q16": (16, 4), "o64": (64, 1), "q64": (64, 4)}        # 陣列邊長、陣列數
 GROUPS.update({f"{g}_pad": x for g, x in GROUPS.items()})
+GROUPS.update({f"{g}_{s}": GROUPS[g] for s in ("cha", "chb") for g in ("q16", "o64", "q64")})
+scheme = lambda group: group[-1] if group[-4:-1] == "_ch" else ""      # 第三版的排法：a、b；其他組是空的
+ROUND, SHIFT, BANKS = 16 * LINE, 24 * 1024, 256 * 1024       # 通道是位址 [9:6]，隔 1,024 bytes 回到同一個通道；各段再錯開 24 KiB，換到別的 bank；256 KiB 是通道與 bank 的一輪
 PAD = 64                                     # _pad 的組：A 每列之後多留幾個 bytes。填 0xA5，不會被讀
 MATMUL = {16: {"B": ((8, 1024, 128), (8, 64, 128)), "C": ((32, 640, 128), (32, 128, 64))},        # (M, K, N)、切塊
           64: {"B": ((32, 4096, 448), (32, 256, 448)), "C": ((128, 2560, 512), (128, 512, 256))}}
 ATTENTION = {16: (4, 64, 256, 128), 64: (4, 128, 1024, 512)}     # query 列數、head 寬、context、context 每塊
-MVINS = {"A": 256, "AI": 1024, "ACHK": 256, "AICHK": 1024}       # 每個 mvin 是 D 列 x 64 bytes
+MVINS = {"A": 256, "AI": 1024, "ACHK": 256, "AICHK": 1024, "AS": 256, "ASCHK": 256, "AIS": 1024, "AISCHK": 1024, "AIW": 1008, "AIWCHK": 1008}       # 每個 mvin 是 D 列 x 64 bytes
 T1 = {16: ((16, 16, 16), (32, 32, 32), (64, 64, 64), (64, 256, 64)), 64: ((64, 64, 64), (128, 128, 128), (128, 1024, 64))}
 
 
 def names(group):
     dim, harts = GROUPS[group]
     if group.endswith("_pad"): return ["B", "C"]
+    if scheme(group): return ["B"] + (["AS", "ASCHK"] + (["AIS", "AISCHK", "AIW", "AIWCHK"] if dim == 16 else []) if harts == 4 else [])
     return ["A", "ACHK", "B", "C"] + (["AI", "AICHK"] if dim == 16 else []) + (["D2", "D1", "D0"] if harts == 4 else []) \
         + (["T_" + "x".join(map(str, s)) for s in T1[dim]] if group != "q64" else [])
 
@@ -102,14 +108,22 @@ class Layout:
         raw = content.tobytes()
         t = dict(name=name, array=array, role=role, off=DATA + self.next, bytes=len(raw), stride=stride)
         self.tensors.append(t); self.bytes[name] = raw
-        self.next += len(raw); self.next += 256 - self.next % 256
+        self.skip(len(raw))
+        return t
+
+    def skip(self, size): self.next += size; self.next += 256 - self.next % 256
+
+    def spread(self, name, array, role, content, stride, off):
+        """一列一列分開放，中間留給別的陣列或空著：從 off 開始，每列 width bytes，相鄰兩列隔 stride。tensor 的 bytes 是第一個到最後一個 byte 的距離。"""
+        rows, width = content.shape; t = dict(name=name, array=array, role=role, off=DATA + off, bytes=(rows - 1) * stride + width, stride=stride, width=width)
+        self.tensors.append(t); self.bytes[name] = content.tobytes()
         return t
 
     def __getitem__(self, name): return next(t for t in self.tensors if t["name"] == name)
 
 
 def piece(t, off=0, size=None, times=1): return dict(off=t["off"] + off, bytes=t["bytes"] if size is None else size, times=times)
-def rows_of(t, width, times=1): return dict(off=t["off"], bytes=t["bytes"] // t["stride"] * width, times=times, rows=t["bytes"] // t["stride"], stride=t["stride"])      # 每列只讀前面 width bytes；bytes 只算真的讀的
+def rows_of(t, width, times=1): return dict(off=t["off"], bytes=up(t["bytes"], t["stride"]) * width, times=times, rows=up(t["bytes"], t["stride"]), stride=t["stride"])      # 每列只讀前面 width bytes；bytes 只算真的讀的
 def spans(r):
     """一筆讀取是哪幾段連續的位址：[(起點, bytes)]。有 rows 的一列一段，相鄰兩列隔 stride。"""
     n = r.get("rows", 1); return [(r["off"] + i * r.get("stride", 0), r["bytes"] // n) for i in range(n)]
@@ -118,22 +132,32 @@ def written(t, off=0, size=None, after=False):
     return dict(off=t["off"] + off, bytes=size, rows=size // t["stride"], stride=t["stride"], after_end=after)      # bytes 是全部，每列剛好寫滿 stride
 
 
+def weight_at(ch, h, size):
+    """第三版：第 h 個陣列的 weight 相對於資料區開頭的位置，size 是一段的 bytes。一列放在 8 個通道的位置裡，陣列之間錯開 4 個通道。a：一個陣列一段；b：陣列 0、2 共用第一段，1、3 共用第二段，剛好填進對方空著的一半。"""
+    return (h if ch == "a" else h % 2) * (up(size, BANKS) * BANKS + SHIFT) + 4 * LINE * h
+
+
 def c_array(name, tensors): return f"static const uint32_t {name}[] = {{{', '.join(hex(t['off'] - DATA) for t in tensors)}}};\n"
 
 
 # ---------- 各種案例。回傳 (Layout, 每個陣列的讀, 寫, layout.json 的其他欄位, 標頭檔的內容, 最後一塊輸出) ----------
-def load_case(case, dim, harts):
+def load_case(case, dim, harts, ch=""):
     acc, whole = case.startswith("AI"), case.endswith("CHK")
     n, L = MVINS[case] * dim * LINE, Layout()
     if acc and dim != 16: raise ValueError("int32 一列只有在 16x16 時是 64 bytes")
     full = dim * dim * (64 if acc else 128)                      # accumulator 或 scratchpad 的 bytes
-    src = [data(case[:2].rstrip("C"), dim, h, shape=(n // LINE, LINE)) for h in range(harts)]
-    I = [L.add(f"IN{h}", h, "load", src[h], LINE) for h in range(harts)]
+    src = [data(case[:2].rstrip("CS"), dim, h, shape=(n // LINE, LINE)) for h in range(harts)]
+    if ch:                                                       # AS、AIS：一列 1 個 mvin，4 個陣列交錯；AIW：一列 7 個 mvin，位置同 64x64 的 weight
+        across, stride = (7, ROUND) if case.startswith("AIW") else (1, harts * LINE)
+        rows = [x.reshape(-1, across, dim, LINE).swapaxes(1, 2).reshape(-1, across * LINE) for x in src]
+        I = [L.spread(f"IN{h}", h, "load", rows[h], stride, weight_at(ch, h, len(rows[h]) * stride) if across > 1 else h * LINE) for h in range(harts)]
+        L.skip(max(t["off"] + t["bytes"] for t in I) - DATA)
+    else: I = [L.add(f"IN{h}", h, "load", src[h], LINE) for h in range(harts)]
     O = [L.add(f"O{h}", h, "out", src[h] if whole else src[h][-full // LINE:], LINE) for h in range(harts)]
     width = 4 * dim if acc else dim                              # 一列幾個 bytes
     info = dict(shape=None, tiles=None, array_min_cycles=0, dma_min_cycles=up(n, LINE), dma_min_cycles_rows=n // width)
-    head = f"#define CASE_KIND 'A'\n#define MVINS {MVINS[case]}\n#define BLOCKS MVINS\n#define TO_ACC {int(acc)}\n#define CHECK_ALL {int(whole)}\n" + c_array("IN", I) + c_array("OUT", O)
-    return L, [[piece(t)] for t in I], [[written(t, after=not whole)] for t in O], info, head, None
+    head = f"#define CASE_KIND 'A'\n#define MVINS {MVINS[case]}\n#define BLOCKS MVINS\n#define TO_ACC {int(acc)}\n#define CHECK_ALL {int(whole)}\n" + (f"#define IN_STRIDE {stride}\n#define IN_COLS {across}\n" if ch else "") + c_array("IN", I) + c_array("OUT", O)
+    return L, [[rows_of(t, t["width"]) if ch else piece(t)] for t in I], [[written(t, after=not whole)] for t in O], info, head, None
 
 
 def array_min(shape, tile, dim):
@@ -142,23 +166,31 @@ def array_min(shape, tile, dim):
     return sum(up(min(tile[0], M - m), dim) for m in range(0, M, tile[0])) * up(K, dim) * up(N, dim) * dim
 
 
-def matmul_case(case, dim, harts, pad=0):
-    """pad：A 每列之後多留幾個 bytes。A 的 tensor 連最後一列後面的也算在內。"""
+def matmul_case(case, dim, harts, pad=0, ch=""):
+    """pad：A 每列之後多留幾個 bytes。A 的 tensor 連最後一列後面的也算在內。ch：第三版的排法；1 個陣列時用 4 個陣列裡陣列 0 的位址，所以別的陣列的位置也要空出來。"""
     (M, K, N), tile = MATMUL[dim][case]; TM, TK, TN = tile
     check_tile(tile, dim); assert TM == M and K % TK == 0 and N % TN == 0 and TK % LINE == 0 and TN % LINE == 0
     A = [data(case, dim, "A", h, shape=(M, K)) for h in range(harts)]
     W = [data(case, dim, "W", h, shape=(K, N)) for h in range(harts)]
     L = Layout()
     packed = lambda w: np.concatenate([w[k:k + TK, n:n + TN].ravel() for n in range(0, N, TN) for k in range(0, K, TK)])      # 依切塊連續存放，先切 N 再切 K
-    tw = [L.add(f"W{h}", h, "weight", packed(W[h]), TN) for h in range(harts)]
-    ta = [L.add(f"A{h}", h, "act", np.pad(A[h], ((0, 0), (0, pad)), constant_values=0xA5 - 256), K + pad) for h in range(harts)]
+    if ch:
+        rows, at = K * N // TN, [weight_at(ch, h, K * N // TN * ROUND) for h in range(USERS)]
+        tw = [L.spread(f"W{h}", h, "weight", packed(W[h]).reshape(rows, TN), ROUND, at[h]) for h in range(harts)]
+        first, step = up(max(at) + rows * ROUND, ROUND) * ROUND, up(M * (K + pad), ROUND) * ROUND + 4 * LINE      # A 也錯開 4 個通道
+    else: tw = [L.add(f"W{h}", h, "weight", packed(W[h]), TN) for h in range(harts)]
+    ta = []
+    for h in range(USERS if ch else harts):
+        if ch: L.next = first + h * step
+        if h < harts: ta.append(L.add(f"A{h}", h, "act", np.pad(A[h], ((0, 0), (0, pad)), constant_values=0xA5 - 256), K + pad))
+        else: L.skip(M * (K + pad))
     O, scale = zip(*(scaled(matmul(A[h], W[h], dim), SIGMA ** 2 * K ** 0.5) for h in range(harts)))
     to = [L.add(f"O{h}", h, "out", O[h], N) for h in range(harts)]
-    reads = [[rows_of(ta[h], K, N // TN) if pad else piece(ta[h], times=N // TN), piece(tw[h])] for h in range(harts)]
+    reads = [[rows_of(ta[h], K, N // TN) if pad else piece(ta[h], times=N // TN), rows_of(tw[h], TN) if ch else piece(tw[h])] for h in range(harts)]
     info = dict(shape=[M, K, N], tiles=[list(tile)], array_min_cycles=array_min((M, K, N), tile, dim),
-                onnxim={f"h{h}": {"100": ta[h]["off"], "101": tw[h]["off"], "200": to[h]["off"], **({"100_stride": K + pad} if pad else {})} for h in range(harts)})
+                onnxim={f"h{h}": {"100": ta[h]["off"], "101": tw[h]["off"], "200": to[h]["off"], **({"100_stride": K + pad} if pad else {}), **({"101_stride": ROUND} if ch else {})} for h in range(harts)})
     head = "#define CASE_KIND 'B'\n" + "".join(f"#define {k} {v}\n" for k, v in dict(M=M, K=K, N=N, TK=TK, TN=TN, BLOCKS=(K // TK) * (N // TN), SCALE=f"{scale[0]!r}f").items()) \
-        + (f"#define A_STRIDE {K + pad}\n" if pad else "") + c_array("ACT", ta) + c_array("WEIGHT", tw) + c_array("OUT", to)
+        + (f"#define A_STRIDE {K + pad}\n" if pad else "") + (f"#define W_STRIDE {ROUND}\n" if ch else "") + c_array("ACT", ta) + c_array("WEIGHT", tw) + c_array("OUT", to)
     return L, reads, [[written(t)] for t in to], info, head, (to[-1]["off"] + N - TN, N, O[-1][:, N - TN:])
 
 
@@ -195,16 +227,20 @@ def attention_case(case, dim, harts):
 
 def make(group, case):
     """回傳要寫的檔案 {檔名: bytes 或 str} 與 layout。"""
-    dim, harts = GROUPS[group]
-    L, reads, writes, info, head, last = (load_case if case[0] == "A" else attention_case if case[0] == "D" else matmul_case)(case, dim, harts, *([PAD] if group.endswith("_pad") else []))
+    (dim, harts), ch = GROUPS[group], scheme(group)
+    if ch and case not in names(group): raise ValueError(f"{group} 沒有 {case}")
+    extra = dict(pad=PAD) if group.endswith("_pad") else dict(ch=ch, **({} if case[0] == "A" else dict(pad=PAD))) if ch else {}
+    L, reads, writes, info, head, last = (load_case if case[0] == "A" else attention_case if case[0] == "D" else matmul_case)(case, dim, harts, **extra)
     outs = [t for t in L.tensors if t["role"] in ("out", "s")]
     start, end = outs[0]["off"], outs[-1]["off"] + outs[-1]["bytes"]
     sync = up(end, 4096) * 4096
-    image = np.zeros(sync + 4096 - DATA, np.uint8); image[start - DATA:] = 0xA5      # 輸出區先填滿 0xA5，沒寫到的 byte 看得出來
+    image = np.full(sync + 4096 - DATA, 0xA5 if ch else 0, np.uint8); image[start - DATA:] = 0xA5      # 輸出區先填滿 0xA5，沒寫到的 byte 看得出來
     gold = np.full(end - start, 0xA5, np.uint8)
     for t in L.tensors:
         x = np.frombuffer(L.bytes[t["name"]], np.uint8)
         if t in outs: gold[t["off"] - start:][:t["bytes"]] = x
+        elif "width" in t:
+            for i, row in enumerate(x.reshape(-1, t["width"])): image[t["off"] - DATA + i * t["stride"]:][:t["width"]] = row
         else: image[t["off"] - DATA:][:t["bytes"]] = x
     L.tensors.append(dict(name="SYNC", array=-1, role="sync", off=sync, bytes=LINE * harts, stride=LINE))
     arrays = [dict(reads=r, writes=w, read_bytes=sum(x["bytes"] * x["times"] for x in r), write_bytes=sum(x["bytes"] for x in w)) for r, w in zip(reads, writes)]
@@ -222,17 +258,25 @@ def make(group, case):
     return files, layout
 
 
+def held(t): return spans(rows_of(t, t["width"])) if "width" in t else [(t["off"], t["bytes"])]      # 這個 tensor 真的佔哪幾段
+def disjoint(parts): p = sorted(parts); return all(sum(a) <= b[0] for a, b in zip(p, p[1:]))
+
+
 def check_layout(l):
-    """不看怎麼排出來的，只檢查結果：對齊、不重疊、順序遞增、讀的範圍都是輸入（或 S）、輸出剛好被寫一次。"""
-    ts = l["tensors"]
-    for t, u in zip(ts, ts[1:] + [dict(off=t_end(l))]):
+    """不看怎麼排出來的，只檢查結果：對齊、不重疊、順序遞增、讀的範圍都是輸入（或 S）、輸出剛好被寫一次。一列一列分開放的 tensor（有 width）可以互相交錯，但任何兩段都不可以重疊。"""
+    ts = l["tensors"]; plain = [t for t in ts if "width" not in t]
+    if len(plain) < len(ts):
+        assert disjoint(x for t in ts for x in held(t)), "兩個 tensor 重疊"
+        assert all(o % LINE == 0 and n % LINE == 0 for t in ts if "width" in t for o, n in held(t)) and max(t["off"] + t["bytes"] for t in ts if "width" in t) <= plain[0]["off"], "分開放的 tensor 沒有對齊，或不在最前面"
+    for t, u in zip(plain, plain[1:] + [dict(off=t_end(l))]):
         assert t["off"] % 256 == 0 and t["off"] + t["bytes"] <= u["off"], (t, u)
     count = np.zeros(l["out_bytes"], np.uint8)
     for a in l["arrays"]:
         for r in a["reads"]:
-            t = next(t for t in ts if t["off"] <= r["off"] < t["off"] + t["bytes"]); s = spans(r)
+            t = next(t for t in ts if (t["off"] == r["off"] if "width" in t else t["off"] <= r["off"] < t["off"] + t["bytes"])); s = spans(r)
             assert sum(s[-1]) <= t["off"] + t["bytes"] and r.get("stride", t["stride"]) == t["stride"], r
-            assert "rows" not in r or [r["rows"], s[0][1]] == l["shape"][:2], f"A 要讀 M 列、每列 K bytes：{r}"
+            if "width" in t: assert s == held(t), f"要剛好讀每一列有資料的部分：{r}"
+            else: assert "rows" not in r or [r["rows"], s[0][1]] == l["shape"][:2], f"A 要讀 M 列、每列 K bytes：{r}"
             assert t["role"] in ("act", "weight", "load", "s") and all(o % LINE == 0 and n % LINE == 0 for o, n in s) and sum(n for _, n in s) == r["bytes"], r
         for w in a["writes"]:
             assert w["off"] % LINE == 0 and w["stride"] % LINE == 0 and w["rows"] * w["stride"] == w["bytes"], w
@@ -242,7 +286,7 @@ def check_layout(l):
         if t["role"] in ("out", "s"): want[t["off"] - l["out_off"]:][:t["bytes"]] = 1
     assert (count == want).all(), "輸出區的每個 byte 要剛好由一個陣列寫一次"
     for a, b in ((x["reads"], y["reads"]) for i, x in enumerate(l["arrays"]) for y in l["arrays"][i + 1:]):
-        assert all(sum(spans(r)[-1]) <= s["off"] or sum(spans(s)[-1]) <= r["off"] for r in a for s in b), "兩個陣列讀到同一份資料"
+        assert all(sum(spans(r)[-1]) <= s["off"] or sum(spans(s)[-1]) <= r["off"] or disjoint(spans(r) + spans(s)) for r in a for s in b), "兩個陣列讀到同一份資料"
 
 
 def t_end(l): return l["sync_off"] + 4096
@@ -344,6 +388,42 @@ def selftest():
             if dim == 64: same(f"{g} {c}：一個 mvin 的 {min(M, dim)} 列分散在幾個通道，沒有多留、多留", (channels(first["tensors"][harts], min(M, dim)), channels(l["tensors"][harts], min(M, dim))), ({"B": 1, "C": 2}[c], 16))
     for what, change in (("讀取的列距是 K", lambda r: r.update(stride=r["stride"] - 64)), ("讀取連間隙也算在內", lambda r: r.update(bytes=r["rows"] * r["stride"])), ("少讀一列", lambda r: r.update(bytes=r["bytes"] // r["rows"] * (r["rows"] - 1), rows=r["rows"] - 1))):
         l = json.loads(json.dumps(pad["q16_pad"]["B"][1])); change(l["arrays"][1]["reads"][0]); reject(f"多留時{what}", lambda: check_layout(l))
+    # §3.9：分用記憶體通道。下面的位址是手算的：64x64 一段 4,096 列 x 1,024 bytes = 4 MiB，加 24 KiB 與 256 bytes 是 4,219,136；16x16 一段 1 MiB
+    ch = {(g, x): make(f"{g}_ch{x}", "B") for g in ("q16", "o64", "q64") for x in "ab"}; at = lambda l, c: [t["off"] - DATA for t in l["tensors"] if t["name"][0] == c]
+    same("64x64 甲的 weight 起點", at(ch["q64", "a"][1], "W"), [0, 4219136, 8438272, 12657408]); same("64x64 乙的 weight 起點", at(ch["q64", "b"][1], "W"), [0, 4219136, 512, 4219648])
+    same("64x64 A 的起點，甲、乙", [at(ch["q64", x][1], "A") for x in "ab"], [[b + h * 133376 for h in range(4)] for b in (16851968, 8414208)])
+    same("16x16 weight 的起點，甲、乙", [at(ch["q16", x][1], "W") for x in "ab"], [[0, 1073408, 2146816, 3220224], [0, 1073408, 512, 1073920]])
+    lane = lambda t, rows, width: {(t["off"] + i * t["stride"] + b) // LINE % 16 for i in range(rows) for b in range(0, width, LINE)}
+    for (g, x), (files, l) in ch.items():
+        dim, harts = GROUPS[g]; pf, pl = pad[f"{g}_pad"]["B"]; (M, K, N), T = l["shape"], {t["name"]: t for t in l["tensors"]}; image = np.frombuffer(files["B.bin"], np.uint8); name = f"{g}_ch{x} B"
+        same(f"{name}：下限、搬運量、輸出的期望值、輸入與 weight 的內容和第二版相同", nums(l) == nums(pl) and files["B.out.bin"] == pf["B.out.bin"] and files["B.last.bin"] == pf["B.last.bin"] and [l["shape"], l["tiles"]] == [pl["shape"], pl["tiles"]]
+             and all((np.lib.stride_tricks.sliding_window_view(image[T[f"W{h}"]["off"] - DATA:], N)[::1024][:K] == np.frombuffer(pf["B.bin"], np.uint8)[pl["tensors"][h]["off"] - DATA:][:K * N].reshape(K, N)).all()
+                     and (image[T[f"A{h}"]["off"] - DATA:][:M * (K + 64)] == np.frombuffer(pf["B.bin"], np.uint8)[pl["tensors"][harts + h]["off"] - DATA:][:M * (K + 64)]).all() for h in range(harts)), True)
+        used = np.zeros(len(image), bool); reads = np.zeros(len(image), np.uint8)
+        for h, a in enumerate(l["arrays"]):
+            for r in a["reads"]:
+                for o, n in spans(r): reads[o - DATA:][:n] += 1
+        for h in range(harts):
+            for i in range(K): used[T[f"W{h}"]["off"] - DATA + i * 1024:][:N] = True
+            for i in range(M): used[T[f"A{h}"]["off"] - DATA + i * (K + 64):][:K] = True
+        same(f"{name}：讀的剛好是有資料的地方，各讀一次，其餘都是 0xA5", bool((reads == used).all() and (image[~used] == 0xA5).all()), True)
+        same(f"{name}：陣列 h 的 weight 用通道 4h 起的 {N // LINE} 個，A 從通道 4h 開始", [(lane(T[f"W{h}"], K, N), T[f"A{h}"]["off"] // LINE % 16) for h in range(harts)], [({(4 * h + i) % 16 for i in range(N // LINE)}, 4 * h) for h in range(harts)])
+        same(f"{name}：標頭檔與模型用的列距", [int(re.search(rf"#define {k}_STRIDE (\d+)", files["B.h"])[1]) for k in "AW"] + [o[k] for o in l["onnxim"].values() for k in ("100_stride", "101_stride")], [K + 64, 1024] * (1 + harts))
+        if g == "o64": same(f"{name}：位址就是 4 個陣列時的陣列 0", l["onnxim"]["h0"], ch["q64", x][1]["onnxim"]["h0"])
+        else: same(f"{name}：weight 佔的空間是資料的幾倍", round((max(T[f"W{h}"]["off"] + T[f"W{h}"]["bytes"] for h in range(4)) - T["W0"]["off"]) / (4 * K * N), 2), {("q64", "a"): 2.3, ("q64", "b"): 1.15, ("q16", "a"): 8.14, ("q16", "b"): 4.05}[g, x])
+    for g, x in (("q16", "a"), ("q16", "b"), ("q64", "a")):
+        dim = GROUPS[g][0]; old = {c: make(g, c) for c in (("A", "AI") if dim == 16 else ("A",))}
+        for c in [c for c in names(f"{g}_ch{x}") if c[0] == "A" and not c.endswith("CHK")]:
+            files, l = make(f"{g}_ch{x}", c); image = np.frombuffer(files[f"{c}.bin"], np.uint8); T, n = l["tensors"], l["arrays"][0]["read_bytes"]; wide = c == "AIW"
+            where = lambda h, m, r: T[h]["off"] - DATA + (m // 7 * dim * 1024 + m % 7 * 64 + r * 1024 if wide else (m * dim + r) * 256)      # 第 m 個 mvin 的第 r 列，照 p5b.c 的 load()
+            f0, l0 = old["AI" if c.startswith("AI") else "A"]; first = np.frombuffer(f0[f"{l0['case']}.bin"], np.uint8)
+            good = all((image[where(h, m, r):][:64] == first[l0["tensors"][h]["off"] - DATA + (m * dim + r) * 64:][:64]).all() for h in range(4) for m in range(0, n // dim // 64, 5) for r in range(dim))
+            same(f"{g}_ch{x} {c}：每個 mvin 讀到的內容和 {l0['case']} 相同，用到的通道", (good, [sorted(lane(T[h], 64, 448 if wide else 64)) for h in range(4)]), (True, [sorted((4 * h + i) % 16 for i in range(7)) if wide else [h, h + 4, h + 8, h + 12] for h in range(4)]))
+            if wide: same(f"{g}_ch{x} AIW 的起點，一段 2.25 MiB", at(l, "I"), {"a": [0, 2384128, 4768256, 7152384], "b": [0, 2384128, 512, 2384640]}[x])
+    for what, change in (("weight 的列距是 448", lambda l: l["arrays"][1]["reads"][1].update(stride=448)), ("weight 連空的地方也讀", lambda l: l["arrays"][1]["reads"][1].update(bytes=4096 * 512)), ("陣列 2 的 weight 蓋到陣列 0 的最後一個通道", lambda l: [x.update(off=x["off"] - 128) for x in (l["tensors"][2], l["arrays"][2]["reads"][1])]),
+                         ("陣列 2 讀陣列 0 的 weight", lambda l: l["arrays"][2]["reads"][1].update(off=l["tensors"][0]["off"])), ("weight 少讀一列", lambda l: l["arrays"][1]["reads"][1].update(rows=4095, bytes=4095 * 448))):
+        l = json.loads(json.dumps(ch["q64", "b"][1])); change(l); reject(f"乙，{what}", lambda: check_layout(l))
+    reject("第三版的組沒有 C", lambda: make("q64_cha", "C"))
     l = json.loads(json.dumps(layouts["q16"]["B"])); l["arrays"][1]["reads"][0]["off"] = l["arrays"][0]["reads"][0]["off"]
     reject("兩個陣列讀同一份 A", lambda: check_layout(l))
     l = json.loads(json.dumps(layouts["q16"]["B"])); l["arrays"][1]["writes"][0]["off"] += LINE

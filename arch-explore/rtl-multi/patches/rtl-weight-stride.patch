@@ -1,0 +1,13 @@
+--- a/src/operations/GemmWS.cc
++++ b/src/operations/GemmWS.cc
+@@ -115,7 +115,9 @@
+   if (rtl_layout()) {
+     const uint32_t C = std::min(mapping.tile_in_loop.C, mapping.total_loop.C - tout_c_offset), M = std::min(mapping.tile_in_loop.M, mapping.total_loop.M - tout_m_offset), N = std::min(mapping.tile_in_loop.N, mapping.total_loop.N - tout_n_offset);
+     assert(_config.precision == 1 && M % elems_per_access == 0 && C % elems_per_access == 0);
+-    for (uint32_t c = 0; c < C; c++) for (uint32_t m = 0; m < M; m += elems_per_access) weight_order.push_back(second_addr + (addr_type)tout_m_offset * mapping.total_loop.C + tout_c_offset * M + c * M + m);
++    // weight 相鄰兩列隔幾個 bytes：layout 的 "101_stride"；沒有寫時一列接一列。塊的先後不變，一塊接著上一塊的下一列
++    const addr_type weight_stride = rtl_layout()->value("101_stride", (addr_type)0);
++    for (uint32_t c = 0; c < C; c++) for (uint32_t m = 0; m < M; m += elems_per_access) weight_order.push_back(second_addr + m + (weight_stride ? ((addr_type)tout_m_offset / mapping.tile_in_loop.M * mapping.total_loop.C + tout_c_offset + c) * weight_stride : (addr_type)tout_m_offset * mapping.total_loop.C + tout_c_offset * M + c * M));
+     // A 相鄰兩列隔幾個 bytes：layout 的 "100_stride"；沒有寫時一列接一列
+     const addr_type act_stride = rtl_layout()->value("100_stride", (addr_type)mapping.total_loop.C);
+     for (uint32_t n = 0; n < N; n++) for (uint32_t c = 0; c < C; c += elems_per_access) act_order.push_back(first_addr + (tout_n_offset + n) * act_stride + tout_c_offset + c);

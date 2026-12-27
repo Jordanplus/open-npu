@@ -5,6 +5,8 @@
 > **步驟 2（1 個 64x64，只做功能測試）通過**：14 個模擬的輸出、位址與搬運量都正確。依規定不輸出 cycle 數，速度在步驟 4 才量。4 個 64x64 只產生過 Verilog，沒有編譯、沒有模擬。
 > **步驟 3（固定預測）**：17 點的預測在 `predictions.csv`，依兩位獨立複查者的意見修正過；修正之後的版本再由另外兩位複查者檢查，沒有找到必須先修的問題，固定的內容沒有再改；預測、程式、RTL 清單、ELF、案例資料與模擬器的雜湊寫在 `frozen.sha256`。兩個檔都 commit 並 push 之後，才能量 1 個 64x64；4 個 64x64 還要等步驟 4 通過。
 > **步驟 4（量 1 個 64x64）沒過**：decode（B1）是 35,360 cycles，上限 34,808，其餘 8 條通過。單一陣列沒有達到，多陣列沒有量。原因已查到，等使用者決定怎麼改。
+> **第二版步驟 5（4 個 64x64）沒有達到**：decode（B4）比模型慢 16.3%。使用者決定只改 decode 的資料位址，做第三版（D22），這是最後一輪。
+> **第三版**：Mac 上選好排法，預測已經產生，等複查之後固定。64x64 還沒有任何第三版的 RTL 結果。
 > 64x64 的模型（ONNXim，不是 RTL）cycle 數已經看過，就是預測。
 
 把 4 個 64x64 的 Gemmini 放進同一個 SoC，用 RTL 模擬回答兩件事：每個陣列能不能持續每 cycle 收 64 bytes；4 個一起工作的 cycle 數和模型（ONNXim）差多少。
@@ -30,6 +32,8 @@ P4d 選 4 個 64x64 的依據都是模型，多陣列的部分沒有 RTL 對照�
 **第二版（輸入每列多留 64 bytes，N = 256）的步驟 4 全部通過：** B1 是 31,309 cycles，和模型差 0.41%；C1 差 0.32%。單一陣列的改善全部來自多留 64 bytes，不是 N。
 
 **第二版的步驟 5 沒有達到：4 個 64x64 的 decode（B4）是 36,427 cycles，比模型慢 16.3%，容許 10%；4 個陣列同時從 HBM2 載入時，每個陣列每 cycle 只有 53.6～57.4 bytes，至少要 57.6。** prefill（C4）與 attention（D2）都通過，資料全部算對。換算成整體時間是 1 個 128x128 的 1.041 倍，沒有超過 1.10。原因是讀取回覆在匯流排上互相擋住，不是 HBM2 頻寬不夠。見「第二版」。
+
+**第三版只改 decode 的資料位址，讓 4 個陣列分用記憶體通道，還沒有 64x64 的 RTL 結果。** 兩種排法選了佔記憶體較少的乙（weight 佔 1.15 倍）。預測的 B1 是 31,182、B4 是 31,314 cycles，上限 34,300、34,445。見「第三版」。
 
 ### 步驟 0：只用模型，切塊改成 Gemmini 放得下的
 
@@ -446,6 +450,72 @@ B、C、D 用 ONNXim，通道、位址、每一塊的讀取先後都和 RTL 相�
 
 - `memory/p5b_mem.cc` 的註解寫「4 個陣列最多 512 筆讀取」，N = 256 時是 1,024 筆。佇列沒有上限，所以仍然正確；改註解會讓記憶體模型的雜湊改變，因此不改。
 
+### 第三版（D22、D23）：decode 的資料分用記憶體通道
+
+第二版的步驟 5 沒過之後，使用者決定只改 decode（B）的資料位址，讓 4 個陣列分用記憶體通道。規則在 [`project-plan.md`](../../project-plan.md) §3.9；第一、二版的結果保留，§3.6 的條件與門檻都沒有改。
+**目前做到：Mac 上選好排法，預測已經固定並公開（`frozen3.sha256`）。64x64 還沒有任何第三版的 RTL 結果。**
+
+- **改了什麼：** weight 每列的間隔由 448 改成 1,024 bytes。一列 448 bytes 佔 7 個連續的記憶體通道，隔 1,024 bytes 又回到同一組通道，所以一個陣列的 weight 固定只用 7 個通道。輸入 A 每列間隔維持 4,160 bytes，第 h 個陣列錯開 4h 個通道。
+- **沒有改：** RTL、模擬器（用第二版在 Modal 編的，不重編）、N = 256、記憶體模型、切塊、指令順序、輸入與期望值。C、D、A、T 和第二版是同一份檔案。
+
+**兩種排法，選了乙：**
+
+| | 甲 | 乙（選中） | 第二版 |
+|---|---|---|---|
+| weight 怎麼放 | 每個陣列一段，列與列之間空著 | 陣列 0、2 交錯放在第一段，1、3 交錯放在第二段 | 每個陣列一段，連續存放 |
+| 第 h 個陣列的起點，相對於資料區開頭 | h × (4 MiB + 24 KiB) + 256h | (h mod 2) × (4 MiB + 24 KiB) + 256h | h × 1,835,264 |
+| weight 佔的空間 | 2.30 倍 | 1.15 倍 | 1 倍 |
+| 找原因的模型，B4，三組開始時間的中位數 | 31,401 | 31,426（慢 0.08%） | 35,964 |
+| 4 個 16x16 的 RTL，B 縮小版，HBM2，第 2 次重複 | 9,131 | 9,123（快 0.09%） | 9,528 |
+
+- **規則是看數字之前寫定的：** 乙在模型與 16x16 都不比甲慢超過 2% 就用乙，因為佔的記憶體少一半。`check.py choice` 會由原始輸出重算，確認選的就是照規則該選的。
+- **空間和 §3.9 寫的 2.29、1.14 倍不同**，差在段與段之間另外錯開的 24 KiB（讓各段的起點落在不同的 bank）。§3.9 只算每列的間隔，這裡是由實際位址算的。§3.9 沒有寫乙的兩段要錯開多少；照甲的 24 KiB，在看 16x16 的 cycle 數之前寫定。
+- **16x16 不能證明 64x64 會快：** 它一列 weight 只有 2 個通道，每 cycle 只能寫 16 bytes 進 scratchpad，對通道怎麼排不敏感。
+
+**16x16 的位址怎麼換算**（2026-12-27 19:39:58 寫定，在任何第三版的 16x16 cycle 數之前；原文是 `.work/p5b/v3/layout/rule.md`）：
+
+- 64x64 與 16x16 用同一條公式，只有一列變短：16x16 的 B 縮小版是 8 x 1024 x 128，一列 128 bytes，佔 8 個通道位置的前 2 個。間隔 1,024 bytes、錯開 256h bytes、兩個陣列共用一段，都不變。
+- 公式裡的一段是「weight 列數 × 1,024 bytes，進位到 256 KiB 的倍數」，64x64 是 4 MiB，16x16 是 1 MiB。1 個陣列時，用 4 個陣列裡陣列 0 的位址。空的地方填 `0xA5`，不會被讀。
+- 不把間隔照比例縮成 256 bytes，因為下一列就不會回到同一組通道。也不把 4 個短的列湊成 512 bytes，因為 Gemmini 一個載入指令的 16 列只能用固定的間隔。
+- 選擇時用的數字也一起寫定：模型取 RTL 量到的三組開始時間的中位數，16x16 取 HBM2 第 2 次重複的 cycles。
+
+**只列出的載入案例：** `AS` 就是 §3.9 的 A4S，4 個陣列的資料每 64 bytes 交錯，各用 4 個通道。條件 4 仍然看連續存放的 A4，`AS` 再快也不算通過。16x16 另有 `AIS`（同 AS，載入 int32，才用得到每 cycle 64 bytes）與 `AIW`（照 64x64 的 weight 排）。名稱加 `CHK` 的是載入後全部寫回比對的功能測試。
+
+**4 個 16x16 的正式結果：** 功能測試 24 個全部 PASS（甲 16 個、乙 8 個，固定延遲 50 與 HBM2 各一次，輸出逐 byte 比對）；乙植入的 5 種錯誤與 2 個改過的期望值都判 FAIL，2 個對照 PASS。量測 8 個（HBM2，第 2／3 次重複的 cycles）：
+
+| 案例 | 甲 | 乙 |
+|---|---|---|
+| B4 縮小版（用來選） | 9,131／9,118 | 9,123／9,127 |
+| B1 縮小版 | 9,080／9,076 | 9,080／9,076 |
+| AIW，只有載入，照 64x64 的 weight 排 | 16,730／18,507 | 17,199／16,691 |
+| 同上，第 2 次重複，4 個陣列的 bytes/cycle | 63.1～63.2 | 60.8～61.8 |
+| AIS、AS（兩種排法是同一份程式） | 16,551／16,550、16,545／16,548 | 同左 |
+
+這些只用來選排法與抓錯，不判斷 64x64。
+
+**預測**（`predictions3.csv`，18 點；整支重跑一遍，CSV 逐 byte 相同）：
+
+| 案例，HBM2 | 判斷用的比較對象 | 容許範圍 | 只列出：原本的 ONNXim，新位址 | 只列出：找原因的模型 |
+|---|---|---|---|---|
+| B1（decode，1 個陣列） | 31,182 | 28,064～34,300 | 35,396（+13.5%） | 31,303（+0.39%） |
+| B4（decode，4 個陣列） | 31,314 | 28,183～34,445 | 35,410（+13.1%） | 31,426（+0.36%） |
+| C1、C4（prefill） | 42,472、42,714 | 上限 46,719、46,985 | — | — |
+| D2（attention 重疊） | 37,708 | 上限 41,317（中點） | — | — |
+
+  B 的下限那一側比物理下限 30,944 還低，所以 RTL 不可能因為太快而沒過。T 是 273、728、2,262 cycles，A1、A4 每個陣列每 cycle 64.00 bytes（至少要 57.6），都和第二版是同一個值。條件 6 的 B：4 個陣列 ÷ 1 個陣列，模型是 1.0042，相差 5% 以內；B1 如果和第二版的 31,309 差不多，B4 要在約 33,013 以下，比 34,445 嚴。
+
+- **B1、B4 的比較對象是第二版已經公開的值，不是新位址的 ONNXim（D23）。** ONNXim 用「通道編號除以 2 的餘數」選讀取回覆的入口；新位址讓一個載入指令的 64 列都落在同一個通道，回覆只能走其中一個入口，寬度剩一半，模型自己就慢了約 13%。照原本的寫法比，RTL 如果跑到約 31,400，會因為比模型快太多而沒過。10%、5% 的門檻與 B4 的上限 34,445 都沒有變，34,445 就是第二版沒過的那條線。單 port 的 B4 與換算整體時間用的 B4 比值，也用同一個 31,314。
+- 這個修改是看過 16x16 的 cycle 數與模型值之後、任何第三版 64x64 的 RTL 模擬之前公開的。看過什麼，列在「第三版量測前已經看過的數字」。
+- 程式會擋：`check.py` 逐點核對 `predictions3.csv`。B1、B4 只要不等於 `predictions2.csv` 的值（例如換成新位址的 ONNXim），或 C、D、A、T 和第二版不同，就不能固定，也不能量。
+- 新位址的 ONNXim 與找原因的模型的預測一起固定，量完列出各差多少，不影響判斷。
+
+**已知的風險：4 個陣列的開始時間差很多時，這種排法不穩。** 找原因的模型裡，B4 在開始時間差 200 cycles 以內都不到 31,700；差到 300 cycles 時，20 組裡甲有 5 組、乙有 6 組超過 34,445。16x16 的 AIW 開始時間只差約 40 cycles，甲也有一次由每 cycle 約 63 掉到 56～58 bytes，乙最低是 60.8。
+量測時 4 個陣列幾乎同時開始，所以**第三版的結論不涵蓋陣列開始時間差很多的情況**；`check.py judge` 會列出每次實際差多少。
+
+**其他限制：** 只有一種 decode 形狀，每種形狀要各自找排法；weight 由誰照這種方式排，還沒有設計；整層時間（`fit_ops.csv`）仍是第一版的位址算的。
+
+**下一步：** 在 Modal 量 1 個 64x64；通過才做 4 個。
+
 ### Q = 12（D19）：先在 16x16 確認
 
 正式量測仍用 Q = 6。`patches/tag-queue-entries.patch` 讓 Q 可以由外層設定，預設仍是 6；套用之後重新產生的五份 Q = 6 Verilog，和套用前完全相同。
@@ -464,27 +534,30 @@ scratchpad 用雙 port（讀、寫各一個），不是上游預設的單 port�
 
 | 檔案 | 用途 | 狀態 |
 |---|---|---|
-| `ArchExploreMultiConfigs.scala` | SoC 設定：4 個 16x16、4 個 64x64（雙 port、單 port 各一份）、1 個 64x64（雙 port）；另有 Q = 12 的 4 個 16x16 與 4 個 64x64 | 第一版七份、第二版（N = 256）五份 Verilog 都產生過；編譯過 16x16 的四份與 1 個 64x64 的兩份，4 個 64x64 還沒有編譯 |
+| `ArchExploreMultiConfigs.scala` | SoC 設定：4 個 16x16、4 個 64x64（雙 port、單 port 各一份）、1 個 64x64（雙 port）；另有 Q = 12 的 4 個 16x16 與 4 個 64x64 | 第一版七份、第二版（N = 256）五份 Verilog 都產生過；編譯過 16x16 的四份、1 個 64x64 的兩份，以及第二版 4 個 64x64 的雙 port、單 port 各一份。第三版不另外編譯 |
 | `fit.py`、`fit.csv`、`fit_ops.csv` | 步驟 0：搜尋 LoopMatmul 放得下、A 與 weight 不同 bank 的切塊，用 ONNXim 重跑 D18 的比較。`fit_test.py` 是它的測試 | 完成 |
 | `build_rtl.sh`、`check_rtl.py` | 在 chipyard 的副本套用 patch、產生 Verilog、編譯模擬器；由 Verilog 核對每個參數與 `TLToAXI4` 的修正，不只看設定檔 | 完成；64x64 能不能編譯由 `run.py gate` 決定 |
 | `memory/` | 模擬用的記憶體：固定延遲（M1）、ONNXim 的 HBM2 模型（M2）。`test.py` 是單元測試，`accept_m2.py` 用 RTL 錄的請求驗收 M2 | 完成 |
 | `patches/rtl-channel-map.patch`、`patches/rtl-addresses.patch`、`onnxim_rtl.py`、`tools/` | 讓 ONNXim 和 RTL 用相同的記憶體通道、位址與讀取先後；編譯、重播、比對位址與先後、算模型值 | 完成 |
 | `patches/rtl-act-stride.patch` | 讓 ONNXim 的輸入 A 每列可以多留 bytes（第二版）；沒有設定時和原本完全相同 | 完成 |
+| `patches/rtl-weight-stride.patch` | 讓 ONNXim 的 weight 每列可以隔開放（第三版）；沒有設定時和原本完全相同 | 完成 |
 | `patches/tltoaxi4-b-delay.patch` | rocket-chip 的 `TLToAXI4`：寫入回覆一定輪得到（D20）。`tltoaxi4_test.py`、`.cc` 是單元測試，修正前後各模擬一次 | 完成 |
 | `patches/tag-queue-entries.patch` | 讓 tag queue 筆數（Q）可由外層設定，預設值維持 6（D19）。`tagq_test.py`、`sw/tagq.c` 確認它有作用 | 完成 |
 | `sw/` | 多核心啟動碼、barrier、測試程式（A、B、C、D、T，見 §3.6）；`rand_dma.c` 只給 M2 的驗收用 | 完成 |
 | `dma_monitor.sv` | 接在每個 Gemmini 的 DMA 上，記錄讀寫、scratchpad 被擋住的 cycles；只看訊號，不改變 RTL 行為。`dma_monitor_test.py`、`.sv` 是單元測試 | 完成 |
 | `cases.py` | 案例清單、輸入資料、期望值；容量、bank 與 20-bit 累加溢位的檢查 | 完成 |
-| `run.py`、`simulate.py` | 在 Mac 或 Modal 執行、收 log；預測不完整、固定的清單少了 RTL／模擬器／程式、還沒 commit 並 push、公開的檔案和固定的不同，都拒絕量 64x64；4 個 64x64 另外要步驟 4 已通過。64x64 的功能測試輸出裡只要有 cycle 數，就整份刪掉 | 完成 |
-| `check.py`、`check_test.py` | 由 log 重算結果，依 §3.6、§3.7 判斷，並換算成整體時間；`check_test.py` 是它的測試 | 完成 |
+| `run.py`、`simulate.py` | 在 Mac 或 Modal 執行、收 log；預測不完整、固定的清單少了 RTL／模擬器／程式、還沒 commit 並 push、公開的檔案和固定的不同，都拒絕量 64x64；4 個 64x64 另外要第三版的步驟 3 已通過。64x64 的功能測試輸出裡只要有 cycle 數，就整份刪掉 | 完成 |
+| `check.py`、`check_test.py` | 由 log 重算結果，依 §3.6、§3.7、§3.9 判斷，並換算成整體時間；`check.py choice` 照 §3.9 的規則選排法；`check_test.py` 是它的測試 | 完成 |
 | `negative.py` | negative test | 完成 |
-| `functional.csv`、`measurements.csv`、`supply.csv`、`negative_tests.csv` | 結果 | 步驟 1 完成（修正 `TLToAXI4` 之後重跑的）；`functional.csv`、`negative_tests.csv` 含步驟 2 |
+| `functional.csv`、`measurements.csv`、`supply.csv`、`negative_tests.csv` | 三版的結果，用 `config` 分，新的列接在後面 | 第一、二版完成；第三版只有 4 個 16x16 |
 | `q12.csv` | Q = 12 的功能測試與 B4、C4、D2，和 Q = 6 比（D19） | 16x16 完成 |
 | `step1_before_fix/` | 修正 `TLToAXI4` 之前的步驟 1 結果，不再修改 | 完成 |
 | `predict.py` | 產生、重算、重跑、比較、固定預測 | 完成 |
-| `predictions.csv`、`predictions2.csv` | 64x64 的 17 點預測；第二版的 17 點加 4 點只列出的對照 | 第一版已固定，不可以再改 |
-| `frozen.sha256`、`frozen2.sha256` | 兩版各一份：預測、程式、資料、RTL 與模擬器的 SHA-256 | 第一版已固定，不可以再改 |
-| `overall.csv` | 第二版換算的整體時間 | 待產生（步驟 6） |
+| `predictions.csv`、`predictions2.csv` | 64x64 的 17 點預測；第二版的 17 點加 4 點只列出的對照 | 已固定，不可以再改 |
+| `predictions3.csv` | 第三版的 17 點加只列出的 `AS` | 已固定，不可以再改 |
+| `cause_model.csv` | 找原因的模型對甲、乙兩種排法的 B1、B4 的預測，每一組開始時間一列。用來選排法，量完列出差多少 | 已產生，和 `predictions3.csv` 一起固定 |
+| `frozen.sha256`、`frozen2.sha256`、`frozen3.sha256` | 三版各一份：預測、程式、資料、RTL 與模擬器的 SHA-256 | 已固定，不可以再改 |
+| `overall.csv` | 第二版換算的整體時間；第三版的是 `overall3.csv`，量完才產生 | 第二版完成 |
 
 ## 目錄
 
@@ -495,6 +568,7 @@ scratchpad 用雙 port（讀、寫各一個），不是上游預設的單 port�
 - 步驟 2：功能測試的 log 也在 `runs/func/`，植入錯誤的在 `negative/one64/`，lint、執行紀錄與改之前的程式在 `step2/`，P5a 的 64x64 重跑在 `step2-p5a64/`，複查者的程式在 `step2-review/`，收尾時的測試輸出與改之前的檔案在 `step2-final/`。
 - 步驟 3：`predict/formal/` 是預測的 ONNXim log 與設定，**不可刪**；`predict/rerun/` 是整支重跑的。`runs-q12/`、`tagq/` 是 Q = 12 的 log。`step3-attn/` 是 attention 模型值的試跑與對照，`step3-prep/` 是準備步驟 4～6 程式時的測試輸出，`step3-int/` 是整合時的測試輸出與「和試跑值不同的原因」的對照（`diag.py`）。`step3-review-tech/`、`step3-review-method/` 是兩位複查者的程式與 log，`step3-final/` 是依複查意見修改之前的檔案（`before/`，含改之前的預測）、16x16 讀取先後的核對（`order_rtl16.py`）與收尾的測試輸出。
 - 第二版：`v2/` 是介面約定、修改之前的程式、實作與兩位複查者的測試程式與輸出；案例與 ELF 在 `cases/`、`elf/` 的 `*_pad`，預測的 log 在 `predict/formal2/`（**不可刪**）、`predict/rerun2/`，植入錯誤的在 `negative/one64-v2/`。
+- 第三版：`v3/layout/` 是排法的規則（`rule.md`）、選擇用的模型與 16x16 試跑，`v3/model/` 是找原因的模型的副本，`v3/integrate/` 是整合時的執行紀錄、測試輸出與改之前的檔案，`v3/check-*/` 是檢查程式的試跑。案例與 ELF 在 `cases/`、`elf/` 的 `*_cha`（甲）、`*_chb`（乙），正式的 log 在 `runs-v3/`，預測的 log 在 `predict/formal3/`（**不可刪**）、`predict/rerun3/`，植入錯誤的在 `negative/quad16-v3-chb/`。
 - P3、P4、P5a 的檔案與 `.work/gemmini/` 只讀，不修改。
 
 ## 使用方式
@@ -524,37 +598,103 @@ $P check.py selftest; $P predict.py selftest; $P check_rtl.py selftest; $P cases
 $P onnxim_rtl.py build; $P memory/accept_m2.py run; $P memory/accept_m2.py check      # M2 的驗收
 ```
 
-步驟 2，模擬器在 Modal 編譯（`.work/p5b/step1/modal/`：`pack.sh one64_dp_n256`，再執行 `p5b_modal.py::build`）：
+第一、二版的 64x64 已經結束，`run.py` 會拒絕再編譯、執行；當時的命令見這一份檔案在 commit `244f2ae` 的內容。舊的 log 用 `check.py judge` 重算。
+
+第三版的步驟 1，在 Mac 上，4 個 16x16：
 
 ```
-./build_rtl.sh one64_dp_n256 check                                 # 由 Verilog 核對參數
-$P cases.py build o64 && sw/build.sh o64 all; $P cases.py build o64_pad && sw/build.sh o64_pad all
-$P run.py gate                                                     # 64x64 現在可以做什麼，不可以的會寫原因
-$P run.py batch step2_v2 --where modal --runs ../../.work/p5b/runs; $P check.py functional
-$P negative.py --one64 --where modal                               # 只換 negative_tests.csv 裡 1 個 64x64 的列
+for g in q16 o64 q64; do for s in cha chb; do $P cases.py build ${g}_$s && sw/build.sh ${g}_$s all; done; done
+$P run.py batch small_v3_func; $P run.py batch small_v3            # 兩種排法的功能測試 24 個、量測 8 個，4 個同時跑約 1.5 小時
+$P check.py functional; $P check.py measure                        # 新的列接在 CSV 後面，舊的列不變
+$P negative.py --quad16 chb                                        # 選中的那一種，7 個模擬
+$P check.py choice                                                 # 照 §3.9 的規則重選一次，要和 check.py 的 CANDIDATE 相同
 ```
 
-步驟 3，不需要 RTL 模擬器，都是第二版的；第一版已經固定，不會再產生：
+第三版的步驟 2，預測：
 
 ```
-$P onnxim_rtl.py addresses q64 B C D2 D1                           # 模型的位址與讀取先後和 RTL 相同，含 negative test
-$P predict.py make                                                 # 產生 predictions2.csv；已經有就拒絕
-$P predict.py check; $P predict.py rerun                           # 由 log 重算；整支重跑一遍
-$P predict.py compare                                              # 和 §3.6 的試跑值比，檢查條件之間有沒有矛盾
-$P predict.py freeze                                               # 寫 frozen2.sha256，只能做一次；之後 commit 並 push 才能量
+$P onnxim_rtl.py addresses q64_chb B; $P onnxim_rtl.py addresses o64_chb B      # 模型的位址與讀取先後和 RTL 相同，含 negative test
+$P predict.py make; $P predict.py check; $P predict.py rerun       # 產生 predictions3.csv；由 log 重算；整支重跑一遍
+$P predict.py compare                                              # 檢查條件之間有沒有矛盾，列出新位址的 ONNXim 差多少
+$P predict.py freeze                                               # 寫 frozen3.sha256，只能做一次；之後 commit 並 push 才能量
 ```
 
-步驟 4～6 與 Q = 12，都是第二版的；第一版的 64x64 清單（`step2`、`step4` 等）已經結束，會被拒絕。每一份清單先用 `run.py list <清單>` 看要跑什麼；還不准做的會被拒絕：
+第三版的步驟 3、4，在 Modal 上。模擬器用第二版編好的。每一份清單先用 `run.py list <清單>` 看要跑什麼；`run.py gate` 列出現在可以做什麼，不可以的會寫原因：
 
 ```
-$P run.py batch step4_v2 --where modal; $P run.py batch step4_v2_compare --where modal; $P check.py measure; $P check.py judge       # T 有沒過的，再跑 step4_v2_more_t
-$P run.py batch step5_v2_func --where modal --runs ../../.work/p5b/runs; $P check.py functional                  # 要先在 Modal 編譯 quad64_dp_n256、quad64_sp_n256
-$P run.py batch step5_v2 --where modal; $P check.py measure; $P check.py judge       # judge 也印步驟 6 的換算與結論
-$P run.py batch q12_v2_func --where modal; $P run.py batch q12_v2 --where modal; $P check.py q12
-$P run.py batch q12_small_func; $P run.py batch q12_small; $P check.py q12; $P tagq_test.py      # 16x16，在 Mac 上，隨時可以跑
+$P run.py batch step3_v3_func --where modal; $P check.py functional                                         # 1 個 64x64，新的 B，2 個
+$P run.py batch step3_v3 --where modal; $P check.py measure; $P check.py judge                              # 10 個；沒過就停
+$P run.py batch step4_v3_func --where modal; $P check.py functional; $P negative.py --quad64 --where modal  # 4 個 64x64，8 個與 7 個
+$P run.py batch step4_v3 --where modal; $P check.py measure; $P check.py judge                              # 雙 port、單 port 共 15 個；judge 也印換算的整體時間與結論
+```
+
+Q = 12 的 4 個 16x16 隨時可以在 Mac 上跑：
+
+```
+$P run.py batch q12_small_func; $P run.py batch q12_small; $P check.py q12; $P tagq_test.py
 ```
 
 步驟 0 要重跑又不覆蓋現有結果時，把環境變數 `P5B_STEP0_DIR` 設成另一個目錄，產物與 CSV 都會寫到那裡。
+
+## 第三版量測前已經看過的數字
+
+固定第三版的預測（`predictions3.csv`）之前看過的，所以 §3.9 與第三版的預測不是盲測。這一節和 §3.9 一起算進 `frozen3.sha256`，之後不修改。沒有另外註明的，單位都是 cycles。甲、乙是 §3.9 的兩種排法，選中的是乙。
+
+**(1) 第二版的 RTL 結果與找原因的分析**，見上面「第二版」與「步驟 5 為什麼沒過」。和第三版直接有關的：
+B1 31,309；B4 36,427（模型 31,314，上限 34,445）；單 port 的 B4 37,727；A4 在 HBM2 是每 cycle 53.6、57.4、53.9、53.8 bytes。換算的整體時間是 1 個 128x128 的 1.041 倍，單 port 1.097 倍。
+寫 §3.9 之前，找原因的模型已經試過同類的排法：B4 在甲的排法約 31,348～31,368，兩個陣列交錯的約 31,350～31,400，B1 約 31,311；每 64 bytes 交錯的只有載入（A4S），最慢的陣列是每 cycle 63.96 bytes。另一套方法（重播 RTL 紀錄的模型）對甲的排法估得比較慢：B4 是 32,229（31,666～32,725），B1 是 31,413。4 個 16x16 的 RTL 也看過只有載入的：每 64 bytes 交錯是 64.0，照 weight 排是 59.9～63.9。
+
+**(2) §3.9「量測前的修改」（D23）那張表。** 寫 D23 的時候已經看過：
+
+| | 第二版位址 | 甲 | 乙 |
+|---|---|---|---|
+| 原本的 ONNXim，和 RTL 相同的通道，B1／B4 | 31,182／31,314 | 35,393／35,416 | 35,396／35,410 |
+| 同上，用 ONNXim 原本的通道雜湊，B1／B4 | 31,249／31,367 | 31,165／31,335 | 31,155／31,339 |
+| 同第一列，回覆的入口改成和通道編號無關，B1／B4 | 31,178／31,311 | 31,250／31,262 | 31,250／31,260 |
+| 找原因的模型，B1／B4，§3.9 列的值 | 31,184／35,964 | 31,310／31,401 | 31,317／31,426 |
+| 4 個 16x16 的 RTL，B4 縮小版，第 2、3 次重複 | 9,528、9,549 | 9,131、9,118 | 9,123、9,127 |
+
+**(3) 找原因的模型，每一組開始時間**（`cause_model.csv`）。這裡由最早開始的陣列起算，和 RTL 的算法相同：
+
+| 開始時間 | 甲 B1 | 乙 B1 | 甲 B4 | 乙 B4 |
+|---|---|---|---|---|
+| RTL 量到的三組 | 31,296／31,296／31,296 | 31,303／31,303／31,303 | 31,401／31,423／31,401 | 31,399／31,426／31,440 |
+| 4 個同時開始 | 31,297 | 31,304 | 31,365 | 31,362 |
+| 0～60 cycles 的亂數，6 組 | — | — | 31,371～31,484 | 31,384～31,476 |
+| 0～500 cycles 的亂數，4 組 | — | — | 31,680、35,159、34,627、31,702 | 31,624、32,258、34,779、31,696 |
+
+§3.9 的 B1 是由第 0 cycle 起算的，第一組的陣列在第 14 cycle 開始，所以多 14（31,310、31,317；第二版 31,184，由開始時間起算是 31,170）。B4 的三組都有陣列在第 0 cycle 開始，兩種算法相同。
+
+**(4) 開始時間差對 B4 的影響**，找原因的模型，每一格 20 組亂數，由最早開始的陣列起算：
+
+| 開始時間最多差 | 甲：最小／中位數／最大 | 甲：超過 34,445 | 乙：最小／中位數／最大 | 乙：超過 34,445 |
+|---|---|---|---|---|
+| 40 | 31,353／31,408／31,476 | 0 | 31,367／31,430／31,461 | 0 |
+| 100 | 31,404／31,461／31,519 | 0 | 31,393／31,463／31,500 | 0 |
+| 200 | 31,384／31,521／31,615 | 0 | 31,370／31,536／31,614 | 0 |
+| 300 | 31,475／31,653／35,436 | 5 | 31,469／31,596／35,008 | 6 |
+| 500 | 31,505／32,063／35,260 | 5 | 31,526／32,108／35,540 | 6 |
+| 1,000 | 31,602／32,249／35,149 | 4 | 31,602／32,239／34,907 | 2 |
+
+第二版的位址在每一種都是 20 組全部超過（35,108～36,372）。§3.9 寫差 500 cycles 時乙有 7 組超過、最大 35,643，是由第 0 cycle 起算的同一批模擬；由最早開始的陣列起算是 6 組、最大 35,540。甲由第 0 cycle 起算是 6 組、最大 35,427。
+第二版的 4 個 64x64，RTL 的開始時間差都在約 40 cycles 以內。
+
+**(5) 4 個 16x16 的 RTL，HBM2，第 1／2／3 次重複**，N = 256。第 1 次重複只看過，不拿來選：
+
+| 案例 | 第二版位址 | 甲 | 乙 |
+|---|---|---|---|
+| B4 縮小版 | 9,792／9,528／9,549 | 9,287／9,131／9,118 | 9,289／9,123／9,127 |
+| B1 縮小版，第 2／3 次 | 9,181／9,177 | 9,080／9,076 | 9,080／9,076 |
+| AIW（只有載入，照 64x64 的 weight 排） | — | 16,483／16,730／18,507 | 16,451／17,199／16,691 |
+| 同上，最慢的陣列，bytes/cycle | — | 63.85／63.06／56.02 | 63.98／60.81／62.90 |
+
+每 64 bytes 交錯的只有載入，甲、乙是同一份程式：AIS（int32）16,732／16,551／16,550，每 cycle 63.99～64.0 bytes；AS（int8，每 cycle 最多 16 bytes）只看了第 2、3 次：16,545、16,548，每 cycle 16.0 bytes。
+用正式的流程（`run.py`、`check.py`，log 在 `runs-v3/`）再跑一次，第 2、3 次重複和上表完全相同；AIW 在正式流程第 2 次重複的 4 個陣列是甲 63.21、63.16、63.09、63.06，乙 60.94、61.75、61.31、60.81 bytes/cycle，最低的 256-cycle 區間是甲 48.0、乙 39.25。24 個功能測試與乙的 negative test 都符合預期，不含 cycle 數。
+
+**(6) 第三版的 64x64，RTL 什麼都還沒有看過**：沒有功能測試，也沒有 cycle 數。模擬器是第二版的，沒有重編。
+
+**(7) 條件之間的關係，固定之前就知道，條件沒有因此改：** 判斷用的 B1、B4 沒有變，所以第二版那一節的 (6) 仍然成立。條件 4 的 A4（HBM2）和第二版是同一份程式與模擬器，預期還是沒過。
+B4 真正比較嚴的是條件 6，不是 34,445：4 個 ÷ 1 個陣列的比值要和模型的 1.0042 相差 5% 以內。B1 如果和第二版的 31,309 差不多，B4 要在約 33,013 以下才會過。
 
 ## 第二版量測前已經看過的數字
 

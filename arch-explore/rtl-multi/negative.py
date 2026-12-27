@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""P5b 的 negative test：project-plan.md §3.6、§3.7 列的每一種錯誤，checker 都要判 FAIL，而且原因要是預期的那一條。結果寫 negative_tests.csv。
+"""P5b 的 negative test：project-plan.md §3.6、§3.7、§3.9 列的每一種錯誤，checker 都要判 FAIL，而且原因要是預期的那一條。結果寫 negative_tests.csv。
 
 用法（.work/p4d/onnxim/venv/bin/python）：
   negative.py [-j N] [--where mac|modal]    需要 quad16_dp 的模擬器。跑 6 個植入錯誤的 RTL 模擬與 3 個對照，其餘不需要模擬器
   negative.py --quick                       只做不需要模擬器的，印出來，不寫 CSV
-  negative.py --one64 --where modal         第二版步驟 2：1 個 64x64、N = 256，只有功能測試，輸出不含 cycle 數。4 個植入錯誤的 RTL 模擬與 2 個對照；CSV 只換這一部分的列
-  negative.py --quad64 --where modal        第二版步驟 5：4 個 64x64、雙 port、N = 256，同樣只有功能測試。5 個植入錯誤與 2 個對照（B4、D2）；步驟 4 通過才准執行（run.py gate）
+  negative.py --quad16 <cha|chb>            第三版 §3.9 步驟 1：4 個 16x16、N = 256，新的 B，只有功能測試。5 個植入錯誤的 RTL 模擬與 2 個對照（B4、AIW）
+  negative.py --one64 --where modal         第三版：1 個 64x64，新的 B1，只有功能測試，輸出不含 cycle 數。4 個植入錯誤與 1 個對照。§3.9 沒有要求，需要時才跑
+  negative.py --quad64 --where modal        第三版 §3.9 步驟 4：4 個 64x64、雙 port，新的 B4，同樣只有功能測試。5 個植入錯誤與 2 個對照（B4、AS）；步驟 3 通過才准執行（run.py gate）
+這三種只換 CSV 裡自己的列，前兩版的列都保留。**要保留第一版的列，就不要執行不加參數的 negative.py**，只想確認時用 --quick。
 錯誤分四種來源：程式植入（真的 RTL 模擬，sw/p5b.c 的 inject）、把真的模擬輸出改壞、由 Verilog 改壞（check_rtl.py selftest）、編造的 log 或數字（check_test.py 的產生器）。
-產物在 .work/p5b/negative/；1 個 64x64 的在 one64-v2/，第一版的 one64/ 與它在 CSV 的列（「1 個 64x64：」開頭）保留，不再產生。M2 自己的 negative test（少推進一次、延遲少算等）在 memory/，不在這裡。
+產物在 .work/p5b/negative/；第三版的在 quad16-v3-<候選>/、one64-v3/、quad64-v3/；前兩版的 one64/、one64-v2/、quad64-v2/ 與它們在 CSV 的列（「1 個 64x64：」與有「第二版」的）保留，不再產生。M2 自己的 negative test（少推進一次、延遲少算等）在 memory/，不在這裡。
 """
 import argparse, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +19,8 @@ import cases, check as c, check_test as fake, run
 
 OUT = c.W / "negative"
 DP = "quad16_dp"
-O64_1, O64, Q64 = "1 個 64x64：", "1 個 64x64，第二版：", "4 個 64x64，第二版："        # 這三部分的列都以它開頭；第一個是第一版的，只保留
+OLD = ("1 個 64x64：", "1 個 64x64，第二版：", "4 個 64x64，第二版：")        # 前兩版的列都以它開頭，只保留
+O64, Q64 = c.NEGATIVE["one64"], c.NEGATIVE["quad64"]
 FIELDS = ["injected", "expected", "checker", "as_expected", "reason"]
 ROWS = []
 
@@ -90,28 +93,29 @@ def tiles():
 
 
 def frozen():
-    """先固定預測、commit、push 才能量，1 個 64x64 還要功能測試全部 PASS，4 個 64x64 還要步驟 4 已通過。用假的 repo 與遠端。"""
-    ONE, DP4, keep = c.NAMES[2]["one"], c.NAMES[2]["dp"], (c.RUNS, c.func_errors)
+    """先固定預測、commit、push 才能量，1 個 64x64 還要功能測試全部 PASS，4 個 64x64 還要步驟 3 已通過。用假的 repo 與遠端。"""
+    ONE, DP4, keep = c.NAMES[3]["one"], c.NAMES[3]["dp"], (c.RUNS, c.func_errors, c.choice_errors, c.CANDIDATE)
     def ask(a, conf=ONE):
         try: run.gate(conf, "measure", a); return []
         except run.Refused as e: return [f"拒絕執行：{e}"]
     with tempfile.TemporaryDirectory() as d:
-        c.RUNS = Path(d) / "runs"
+        c.RUNS, c.choice_errors, c.CANDIDATE = Path(d) / "runs", lambda root: [], c.CANDIDATE or "cha"      # 選候選另外測（check_test.py）
         try:
             a, git = fake.repo(Path(d)); fake.freeze(a); git("add", "-A"); git("commit", "-qm", "1"); git("push", "-q", "origin", "main"); row("功能測試還沒有做就想量 1 個 64x64", ask(a), "功能測試還沒有全部 PASS")
-            row("步驟 4 還沒有結果就想量 4 個 64x64", ask(a, DP4), "步驟 4 還沒有通過")
+            row("步驟 3 還沒有結果就想量 4 個 64x64", ask(a, DP4), "步驟 3 還沒有通過")
             c.func_errors = lambda conf: []                              # 下面都當成功能測試已經通過
-            row("預測已經 commit 並 push", ask(a)); row("第一版已經結束，還想量", ask(a, "one64_dp"), "第一版的設定，已經結束")
-            p = a / c.PREDICTIONS[2]; o = p.read_text(); p.write_text(o + "x"); row("預測檔的 SHA-256 不符", ask(a), "SHA-256 和固定時不同"); p.write_text(o)
+            row("預測已經 commit 並 push", ask(a)); row("第一版已經結束，還想量", ask(a, "one64_dp"), "第一版的設定，已經結束"); row("第二版已經結束，還想量", ask(a, "quad64_dp_n256"), "第二版的設定，已經結束")
+            p = a / c.PREDICTIONS[3]; o = p.read_text(); p.write_text(o + "x"); row("預測檔的 SHA-256 不符", ask(a), "SHA-256 和固定時不同"); p.write_text(o)
             fake.write_predictions(a, 1001); fake.freeze(a); git("commit", "-qam", "2"); row("預測還沒有 push 就想量", ask(a), "還沒有 push")
             def pushed(what, want): git("commit", "-qam", what); git("push", "-q", "origin", "main"); row(what, ask(a), want)
-            for what, n in (("固定的清單沒有 RTL", f".work/p5b/rtl/{ONE}.sha256"), ("固定的清單沒有模擬器", c.sim_name(ONE)), ("固定的清單沒有 checker 的程式", c.RTL_MULTI + "check.py"), ("固定的清單沒有測試程式的 ELF", ".work/p5b/elf/o64_pad/B.elf"), ("固定的清單沒有第一版的預測", c.PREDICTIONS[1])):
+            for what, n in (("固定的清單沒有 RTL", f".work/p5b/rtl/{c.rtl_of(ONE)}.sha256"), ("固定的清單沒有模擬器", c.sim_name(ONE)), ("固定的清單沒有 checker 的程式", c.RTL_MULTI + "check.py"), ("固定的清單沒有測試程式的 ELF", ".work/p5b/elf/o64_pad/C.elf"), ("固定的清單沒有第一版的預測", c.PREDICTIONS[1]), ("固定的清單沒有第二版的預測", c.PREDICTIONS[2]), ("固定的清單沒有第二版的雜湊檔", c.FROZEN[2])):
                 fake.freeze(a, skip=n); pushed(what, f"沒有 {n}")
+            fake.write_predictions(a, B4=2000); fake.freeze(a); pushed("B4 的比較對象換成新位址的 ONNXim（D23）", "比較對象不對")
             p.write_text(o.splitlines()[0] + "\n"); fake.freeze(a); pushed("預測檔只有標題列", "少了")
             fake.write_predictions(a, skip=(ONE, "B1", "m2")); fake.freeze(a); pushed("預測檔少了要量的 B1", f"{ONE} B1 m2")
-        finally: c.RUNS, c.func_errors = keep
-    with tempfile.TemporaryDirectory() as d:                             # 還沒有固定預測的 repo；不看現在的狀態，預測公開之後這兩項才不會變
-        row("現在就想量 64x64", ask(Path(d), DP4), "還沒有固定預測"); row("現在就想量只列出的對照", ask(Path(d), c.COMPARE[0]), "還沒有固定預測")
+            row("現在就想量 64x64", ask(Path(d) / "空的", DP4), "還沒有固定預測")      # 還沒有固定預測的 repo；不看現在的狀態，預測公開之後這一項才不會變
+            c.CANDIDATE = None; row("還沒有選候選就想量", ask(a), "還沒有選候選")
+        finally: c.RUNS, c.func_errors, c.choice_errors, c.CANDIDATE = keep
 
 
 def numbers():
@@ -132,7 +136,7 @@ def numbers():
     row("D2 等於重疊的模型值加 1,024", d2(38322)); row("D2 等於不重疊的模型值", d2(41198), "中點")
 
 
-# ---------- 步驟 2、5：64x64 的功能測試 ----------
+# ---------- 第三版：4 個 16x16 與 64x64 的功能測試 ----------
 def big(o, config, name, head, cases_, injects):
     """name：產物放 negative/ 下的哪個目錄。第一個案例沒有植入錯誤與植入錯誤各跑一次，其餘案例只當對照；再把每個案例的期望值各改 1 bit。功能測試沒有 cycle 數，所以不含「拿掉 barrier」（4）。回傳輸出的位置。"""
     base, bad, top = [(config, case, "m1_l50", 1) for case in cases_], {i: INJECT[i] for i in injects}, OUT / name
@@ -154,7 +158,7 @@ def big(o, config, name, head, cases_, injects):
 
 
 def one64(o):
-    at, base = big(o, c.NAMES[2]["one"], "one64-v2", O64, ("B1", "ACHK1"), (1, 3, 5, 6))      # 2、4 要有 4 個陣列
+    at, base = big(o, c.NAMES[3]["one"], "one64-v3", O64, ("B1",), (1, 3, 5, 6))      # 2、4 要有 4 個陣列
     # 把一份真的輸出加上編造的 cycle 數，再走一次存檔的流程：要整份刪掉
     src, p = at("base", base[0]), at("leak", base[0]); lines = Path(f"{src}.log").read_text().splitlines()
     with tempfile.TemporaryDirectory() as d:
@@ -165,25 +169,27 @@ def one64(o):
     row(f"{O64}功能測試的輸出裡有 cycle 數（編造的），整份刪掉", c.check_run(p)["errors"] if gone else [f"沒有刪掉：{left}"], "結束碼是 97")
 
 
-def quad64(o): big(o, c.NAMES[2]["dp"], "quad64-v2", Q64, ("B4", "D2"), (1, 2, 3, 5, 6))
+def quad64(o): big(o, c.NAMES[3]["dp"], "quad64-v3", Q64, ("B4", "AS"), (1, 2, 3, 5, 6))
+def quad16(o): big(o, f"quad16_dp_n256_{o.quad16}", f"quad16-v3-{o.quad16}", c.NEGATIVE[o.quad16], ("B4", "AIW"), (1, 2, 3, 5, 6))
 
 
 def save(part):
-    """這次跑的列換掉舊的，其他部分的列照舊，第一版的 1 個 64x64 也是。part：O64、Q64，或空字串（4 個 16x16 與不需要模擬器的）。"""
+    """這次跑的列換掉舊的，其他部分的列照舊，順序不變；新的部分接在最後。part：列的開頭，或空字串（4 個 16x16 與不需要模擬器的）。"""
     f = c.HERE / "negative_tests.csv"; old = c.read_csv(f) if f.exists() else []
-    of = lambda r: next((p for p in (O64_1, O64, Q64) if r["injected"].removeprefix("（對照組）").startswith(p)), "")
-    c.write_csv(f, [r for p in ("", O64_1, O64, Q64) for r in (ROWS if p == part else old) if of(r) == p], FIELDS)
+    parts = ("", *OLD, *c.NEGATIVE.values())
+    of = lambda r: next((p for p in parts[1:] if r["injected"].removeprefix("（對照組）").startswith(p)), "")
+    c.write_csv(f, [r for p in parts for r in (ROWS if p == part else old) if of(r) == p], FIELDS)
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--one64", action="store_true"); ap.add_argument("--quad64", action="store_true"); ap.add_argument("-j", type=int, default=4, choices=range(1, 5)); ap.add_argument("--where", choices=["mac", "modal"], default="mac"); ap.add_argument("--quick", action="store_true"); o = ap.parse_args()
-    if o.one64 or o.quad64:
-        try: (one64 if o.one64 else quad64)(o)
+    ap = argparse.ArgumentParser(); ap.add_argument("--one64", action="store_true"); ap.add_argument("--quad64", action="store_true"); ap.add_argument("--quad16", choices=c.CANDIDATES); ap.add_argument("-j", type=int, default=4, choices=range(1, 5)); ap.add_argument("--where", choices=["mac", "modal"], default="mac"); ap.add_argument("--quick", action="store_true"); o = ap.parse_args()
+    if o.one64 or o.quad64 or o.quad16:
+        try: (one64 if o.one64 else quad64 if o.quad64 else quad16)(o)
         except run.Refused as e: sys.exit(f"拒絕：{e}")
     else:
         if not o.quick: simulate(o); real()
         for f in (rtl, tiles, frozen, numbers): f()
-    if not o.quick: save(O64 if o.one64 else Q64 if o.quad64 else "")
+    if not o.quick: save(O64 if o.one64 else Q64 if o.quad64 else c.NEGATIVE[o.quad16] if o.quad16 else "")
     bad = sum(r["as_expected"] != "yes" for r in ROWS); print(f"{'PASS' if not bad else 'FAIL'}：{len(ROWS)} 項，{bad} 項不符預期"); return bad
 
 

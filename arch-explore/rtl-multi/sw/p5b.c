@@ -79,6 +79,8 @@ struct bug { int skip, count; bool cpu; int input; };
 #define FULL (LOCAL_ROWS / STEP)        // 幾個 mvin 放滿
 #define BYTES (DIM * ROW)
 _Static_assert(MVINS % FULL == 0, "the last fill must cover the whole memory");
+#ifndef IN_STRIDE
+#define IN_AT(offset) (offset)
 static void setup(void) { configure(ROW, ROW, ROW, 1.0f); }
 static __attribute__((noinline)) void load(uint64_t from, int n) {
   uint32_t row = 0;
@@ -87,20 +89,36 @@ static __attribute__((noinline)) void load(uint64_t from, int n) {
     row += STEP; if (row == LOCAL_ROWS) row = 0;
   }
 }
-static __attribute__((noinline)) void store(int h, int part, uint64_t from, bool cpu) {
+#define LOAD(in, first, n) load(AT((in) + (first) * BYTES), n)
+#else
+// 分開放的輸入（§3.9）：一列 IN_COLS 個 mvin 並排，相鄰兩列隔 IN_STRIDE bytes。IN_AT：連續存放時的第幾個 byte，實際在哪裡
+#define IN_AT(offset) ((offset) / BYTES / IN_COLS * (DIM * IN_STRIDE) + (offset) / BYTES % IN_COLS * ROW + (offset) % BYTES / ROW * IN_STRIDE + (offset) % ROW)
+static void setup(void) { configure(IN_STRIDE, ROW, ROW, 1.0f); }
+static __attribute__((noinline)) void load(uint64_t in, int first, int n) {
+  uint64_t from = in + IN_AT(first * BYTES);
+  uint32_t row = 0;
+  for (int i = 0, col = first % IN_COLS; i < n; i++) {
+    MVIN(from, LOCAL | row, COLS, DIM);
+    from += ROW; if (++col == IN_COLS) { col = 0; from += DIM * IN_STRIDE - IN_COLS * ROW; }
+    row += STEP; if (row == LOCAL_ROWS) row = 0;
+  }
+}
+#define LOAD(in, first, n) load(AT(in), first, n)
+#endif
+static __attribute__((noinline)) void store(int h, int part, uint64_t from, bool cpu) {      // from：這一批的第一個 byte，用連續存放時的位置算
   uint32_t to = OUT[h] + part * FULL * BYTES;
   for (int i = 0; i < FULL - cpu; i++) MVOUT(AT(to + i * BYTES), LOCAL_OUT | i * STEP, COLS, DIM);
   gemmini_fence();
-  if (cpu) for (int i = (FULL - 1) * BYTES; i < FULL * BYTES; i++) p5b_data_start[to + i] = p5b_data_start[from + i];
+  if (cpu) for (int i = (FULL - 1) * BYTES; i < FULL * BYTES; i++) p5b_data_start[to + i] = p5b_data_start[IN[h] + IN_AT(from - IN[h] + i)];
 }
 static void work(int h, struct bug *b) {
 #if CHECK_ALL                           // 每載滿一次就全部寫回，載入的每個 byte 都比對得到
   for (int p = 0; p < MVINS / FULL; p++) {
-    load(AT(IN[b->input] + p * FULL * BYTES), FULL - (b->skip >= 0 && p == MVINS / FULL - 1)); gemmini_fence();
+    LOAD(IN[b->input], p * FULL, FULL - (b->skip >= 0 && p == MVINS / FULL - 1)); gemmini_fence();
     store(h, p, IN[h] + p * FULL * BYTES, b->cpu && p == MVINS / FULL - 1);
   }
 #else
-  load(AT(IN[b->input]), MVINS - (b->skip >= 0));
+  LOAD(IN[b->input], 0, MVINS - (b->skip >= 0));
 #endif
 }
 static void after(int h, struct bug *b) {
@@ -125,15 +143,18 @@ static void after(int h, struct bug *b) { if (b->cpu) cpu_output(); }
 #ifndef A_STRIDE
 #define A_STRIDE K                      // A 的列距；每列多留 64 bytes 的案例由標頭檔定義（§3.7）
 #endif
-static void setup(void) { configure(A_STRIDE, TN, N, SCALE); }
+#ifndef W_STRIDE
+#define W_STRIDE TN                     // weight 的列距；分用記憶體通道的案例由標頭檔定義（§3.9）
+#endif
+static void setup(void) { configure(A_STRIDE, W_STRIDE, N, SCALE); }
 static __attribute__((noinline)) void work(int h, struct bug *b) {
   const uint64_t a = AT(ACT[b->input]), out = AT(OUT[h]);
   uint64_t w = AT(WEIGHT[h]);            // weight 依切塊連續存放
   for (int n = 0; n < N; n += TN)
-    for (int k = 0; k < K; k += TK, w += TK * TN) {
+    for (int k = 0; k < K; k += TK, w += TK * W_STRIDE) {
       const bool last = k + TK == K;
       if (SKIPPED(b)) continue;
-      block(a + k, A_STRIDE, w, TN, last && !(b->cpu && n + TN == N) ? out + n : 0, N, M, TK, TN, k == 0);
+      block(a + k, A_STRIDE, w, W_STRIDE, last && !(b->cpu && n + TN == N) ? out + n : 0, N, M, TK, TN, k == 0);
     }
 }
 #endif
