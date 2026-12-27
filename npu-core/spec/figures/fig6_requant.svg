@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg width="170mm" height="150.1mm" viewBox="28 28 769 679" xmlns="http://www.w3.org/2000/svg">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 698.74)">
+<title>INT32 轉 INT8</title>
+<polygon fill="white" stroke="none" points="-36,36 -36,-698.74 789.32,-698.74 789.32,36 -36,36"/>
+<g id="node1" class="node">
+<title>x</title>
+<path fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" d="M544.57,-662.74C544.57,-662.74 123.25,-662.74 123.25,-662.74 117.25,-662.74 111.25,-656.74 111.25,-650.74 111.25,-650.74 111.25,-630.7 111.25,-630.7 111.25,-624.7 117.25,-618.7 123.25,-618.7 123.25,-618.7 544.57,-618.7 544.57,-618.7 550.57,-618.7 556.57,-624.7 556.57,-630.7 556.57,-630.7 556.57,-650.74 556.57,-650.74 556.57,-656.74 550.57,-662.74 544.57,-662.74"/>
+<text xml:space="preserve" text-anchor="middle" x="333.91" y="-634.12" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">x：INT32（accumulator 的一個元素），n = SHIFT</text>
+</g>
+<g id="node2" class="node">
+<title>sh</title>
+<path fill="#fff4e6" stroke="#d35400" stroke-width="1.6" d="M183.82,-570.57C183.82,-570.57 76,-570.57 76,-570.57 70,-570.57 64,-564.57 64,-558.57 64,-558.57 64,-519.78 64,-519.78 64,-513.78 70,-507.78 76,-507.78 76,-507.78 183.82,-507.78 183.82,-507.78 189.82,-507.78 195.82,-513.78 195.82,-519.78 195.82,-519.78 195.82,-558.57 195.82,-558.57 195.82,-564.57 189.82,-570.57 183.82,-570.57"/>
+<text xml:space="preserve" text-anchor="middle" x="129.91" y="-541.95" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">算術右移</text>
+<text xml:space="preserve" text-anchor="middle" x="129.91" y="-523.2" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">q = x &gt;&gt;&gt; n</text>
+</g>
+<g id="edge1" class="edge">
+<title>x&#45;&gt;sh</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M289.39,-618C264.77,-605.98 233.5,-590.73 205.19,-576.91"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="206.69,-574.14 197.22,-573.02 203.93,-579.8 206.69,-574.14"/>
+<text xml:space="preserve" text-anchor="middle" x="283.56" y="-590.35" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222">   32 bits </text>
+</g>
+<g id="node3" class="node">
+<title>g</title>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M430.94,-571.7C430.94,-571.7 236.87,-571.7 236.87,-571.7 230.87,-571.7 224.87,-565.7 224.87,-559.7 224.87,-559.7 224.87,-518.66 224.87,-518.66 224.87,-512.66 230.87,-506.66 236.87,-506.66 236.87,-506.66 430.94,-506.66 430.94,-506.66 436.94,-506.66 442.94,-512.66 442.94,-518.66 442.94,-518.66 442.94,-559.7 442.94,-559.7 442.94,-565.7 436.94,-571.7 430.94,-571.7"/>
+<text xml:space="preserve" text-anchor="middle" x="333.91" y="-543.08" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">剛好一半的 bit</text>
+<text xml:space="preserve" text-anchor="middle" x="333.91" y="-522.08" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">g = (n ≥ 1) ? x[n−1] : 0</text>
+</g>
+<g id="edge2" class="edge">
+<title>x&#45;&gt;g</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M333.91,-618.12C333.91,-607.88 333.91,-595.26 333.91,-583.18"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="337.06,-583.3 333.91,-574.3 330.76,-583.3 337.06,-583.3"/>
+<text xml:space="preserve" text-anchor="middle" x="337.66" y="-590.35" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+</g>
+<g id="node4" class="node">
+<title>s</title>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M734.07,-571.7C734.07,-571.7 483.75,-571.7 483.75,-571.7 477.75,-571.7 471.75,-565.7 471.75,-559.7 471.75,-559.7 471.75,-518.66 471.75,-518.66 471.75,-512.66 477.75,-506.66 483.75,-506.66 483.75,-506.66 734.07,-506.66 734.07,-506.66 740.07,-506.66 746.07,-512.66 746.07,-518.66 746.07,-518.66 746.07,-559.7 746.07,-559.7 746.07,-565.7 740.07,-571.7 734.07,-571.7"/>
+<text xml:space="preserve" text-anchor="middle" x="608.91" y="-543.08" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">更低的 bits</text>
+<text xml:space="preserve" text-anchor="middle" x="608.91" y="-522.08" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">s = (n ≥ 2) ? (x[n−2:0] ≠ 0) : 0</text>
+</g>
+<g id="edge3" class="edge">
+<title>x&#45;&gt;s</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M393.92,-618C427.72,-605.76 470.8,-590.17 509.51,-576.16"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="510.53,-579.14 517.92,-573.12 508.39,-573.22 510.53,-579.14"/>
+<text xml:space="preserve" text-anchor="middle" x="475.16" y="-590.35" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+</g>
+<g id="node5" class="node">
+<title>c</title>
+<path fill="#deebf7" stroke="#2980b9" stroke-width="1.6" d="M433.44,-459.66C433.44,-459.66 242.37,-459.66 242.37,-459.66 236.37,-459.66 230.37,-453.66 230.37,-447.66 230.37,-447.66 230.37,-408.87 230.37,-408.87 230.37,-402.87 236.37,-396.87 242.37,-396.87 242.37,-396.87 433.44,-396.87 433.44,-396.87 439.44,-396.87 445.44,-402.87 445.44,-408.87 445.44,-408.87 445.44,-447.66 445.44,-447.66 445.44,-453.66 439.44,-459.66 433.44,-459.66"/>
+<text xml:space="preserve" text-anchor="middle" x="337.91" y="-431.04" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">進位判斷</text>
+<text xml:space="preserve" text-anchor="middle" x="337.91" y="-412.29" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">c = g AND (s OR q[0])</text>
+</g>
+<g id="edge4" class="edge">
+<title>sh&#45;&gt;c</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M189.24,-507.12C214.04,-494.12 243.04,-478.94 268.8,-465.45"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="270.25,-468.25 276.76,-461.28 267.33,-462.67 270.25,-468.25"/>
+<text xml:space="preserve" text-anchor="middle" x="265.11" y="-478.31" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222">   q[0] </text>
+</g>
+<g id="node6" class="node">
+<title>add</title>
+<path fill="#fff4e6" stroke="#d35400" stroke-width="1.6" d="M187.32,-307.87C187.32,-307.87 64.5,-307.87 64.5,-307.87 58.5,-307.87 52.5,-301.87 52.5,-295.87 52.5,-295.87 52.5,-254.83 52.5,-254.83 52.5,-248.83 58.5,-242.83 64.5,-242.83 64.5,-242.83 187.32,-242.83 187.32,-242.83 193.32,-242.83 199.32,-248.83 199.32,-254.83 199.32,-254.83 199.32,-295.87 199.32,-295.87 199.32,-301.87 193.32,-307.87 187.32,-307.87"/>
+<text xml:space="preserve" text-anchor="middle" x="125.91" y="-279.25" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">加法，33 bits</text>
+<text xml:space="preserve" text-anchor="middle" x="125.91" y="-258.25" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">t = q + c</text>
+</g>
+<g id="edge7" class="edge">
+<title>sh&#45;&gt;add</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M129.44,-507.12C128.73,-461.04 127.41,-374.32 126.6,-321.31"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="129.75,-321.49 126.46,-312.54 123.45,-321.58 129.75,-321.49"/>
+<text xml:space="preserve" text-anchor="middle" x="166.19" y="-423.41" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222">   q：32 bits </text>
+</g>
+<g id="edge5" class="edge">
+<title>g&#45;&gt;c</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M335.09,-506.09C335.49,-495.15 335.95,-482.76 336.37,-471.17"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="339.51,-471.45 336.7,-462.34 333.22,-471.22 339.51,-471.45"/>
+<text xml:space="preserve" text-anchor="middle" x="347.4" y="-478.31" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222">   g </text>
+</g>
+<g id="edge6" class="edge">
+<title>s&#45;&gt;c</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M528.7,-505.94C496.17,-492.87 458.5,-477.73 425.28,-464.38"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="426.47,-461.46 416.94,-461.03 424.12,-467.31 426.47,-461.46"/>
+<text xml:space="preserve" text-anchor="middle" x="500.51" y="-478.31" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222">   s </text>
+</g>
+<g id="edge8" class="edge">
+<title>c&#45;&gt;add</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M288.19,-396.23C253.69,-374.7 213.91,-349.87 213.91,-349.87 213.91,-349.87 193.84,-333.1 172.86,-315.58"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="174.94,-313.21 166.02,-309.86 170.91,-318.05 174.94,-313.21"/>
+<text xml:space="preserve" text-anchor="middle" x="291.16" y="-368.52" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222">   c：1 bit </text>
+</g>
+<g id="node9" class="node">
+<title>ex</title>
+<path fill="none" stroke="none" stroke-width="1.6" d="M741.32,-349.87C741.32,-349.87 240.5,-349.87 240.5,-349.87 234.5,-349.87 228.5,-343.87 228.5,-337.87 228.5,-337.87 228.5,-212.83 228.5,-212.83 228.5,-206.83 234.5,-200.83 240.5,-200.83 240.5,-200.83 741.32,-200.83 741.32,-200.83 747.32,-200.83 753.32,-206.83 753.32,-212.83 753.32,-212.83 753.32,-337.87 753.32,-337.87 753.32,-343.87 747.32,-349.87 741.32,-349.87"/>
+<text xml:space="preserve" text-anchor="middle" x="490.91" y="-321.25" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">例：SHIFT = 3</text>
+<text xml:space="preserve" text-anchor="middle" x="490.91" y="-300.25" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">x = 28：q = 3、g = 1、s = 0、c = 1、t = 4、y = 4</text>
+<text xml:space="preserve" text-anchor="middle" x="490.91" y="-279.25" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">x = 20：q = 2、g = 1、s = 0、c = 0、t = 2、y = 2</text>
+<text xml:space="preserve" text-anchor="middle" x="490.91" y="-258.25" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">x = 1020：q = 127、g = 1、s = 0、c = 1、t = 128、y = 127</text>
+<text xml:space="preserve" text-anchor="middle" x="490.91" y="-216.25" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">粗實線：多 bits 的數值　細虛線：判斷進位用的 bits 與進位 c</text>
+</g>
+<g id="node7" class="node">
+<title>sat</title>
+<path fill="#fff4e6" stroke="#d35400" stroke-width="1.6" d="M239.82,-153.83C239.82,-153.83 12,-153.83 12,-153.83 6,-153.83 0,-147.83 0,-141.83 0,-141.83 0,-103.04 0,-103.04 0,-97.04 6,-91.04 12,-91.04 12,-91.04 239.82,-91.04 239.82,-91.04 245.82,-91.04 251.82,-97.04 251.82,-103.04 251.82,-103.04 251.82,-141.83 251.82,-141.83 251.82,-147.83 245.82,-153.83 239.82,-153.83"/>
+<text xml:space="preserve" text-anchor="middle" x="125.91" y="-125.21" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">飽和</text>
+<text xml:space="preserve" text-anchor="middle" x="125.91" y="-106.46" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">y = min(max(t, −128), 127)</text>
+</g>
+<g id="edge9" class="edge">
+<title>add&#45;&gt;sat</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M125.91,-242.34C125.91,-220.52 125.91,-191.33 125.91,-167.34"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="129.06,-167.55 125.91,-158.55 122.76,-167.55 129.06,-167.55"/>
+<text xml:space="preserve" text-anchor="middle" x="161.53" y="-172.48" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222">   t：33 bits </text>
+</g>
+<g id="node8" class="node">
+<title>y</title>
+<path fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" d="M167.07,-44.04C167.07,-44.04 84.75,-44.04 84.75,-44.04 78.75,-44.04 72.75,-38.04 72.75,-32.04 72.75,-32.04 72.75,-12 72.75,-12 72.75,-6 78.75,0 84.75,0 84.75,0 167.07,0 167.07,0 173.07,0 179.07,-6 179.07,-12 179.07,-12 179.07,-32.04 179.07,-32.04 179.07,-38.04 173.07,-44.04 167.07,-44.04"/>
+<text xml:space="preserve" text-anchor="middle" x="125.91" y="-15.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">y：INT8</text>
+</g>
+<g id="edge10" class="edge">
+<title>sat&#45;&gt;y</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M125.91,-90.3C125.91,-79.84 125.91,-68.13 125.91,-57.44"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="129.06,-57.55 125.91,-48.55 122.76,-57.55 129.06,-57.55"/>
+<text xml:space="preserve" text-anchor="middle" x="149.53" y="-62.69" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="13.00" fill="#222222">   8 bits </text>
+</g>
+</g>
+</svg>

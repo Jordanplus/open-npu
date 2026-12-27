@@ -1,0 +1,32 @@
+{
+ "_note": "出處：npu_core_spec.md 9.3～9.5 節、第 12 章、14.2 節的 tr7。右邊的例子依同一組規則手算。",
+ "_args": ["--splines", "polyline", "--ranksep", "0.4"],
+ "nodes": [
+  {"id": "push", "label": "寫 CMD_PUSH", "layer": 1, "border": "#2C3E50", "fill": "#F2F4F4"},
+  {"id": "chk", "label": "檢查 ERROR、OP、ROWS、\n位址、有沒有 weight、FREE", "layer": 1, "border": "#2980B9", "fill": "#DEEBF7"},
+  {"id": "rej", "label": "不收\nFREE 不變", "layer": 1, "border": "#C0392B", "fill": "#FDE2E4"},
+  {"id": "wait", "label": "等待\n佔用一筆", "layer": 1, "border": "#7D6608", "fill": "#FEF9E7"},
+  {"id": "iss", "label": "已發出\n佔用一筆", "layer": 1, "border": "#D35400", "fill": "#FFF4E6"},
+  {"id": "done", "label": "已完成\n仍佔用一筆", "layer": 1, "border": "#27AE60", "fill": "#E2F0D9"},
+  {"id": "free", "label": "已釋放\n空出一筆", "layer": 1, "border": "#2C3E50", "fill": "#F2F4F4"},
+  {"id": "x0", "label": "例：一開始 FREE = 12\n（由上往下是時間先後）", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"},
+  {"id": "x1", "label": "收下 #1（LOAD）\nFREE = 11", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"},
+  {"id": "x2", "label": "收下 #2（MATMUL，和 #1 無關）\nFREE = 10", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"},
+  {"id": "x3", "label": "#2 先完成，#1 還沒完成\nFREE 仍是 10", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"},
+  {"id": "x4", "label": "#1 完成，釋放 #1\nFREE = 11", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"},
+  {"id": "x5", "label": "下一個 cycle 釋放 #2\nFREE = 12", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"}
+ ],
+ "links": [
+  {"source": "push", "target": "chk", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "chk", "target": "rej", "label": "  任何一項不通過", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "chk", "target": "wait", "label": "  收下\n  FREE 減 1", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "wait", "target": "iss", "label": "  發出：較舊的都已發出，\n  沒有要等的指令，單元有空位\n  FREE 不變", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "iss", "target": "done", "label": "  完成\n  FREE 不變", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "done", "target": "free", "label": "  釋放：較舊的都已釋放，\n  每 cycle 最多一筆\n  FREE 加 1", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "x0", "target": "x1", "color": "#7F8C8D", "penwidth": 1.3, "style": "dashed"},
+  {"source": "x1", "target": "x2", "color": "#7F8C8D", "penwidth": 1.3, "style": "dashed"},
+  {"source": "x2", "target": "x3", "color": "#7F8C8D", "penwidth": 1.3, "style": "dashed"},
+  {"source": "x3", "target": "x4", "color": "#7F8C8D", "penwidth": 1.3, "style": "dashed"},
+  {"source": "x4", "target": "x5", "color": "#7F8C8D", "penwidth": 1.3, "style": "dashed"}
+ ]
+}

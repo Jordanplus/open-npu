@@ -47,7 +47,7 @@
 npu-core/
 ├── project-plan.md  status.md  toolchain.md
 ├── docs/data-structures.md   交接檔格式，改格式前先改這份
-├── spec/                     規格書原稿與轉 PDF 的腳本
+├── spec/                     規格書原稿、圖與轉 PDF 的腳本
 └── model/                    SystemC 模型、描述檔、測試
 .work/npu-core/               編譯產物、log、草稿；不進版控
 ```

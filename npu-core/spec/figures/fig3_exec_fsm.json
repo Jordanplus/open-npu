@@ -1,0 +1,23 @@
+{
+ "_note": "出處：npu_core_spec.md 第 13 章。①～⑨ 是 Table 13-2 由上往下的順序；⑥、⑨ 都留在 COMPUTE，畫成同一條弧線。",
+ "_args": ["--splines", "polyline", "--ranksep", "0.6"],
+ "nodes": [
+  {"id": "rst", "label": "rst_n_i = 0", "layer": 1, "border": "#2C3E50", "fill": "#F2F4F4"},
+  {"id": "idle", "label": "IDLE（reset 狀態）\n沒有要計算的指令", "layer": 1, "border": "#2980B9", "fill": "#DEEBF7", "penwidth": 3.5},
+  {"id": "ww", "label": "WEIGHT_WAIT\n只讀 weight，每個 cycle 一列", "layer": 1, "border": "#7D6608", "fill": "#FEF9E7"},
+  {"id": "comp", "label": "COMPUTE\n前 ROWS 個 cycles 每個 cycle 讀一列 A，\n同時讀下一個指令的 weight（WLOAD = 1 時）", "layer": 1, "border": "#D35400", "fill": "#FFF4E6"},
+  {"id": "defs", "label": "nxt：下一個要計算的指令已經發到這個單元\nw_ok：那個指令的 WLOAD = 0，或它的 DIM 列 weight\n都已發出讀取（這個 cycle 發出最後一列也算）\nlast：這是目前指令的第 max(ROWS, 4) 個 cycle\n開始一個新指令時（①、④、⑥），它的 WLOAD = 1 就交換 weight", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"}
+ ],
+ "links": [
+  {"source": "rst", "target": "idle", "color": "#2C3E50", "penwidth": 1.6, "style": "dashed"},
+  {"source": "idle", "target": "comp", "label": "  ① nxt = 1 且 w_ok = 1", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "idle", "target": "ww", "label": "  ② nxt = 1 且 w_ok = 0", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "idle", "target": "idle", "label": "  ③ nxt = 0", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "ww", "target": "comp", "label": "  ④ w_ok = 1", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "ww", "target": "ww", "label": "  ⑤ w_ok = 0", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "comp", "target": "ww", "label": "  ⑦ last = 1、nxt = 1、w_ok = 0", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "comp", "target": "idle", "label": "  ⑧ last = 1、nxt = 0", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "comp", "target": "comp", "label": "    ⑥ last = 1、nxt = 1、w_ok = 1\n（開始下一個指令）\n⑨ last = 0", "color": "#2C3E50", "penwidth": 1.6},
+  {"source": "comp", "target": "defs", "style": "invis"}
+ ]
+}

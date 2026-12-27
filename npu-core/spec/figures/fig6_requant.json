@@ -1,0 +1,28 @@
+{
+ "_note": "出處：npu_core_spec.md 11.3 節；例子取自 11.5 節。DIM 個 lane 相同，圖上只畫一個。",
+ "_args": ["--splines", "polyline", "--ranksep", "0.45"],
+ "nodes": [
+  {"id": "x", "label": "x：INT32（accumulator 的一個元素），n = SHIFT", "layer": 1, "border": "#2C3E50", "fill": "#F2F4F4"},
+  {"id": "sh", "label": "算術右移\nq = x >>> n", "layer": 1, "border": "#D35400", "fill": "#FFF4E6"},
+  {"id": "g", "label": "剛好一半的 bit\ng = (n ≥ 1) ? x[n−1] : 0", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"},
+  {"id": "s", "label": "更低的 bits\ns = (n ≥ 2) ? (x[n−2:0] ≠ 0) : 0", "layer": 1, "border": "#7F8C8D", "fill": "#FFFFFF"},
+  {"id": "c", "label": "進位判斷\nc = g AND (s OR q[0])", "layer": 1, "border": "#2980B9", "fill": "#DEEBF7"},
+  {"id": "add", "label": "加法，33 bits\nt = q + c", "layer": 1, "border": "#D35400", "fill": "#FFF4E6"},
+  {"id": "sat", "label": "飽和\ny = min(max(t, −128), 127)", "layer": 1, "border": "#D35400", "fill": "#FFF4E6"},
+  {"id": "y", "label": "y：INT8", "layer": 1, "border": "#2C3E50", "fill": "#F2F4F4"},
+  {"id": "ex", "label": "例：SHIFT = 3\nx = 28：q = 3、g = 1、s = 0、c = 1、t = 4、y = 4\nx = 20：q = 2、g = 1、s = 0、c = 0、t = 2、y = 2\nx = 1020：q = 127、g = 1、s = 0、c = 1、t = 128、y = 127\n\n粗實線：多 bits 的數值　細虛線：判斷進位用的 bits 與進位 c", "layer": 1, "border": "transparent", "fill": "transparent"}
+ ],
+ "links": [
+  {"source": "x", "target": "sh", "label": "  32 bits", "color": "#1F618D", "penwidth": 2.6},
+  {"source": "x", "target": "g", "color": "#444444", "penwidth": 1.3, "style": "dashed"},
+  {"source": "x", "target": "s", "color": "#444444", "penwidth": 1.3, "style": "dashed"},
+  {"source": "sh", "target": "c", "label": "  q[0]", "color": "#444444", "penwidth": 1.3, "style": "dashed"},
+  {"source": "g", "target": "c", "label": "  g", "color": "#444444", "penwidth": 1.3, "style": "dashed"},
+  {"source": "s", "target": "c", "label": "  s", "color": "#444444", "penwidth": 1.3, "style": "dashed"},
+  {"source": "sh", "target": "add", "label": "  q：32 bits", "color": "#1F618D", "penwidth": 2.6},
+  {"source": "c", "target": "add", "label": "  c：1 bit", "color": "#444444", "penwidth": 1.3, "style": "dashed"},
+  {"source": "add", "target": "sat", "label": "  t：33 bits", "color": "#1F618D", "penwidth": 2.6},
+  {"source": "sat", "target": "y", "label": "  8 bits", "color": "#1F618D", "penwidth": 2.6},
+  {"source": "c", "target": "ex", "style": "invis"}
+ ]
+}

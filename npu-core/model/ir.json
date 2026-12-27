@@ -1,0 +1,212 @@
+{
+  "ip": {
+    "name": "npu_core_vp",
+    "dataWidth": 32,
+    "addrWidth": 12,
+    "busAttributes": {
+      "decodeRegionBytes": "0x1000"
+    }
+  },
+  "registers": [
+    {
+      "name": "CMD_SP",
+      "offset": "0x0",
+      "width": 32,
+      "access": "RW",
+      "resetValue": "0x0",
+      "description": "Scratchpad row addresses of the next command",
+      "fields": [
+        {
+          "name": "SP_ADDR",
+          "bitRange": [
+            15,
+            0
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "First scratchpad row: LOAD destination or MATMUL input A"
+        },
+        {
+          "name": "W_ADDR",
+          "bitRange": [
+            31,
+            16
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "First scratchpad row of the weight block, used when WLOAD is 1"
+        }
+      ]
+    },
+    {
+      "name": "CMD_ACC",
+      "offset": "0x4",
+      "width": 32,
+      "access": "RW",
+      "resetValue": "0x0",
+      "description": "Accumulator row address of the next command",
+      "fields": [
+        {
+          "name": "ACC_ADDR",
+          "bitRange": [
+            15,
+            0
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "First accumulator row: MATMUL destination or STORE source"
+        }
+      ]
+    },
+    {
+      "name": "CMD_PUSH",
+      "offset": "0x8",
+      "width": 32,
+      "access": "RW",
+      "resetValue": "0x0",
+      "description": "Remaining command fields; a write submits the command",
+      "fields": [
+        {
+          "name": "OP",
+          "bitRange": [
+            1,
+            0
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "1 LOAD, 2 MATMUL, 3 STORE; 0 is illegal"
+        },
+        {
+          "name": "WLOAD",
+          "bitRange": [
+            2,
+            2
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "MATMUL: 1 loads a new weight block, 0 reuses the previous one"
+        },
+        {
+          "name": "ACCUM",
+          "bitRange": [
+            3,
+            3
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "MATMUL: 1 accumulates, 0 overwrites"
+        },
+        {
+          "name": "FMT",
+          "bitRange": [
+            4,
+            4
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "STORE: 0 INT8, 1 INT32"
+        },
+        {
+          "name": "SHIFT",
+          "bitRange": [
+            12,
+            8
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "STORE with FMT 0: arithmetic right shift amount"
+        },
+        {
+          "name": "ROWS",
+          "bitRange": [
+            31,
+            16
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "Number of rows"
+        }
+      ]
+    },
+    {
+      "name": "STATUS",
+      "offset": "0xC",
+      "width": 32,
+      "access": "RO",
+      "resetValue": "0xC",
+      "description": "Command queue status",
+      "fields": [
+        {
+          "name": "FREE",
+          "bitRange": [
+            3,
+            0
+          ],
+          "access": "RO",
+          "resetValue": "0xC",
+          "description": "Number of free command queue entries"
+        }
+      ]
+    },
+    {
+      "name": "ERROR",
+      "offset": "0x10",
+      "width": 32,
+      "access": "RW1C",
+      "resetValue": "0x0",
+      "description": "Reason the first illegal command was rejected; no command is accepted until it is cleared",
+      "fields": [
+        {
+          "name": "BAD_OP",
+          "bitRange": [
+            0,
+            0
+          ],
+          "access": "RW1C",
+          "resetValue": "0x0",
+          "description": "OP is 0"
+        },
+        {
+          "name": "BAD_ROWS",
+          "bitRange": [
+            1,
+            1
+          ],
+          "access": "RW1C",
+          "resetValue": "0x0",
+          "description": "ROWS is out of range"
+        },
+        {
+          "name": "BAD_ADDR",
+          "bitRange": [
+            2,
+            2
+          ],
+          "access": "RW1C",
+          "resetValue": "0x0",
+          "description": "An address range exceeds the memory"
+        },
+        {
+          "name": "NO_WEIGHT",
+          "bitRange": [
+            3,
+            3
+          ],
+          "access": "RW1C",
+          "resetValue": "0x0",
+          "description": "MATMUL with WLOAD 0 before any weight block was loaded"
+        },
+        {
+          "name": "QUEUE_FULL",
+          "bitRange": [
+            4,
+            4
+          ],
+          "access": "RW1C",
+          "resetValue": "0x0",
+          "description": "No free command queue entry"
+        }
+      ]
+    }
+  ]
+}
