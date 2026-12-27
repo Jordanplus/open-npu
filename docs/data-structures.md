@@ -752,3 +752,23 @@ D20 決定五份 RTL 都改用修正過 `TLToAXI4` 的版本，步驟 1 全部�
 
 P4d 的 `arch_spec.csv`（7.4）已產生。留空的欄位，以及陣列切法（§3.5 的結論是速度不能決定），由使用者決定後，再決定用什麼格式把陣列大小、記憶體容量與頻寬等參數交給 `tpu-uarch-spec.yaml` 或自家 RTL 產生器。
 寫入那個 repo 之前要先取得使用者同意。
+
+## 10. 面積粗估（`arch-explore/area/`）
+
+方法見 `project-plan.md` §3.8。寫：`area.py`。讀：人。log 與 yosys 輸出在 `.work/area/`，每個 CSV 上限 1 MB。
+
+**`area.csv`**，key 是 `group, item, unit`，一列一項：
+
+| 欄位 | 內容 |
+|---|---|
+| `group` | `logic`（邏輯與暫存器）、`sram`（位元與 port）、`area`（換算成 µm²）、`compare`（多幾 %） |
+| `item`、`unit` | 項目；`register_bits`、`nand2_gates`、`sram_bits`、`um2`、`percent` |
+| `sp_n128`、`dp_n128`、`sp_n256`、`dp_n256` | 四種組合，都是 4 個 64x64 合計。沒有 Verilog 的組合由實測的差相加，`basis` 寫 `derived` |
+| `low`、`high` | 只有用到文獻的列：用最低、最高的面積比或密度算出的值 |
+| `basis` | `rtl`、`derived`、`literature`、`assumed` |
+| `sources` | `sources.csv` 的 `id`，多個用 `;` 分開 |
+| `note` | 依據或限制 |
+
+**`sources.csv`**，key 是 `id`：`id`、`title`、`year`、`url`、`process`（製程）、`quantity`（這個來源給的是什麼）、`value`、`unit`、`quote`（原文，不翻譯）、`location`（頁碼、表或圖號）、`note`。讀不到原文的不可以列。
+
+`area.py synth` 產生 yosys 輸出；不加參數時由輸出與 `sources.csv`（人工整理）算出並寫 `area.csv`；`check` 不寫檔，核對 CSV 等於重算的；`selftest` 含植入錯誤。輸出格式照 §0。

@@ -852,6 +852,30 @@ attention 的位址不改，因為 D21 只同意改 decode 與 prefill 的輸入
 **費用：** 步驟 2～4 合計超過 1.5 美元就停。步驟 5 照原訂的 4 美元上限。
 **限制：** 步驟 6 用的整層時間（`fit_ops.csv`）是第一版的位址排列算的，沒有重算；N = 256 的面積沒有估。
 
+### 3.8 面積粗估：雙 port SRAM 與 N = 256
+
+2026-12-27 寫，在算出任何數字之前，也在看到 4 個 64×64 的量測結果之前。給 D19（scratchpad 雙 port 或單 port）與 D21（N = 256 要不要留）做決定用。**只是粗估，不是實體設計**：沒有佈局繞線，沒有時脈與功耗。不影響 §3.6、§3.7 的任何條件。
+
+**要回答的：**
+
+1. scratchpad 由單 port（同一個 bank 一個 cycle 只能讀或寫）改成雙 port（讀、寫各一個），4 個陣列合計 2 MiB，面積多多少。
+2. N 由 128 改成 256，Gemmini 的 DMA 與匯流排多多少暫存器與邏輯閘。
+3. 兩者各佔「4 個 Gemmini」的幾 %。
+
+**算法：**
+
+| 部分 | 怎麼算 | 依據 |
+|---|---|---|
+| 邏輯與暫存器 | 用 yosys 把已經產生的 64×64 Verilog 逐個模組轉成閘數，乘上實例數。比較 `one64_dp` 與 `one64_dp_n256`（N），以及 `quad64_dp_n256` 與 `quad64_sp_n256`（port） | RTL，不是公式 |
+| SRAM 位元數與 port 數 | 由 Verilog 的記憶體巨集清單數 | RTL |
+| 雙 port 對單 port 的面積比 | 公開資料的同製程比較，至少 3 個互相獨立的來源，取最低、最高，**不取單一數字** | 文獻，逐一附出處 |
+| 邏輯與 SRAM 相加 | 換成同一製程的 µm²；邏輯閘與 SRAM 的密度也用公開值，附出處 | 假設，列出範圍 |
+
+- Verilog 不能為了估面積而修改；yosys 讀不進去的語法只准做意義相同的改寫，並列出來。
+- 上游 Verilog 用一般的陣列描述 SRAM，沒有真的巨集；容量是照位元數算，沒有算切成幾個巨集的額外面積，另外列為限制。
+- 結果由沒有參與計算的人另外重算一遍。
+- 只列出數字與範圍，不訂通過條件；要不要接受由使用者決定。
+
 ## 4. 專案目錄結構
 
 ```
@@ -885,6 +909,7 @@ open-npu/
 │   ├── rtl-scale/           P5a：16×16～128×128 的 RTL config、預測、MatMul（matmul_*）與卷積（conv_*）的量測與 checker、重算 ResNet-50 運算時間（resnet50_compute.*）
 │   ├── arch-params/         P4d：ONNXim 的 patch、校正、兩次新案例檢驗的預測與 RTL 量測（holdout*；第二次 24 點都 PASS）、掃描與檢查（sweep.py、check.py；58 點）、事後對照（followup*；31 點，不參與選擇）、架構規格（arch_spec.csv）；§3.5 每 cycle 載入兩列 weight 的模擬與判斷（wide*；126 點，結論是速度不能決定）、陣列的行為模型與 16×16 Verilog 檢查（split_load*）、硬體成本粗估（hw_cost*）；結論與限制見它的 README.md
 │   │   └── patches/         tag queue 上限、LoopConv 指令順序、attention 的等待、每 cycle 載入幾列 weight；negative/、wide-negative/ 給 negative test 用
+│   ├── area/                雙 port SRAM 與 N = 256 的面積粗估（§3.8）：area.py、area.csv、來源清單 sources.csv、結論 README.md
 │   └── rtl-multi/           P5b：4 個 64×64 的 SoC 設定、多核心測試程式、模擬用記憶體模型、monitor、執行腳本、checker、預測與量測（§3.6）。步驟 0（fit*）、步驟 1（4 個 16×16）與步驟 2（1 個 64×64 的功能測試）已跑完；步驟 1 有一項沒過；步驟 3 的預測（predictions.csv）與雜湊（frozen.sha256）已固定，不可以再改。步驟 4（量 1 個 64×64）已跑完，decode 沒過；第二版（§3.7）的步驟 4 通過，正在做步驟 5，預測與雜湊是 predictions2.csv、frozen2.sha256。檔案清單與結論見它的 README.md
 │       ├── patches/         rocket-chip 的 TLToAXI4 修正（D20）；ONNXim 的通道對應、位址與讀取先後、輸入每列多留 64 bytes（D21）；tag queue 筆數的設定（Q = 12，D19）
 │       ├── step1_before_fix/  修正 TLToAXI4 之前的步驟 1 結果，保留不改
@@ -922,6 +947,7 @@ open-npu/
 | `p5a/` | P5a 的 ELF、輸入資料、log、加了 monitor 的模擬器；`colab/` 是沒有用在正式量測的遠端執行腳本 | **先不要刪**：結果 CSV 引用正式量測的 log，P4d 也會用到。之後要刪可以由 `arch-explore/rtl-scale/` 的腳本重建，重量約 1.5 小時 |
 | `p4d/` | P4d 的試算、ONNXim 副本、模擬與 RTL 的 log；`wide/` 是 §3.5 的 log 與暫存檔，`wide/hw_cost/` 是 yosys 的結果，`wide-verify/`、`wide-review*/`、`wide-final/` 是獨立重算、複查與重跑的程式與 log | P5b 決定前**先不要刪**：結果 CSV 引用這裡的 log。要刪可以由 `arch-explore/arch-params/` 的腳本重建 |
 | `p5b/` | P5b。`soc/`、`memory/`、`sw/`、`plan/` 是規劃 §3.6 時的試建與試跑，`review/`、`fix/` 是複查與修正時的試驗，`step0/` 是步驟 0 的正式 log 與模型檔，`step4-diag/` 是步驟 4 沒過之後找原因的 log、分析程式與 ONNXim 副本，`step0-review/`、`step0-verify/` 是步驟 0 的複查與核對，`soc/chipyard/` 是 `gemmini/chipyard-big/` 的副本。步驟 1：`runs/`、`runs-mac/`、`m2/`、`negative/` 是正式的 log，`runs-before-fix/`、`before-fix/` 是修正 TLToAXI4（D20）之前的 log 與產物，`tltoaxi4/` 是它的單元測試，`cases/`、`elf/`、`rtl/`、`sim/`、`memlib/`、`onnxim/`、`predict/` 是產物，`step1/` 是找原因的對照與檢查輸出，`step1-review-*/` 是複查。步驟 2：log 在 `runs/func/` 與 `negative/one64/`，`step2/` 是檢查輸出，`step2-p5a64/` 是 P5a 64×64 在 Modal 的重跑，`step2-review/` 是複查，`step2-final/` 是收尾時的測試輸出。`step1-rerun/` 是修正 TLToAXI4 之後重跑的執行紀錄。步驟 3：`cases/`、`elf/`、`rtl/`、`sim/one64_dp_modal/`、`onnxim/bin/`、`predict/formal/` 都在固定的清單裡，**改了就不能量 64×64**；第二版：`v2/` 是介面約定、改之前的程式與複查，`cases/`、`elf/` 的 `*_pad`、`sim/one64_dp_n256_modal/`、`predict/formal2/` 也在固定的清單裡，`negative/one64-v2/` 是植入錯誤的 log。`runs-q12/`、`tagq/` 是 Q = 12 的 log，`step3-*/` 是準備、整合、複查與收尾的程式與測試輸出。合計約 25 GB | **先不要刪**：`arch-explore/rtl-multi/README.md`「量測前已經看過的數字」與 `fit.csv` 引用這裡的 log；正式程式寫好後，試建的部分可以刪 |
+| `area/` | §3.8 面積粗估的 yosys 輸出、下載的公開資料與獨立重算 | 可；`arch-explore/area/area.py synth` 會重建，重新下載的資料除外 |
 | `modal/` | 在 Modal 上編譯與執行 RTL、ONNXim 的腳本，以及和 Mac 比對的結果（D17） | P5b 會用到，**先不要刪** |
 | `p5_probe/` | P5a 評估 64×64、128×128 能不能建置的試建腳本與 log | 可 |
 | `logs/` | demo 與 regression 的 log | 可 |
