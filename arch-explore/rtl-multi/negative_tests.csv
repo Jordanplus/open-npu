@@ -57,3 +57,12 @@ D2 等於不重疊的模型值,FAIL,FAIL,yes,41198 超過 10% 或中點 40，272
 1 個 64x64，第二版：B1 的期望值改 1 bit,FAIL,FAIL,yes,輸出有 byte 值不對
 1 個 64x64，第二版：ACHK1 的期望值改 1 bit,FAIL,FAIL,yes,輸出有 byte 值不對
 1 個 64x64，第二版：功能測試的輸出裡有 cycle 數（編造的），整份刪掉,FAIL,FAIL,yes,結束碼是 97
+（對照組）4 個 64x64，第二版：B4，沒有植入錯誤,PASS,PASS,yes,
+（對照組）4 個 64x64，第二版：D2，沒有植入錯誤,PASS,PASS,yes,
+4 個 64x64，第二版：程式植入：漏發一塊,FAIL,FAIL,yes,陣列 3 讀了 5529600 bytes，手算是 5898240
+4 個 64x64，第二版：程式植入：陣列 1 用到陣列 0 的 A,FAIL,FAIL,yes,陣列 1 第 1 次重複讀的位址和案例清單不同
+4 個 64x64，第二版：程式植入：最後一個陣列沒有工作,FAIL,FAIL,yes,陣列 3 讀了 0 bytes，手算是 5898240
+4 個 64x64，第二版：程式植入：DMA 用 L2 的位址，沒有走別名,FAIL,FAIL,yes,371332 筆 DMA 不在 L2 別名的範圍
+4 個 64x64，第二版：程式植入：最後一塊輸出由 CPU 寫、留在快取，DRAM 是舊的,FAIL,FAIL,yes,模擬結束時 DRAM 的輸出區不對
+4 個 64x64，第二版：B4 的期望值改 1 bit,FAIL,FAIL,yes,輸出有 byte 值不對
+4 個 64x64，第二版：D2 的期望值改 1 bit,FAIL,FAIL,yes,輸出有 byte 值不對
