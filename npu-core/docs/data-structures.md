@@ -21,8 +21,9 @@ arch-explore/ 的量測與結論 ─► 介面與架構草案 ─┬─► spec/
 |---|---|---|---|---|
 | `spec/npu_core_spec.md` | 人工 | 轉 PDF 的腳本、比對程式 | 規格書原稿。每個數字附出處，或標明是設計選擇 | 待產生 |
 | `spec/npu_core_spec.pdf` | 轉 PDF 的腳本 | RTL 產生流程 | 只由原稿產生，不直接修改 | 待產生 |
-| `model/*.h`、`model/*.cpp` | 人工 | 流程、測試 | SystemC 模型。狀態機用型別名含 `state` 的 enum | 待產生 |
-| `model/ir.json` | 人工 | 流程、比對程式 | 時脈、reset、暫存器、欄位、port；名稱與規格書相同 | 欄位未定 |
+| `model/*.h`、`model/*.cpp` | 人工 | 流程、測試 | SystemC 模型，不含 cycle 的概念。只有一個 `sc_module`；不放型別名含 `state` 的 enum，狀態機只寫在規格書 | 待產生 |
+| `model/ir.json` | 人工 | 流程、比對程式 | IP 的基本資料、暫存器與欄位；名稱、位置、reset 值與規格書相同。不放時脈、reset、port，那些以規格書為準 | 待產生 |
+| `model/ports.json` | 人工 | 比對程式 | port 的名稱、方向、寬度（可以是 `DIM` 的算式）。流程不讀 | 待產生 |
 | 測試向量 | 測試程式 | 模型、流程 | 運算元、指令、期望值 | 未定 |
 
 ## 3. 共通規則
