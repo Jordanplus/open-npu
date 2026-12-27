@@ -42,6 +42,7 @@
 | D22 | 2026-12-27 | P5b 第二版步驟 5 沒過之後，**只改 decode 的資料位址，讓 4 個陣列分用記憶體通道**，不改 RTL，不重編模擬器。先在 Mac 用 4 個 16×16 測，公開預測後在 Modal 重量 1 個與 4 個 64×64，雙 port 與單 port 都量。原本的「沒過」保留，§3.6 的條件一項都不放寬；**這是最後一輪，再沒過就停下來由使用者決定要不要改硬體**。scratchpad 用雙 port 或單 port，等這一輪量完再決定。規則見 §3.9 | 使用者同意，費用上限 2.5 美元。B4 慢 16.3% 的原因是每個記憶體通道的讀取回覆只有一條線，4 個陣列互相擋住（`arch-explore/rtl-multi/README.md`「步驟 5 為什麼沒過」）。§3.6 規定先改軟體；模型估計改位址後 B4 是 31,360～32,725，效果和加佇列差不多。**這是看到步驟 5 的結果之後才決定的**。**結果（2026-12-28）：** B4 是 31,836，和模型差 1.7%；除了預期會沒過的 A4（連續存放、HBM2）以外全部通過，整體時間是 1 個 128×128 的 0.991 倍，D18 維持 |
 | D23 | 2026-12-27 | P5b 第三版：decode（B1、B4）的比較對象由「原本的 ONNXim 用新位址」改成**第二版已公開的預測值** 31,182、31,314。相差 10% 以內的條件與其他門檻都不變，B4 的上限仍是 34,445。規則見 §3.9 最後的「量測前的修改」 | 使用者同意。新位址讓 ONNXim 自己由約 31,300 變成約 35,400，原因是它用通道編號的單雙數選回覆的 port；照原來的寫法，RTL 跑到約 31,400 會因為「太快」被判沒過。**在任何第三版 64×64 的 RTL 模擬之前改的，但已經看過新位址的模型值與 16×16 的 cycle 數** |
 | D24 | 2026-12-28 | scratchpad 用**單 port**（Gemmini 的預設），N 維持 256。接著用這個設定驗 Q = 12（D19），規則見 §3.10 | 使用者同意。第三版量到單 port 的整體時間比雙 port 長 6.0%，相對 1 個 128×128 是 1.051 倍，沒有超過 1.10；雙 port 的面積相對 4 個 Gemmini 多 3.5%～36.6%，只用有寫製程的來源是 10.2%～36.6%。代價是 prefill 慢 11.2%、decode 慢 5.2%、attention 慢 1.4%。第三版 decode 的資料排法需要 N = 256。§3.6 的判斷仍然是用雙 port 做的，不改寫 |
+| D25 | 2026-12-28 | **RTL 改由自家的 RTL 產生流程產生，不再改 Gemmini**（取代 D18 的「繼續改 Gemmini」）。open-npu 負責寫規格書與 SystemC 模型，兩個一起交給流程。第一顆只做一個運算單元：INT8 陣列、單 port scratchpad、accumulator、12 筆指令佇列；陣列邊長是參數，先驗 16×16。規劃在 [`npu-core/project-plan.md`](npu-core/project-plan.md) | 使用者決定。這顆同時用來實際驗證「規格加模型」兩個來源的流程，遇到的問題拿來改善流程。D18 的其他部分不變：4 個 64×64、2 個 HBM2 stack、合計 DMA 256 bytes/cycle。Gemmini 的量測結果留作功能與 cycle 數的對照；§3.10 的 Q = 12 確認停在產生 Verilog，沒有編譯、沒有量測 |
 
 ## 3. 階段
 
@@ -56,6 +57,7 @@
 | P5a 大陣列與卷積的 RTL 對照 | Gemmini 64×64（可行時加 128×128）的 MatMul；16×16 起各種陣列的卷積 | 預測在量測之前固定；符合 §3.2 的條件，或說明不符合的原因並更正 P4 的結論 |
 | P4d 架構參數探討 | 在模型加入「同時進行的運算指令數」並掃描；比較三種做法：加大這個上限、每個指令多餵幾列、用 4 個 64×64 取代 1 個 128×128 | P5a 校正完才開始；模型先重現 P5a 的 RTL cycle 數；更正 P4 的結論並定出架構規格 |
 | P5b 多陣列 RTL | 用 Gemmini 產生 4 個 64×64，量多陣列的資料供應與 cycle 數，再依結果修改 | 使用者已決定路線（D18）；設定與通過條件（§3.6）寫定並公開之後才量測 |
+| P6 自家 RTL 的運算單元 | 寫規格書與 SystemC 模型，交給自家的 RTL 產生流程（D25） | 見 [`npu-core/project-plan.md`](npu-core/project-plan.md) §4 |
 
 ### 3.1 P4 的設定與通過條件
 
@@ -937,6 +939,8 @@ attention 的位址不改，因為 D21 只同意改 decode 與 prefill 的輸入
 
 ### 3.10 P5b：單 port、Q = 12 的確認
 
+> **2026-12-28 停止，沒有任何量測結果**（D25：不再改 Gemmini）。以下保留當時寫定的規則。
+
 2026-12-28 寫（D19、D24），在產生這份 RTL、寫任何相關程式之前。**不是盲測**：已經看過第三版 Q = 6 的全部結果，以及 4 個 16×16、雙 port、N = 128 時 Q = 12 的三個案例（cycle 數和 Q = 6 完全相同）。
 沒有寫在這裡的，照 §3.6、§3.7、§3.9；那三節與它們的結果都不改。
 
@@ -1003,6 +1007,7 @@ open-npu/
 │       ├── memory/          固定延遲與 HBM2 兩種記憶體模型、單元測試、HBM2 的驗收
 │       ├── sw/              多核心啟動碼與測試程式
 │       └── tools/           把 RTL 錄到的記憶體請求重播給 ONNXim
+├── npu-core/                P6：運算單元的規格書與 SystemC 模型，有自己的規劃文件；RTL 不放在這裡
 └── .work/                   下載、編譯產物、log；不進版控
 ```
 
@@ -1033,6 +1038,7 @@ open-npu/
 | `p4d/` | P4d 的試算、ONNXim 副本、模擬與 RTL 的 log；`wide/` 是 §3.5 的 log 與暫存檔，`wide/hw_cost/` 是 yosys 的結果，`wide-verify/`、`wide-review*/`、`wide-final/` 是獨立重算、複查與重跑的程式與 log | P5b 決定前**先不要刪**：結果 CSV 引用這裡的 log。要刪可以由 `arch-explore/arch-params/` 的腳本重建 |
 | `p5b/` | P5b。`soc/`、`memory/`、`sw/`、`plan/` 是規劃 §3.6 時的試建與試跑，`review/`、`fix/` 是複查與修正時的試驗，`step0/` 是步驟 0 的正式 log 與模型檔，`step4-diag/` 是步驟 4 沒過之後找原因的 log、分析程式與 ONNXim 副本，`step0-review/`、`step0-verify/` 是步驟 0 的複查與核對，`soc/chipyard/` 是 `gemmini/chipyard-big/` 的副本。步驟 1：`runs/`、`runs-mac/`、`m2/`、`negative/` 是正式的 log，`runs-before-fix/`、`before-fix/` 是修正 TLToAXI4（D20）之前的 log 與產物，`tltoaxi4/` 是它的單元測試，`cases/`、`elf/`、`rtl/`、`sim/`、`memlib/`、`onnxim/`、`predict/` 是產物，`step1/` 是找原因的對照與檢查輸出，`step1-review-*/` 是複查。步驟 2：log 在 `runs/func/` 與 `negative/one64/`，`step2/` 是檢查輸出，`step2-p5a64/` 是 P5a 64×64 在 Modal 的重跑，`step2-review/` 是複查，`step2-final/` 是收尾時的測試輸出。`step1-rerun/` 是修正 TLToAXI4 之後重跑的執行紀錄。步驟 3：`cases/`、`elf/`、`rtl/`、`sim/one64_dp_modal/`、`onnxim/bin/`、`predict/formal/` 都在固定的清單裡，**改了就不能量 64×64**；第二版：`v2/` 是介面約定、改之前的程式與複查，`cases/`、`elf/` 的 `*_pad`、`sim/one64_dp_n256_modal/`、`predict/formal2/` 也在固定的清單裡，`negative/one64-v2/` 是植入錯誤的 log。`runs-q12/`、`tagq/` 是 Q = 12 的 log，`step3-*/` 是準備、整合、複查與收尾的程式與測試輸出。合計約 25 GB | **先不要刪**：`arch-explore/rtl-multi/README.md`「量測前已經看過的數字」與 `fit.csv` 引用這裡的 log；正式程式寫好後，試建的部分可以刪 |
 | `area/` | §3.8 面積粗估的 yosys 輸出（`yosys/`，PE 有做資源共用的在 `yosys-share/`）、下載的公開資料與獨立重算（`review/`、`review2/`） | 可；`arch-explore/area/area.py synth` 會重建，重新下載的資料除外 |
+| `npu-core/` | P6 的編譯產物、log、草稿 | 可；由 `npu-core/` 的腳本重建 |
 | `modal/` | 在 Modal 上編譯與執行 RTL、ONNXim 的腳本，以及和 Mac 比對的結果（D17） | P5b 會用到，**先不要刪** |
 | `logs/` | demo 與 regression 的 log | 可 |
 

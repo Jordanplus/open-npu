@@ -556,7 +556,7 @@ T、A1、C1 和第二版完全相同。B1 比第二版的 31,309 慢 104 cycles�
 
 單 port 也沒有超過 1.10；分母改用 D18 當時的 cycle 數是 1.110 倍（只列出）。雙 port 要多付的面積見 [`../area/README.md`](../area/README.md)。
 
-**之後：** 使用者決定 scratchpad 用單 port（D24）；接著用單 port、N = 256 驗 Q = 12，規則見 [`project-plan.md`](../../project-plan.md) §3.10。
+**之後：** 使用者決定 scratchpad 用單 port（D24）；用單 port 驗 Q = 12 的計畫已停止，沒有量測：RTL 改由自家的流程產生（D25）。
 
 ### Q = 12（D19）：先在 16x16 確認
 
