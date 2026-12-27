@@ -119,3 +119,11 @@ quad64_dp_n256,D1,m1_l50,4,1,442368,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_dp
 quad64_dp_n256,D1,m2,4,1,442368,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_dp_n256_D1_m2_run1.log
 quad64_dp_n256,D2,m1_l50,4,1,442368,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_dp_n256_D2_m1_l50_run1.log
 quad64_dp_n256,D2,m2,4,1,442368,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_dp_n256_D2_m2_run1.log
+quad64_sp_n256,ACHK,m1_l50,4,1,12582912,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_sp_n256_ACHK_m1_l50_run1.log
+quad64_sp_n256,ACHK,m2,4,1,12582912,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_sp_n256_ACHK_m2_run1.log
+quad64_sp_n256,B4,m1_l50,4,1,172032,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_sp_n256_B4_m1_l50_run1.log
+quad64_sp_n256,B4,m2,4,1,172032,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_sp_n256_B4_m2_run1.log
+quad64_sp_n256,C4,m1_l50,4,1,786432,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_sp_n256_C4_m1_l50_run1.log
+quad64_sp_n256,C4,m2,4,1,786432,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_sp_n256_C4_m2_run1.log
+quad64_sp_n256,D2,m1_l50,4,1,442368,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_sp_n256_D2_m1_l50_run1.log
+quad64_sp_n256,D2,m2,4,1,442368,0,0,0,yes,PASS,.work/p5b/runs/func/quad64_sp_n256_D2_m2_run1.log

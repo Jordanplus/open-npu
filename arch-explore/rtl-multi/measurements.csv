@@ -59,3 +59,14 @@ quad16_dp,T_64x64x64,m1_l50,1,1,1097,1097,1097,0.00,,894,,,,,,,,,step1,PASS,.wor
 quad16_sp,B4,m2,4,1,10579,10484,8447,25.24,0,8530,431,284,355,1631,2172,139264,1024,,,PASS,.work/p5b/runs/measure/quad16_sp_B4_m2_run1.log
 quad16_sp,C4,m2,4,1,11867,11965,10477,13.27,3,8418,208,377,73,843,509,122880,4096,,,PASS,.work/p5b/runs/measure/quad16_sp_C4_m2_run1.log
 quad16_sp,D2,m2,4,1,21356,21213,,,0,19387,845,274,516,3357,10220,274432,10240,,,PASS,.work/p5b/runs/measure/quad16_sp_D2_m2_run1.log
+quad64_dp_n256,A4,m1_l100,4,1,16615,16617,,,2,15454,295,616,0,0,,1048576,0,,,PASS,.work/p5b/runs/measure/quad64_dp_n256_A4_m1_l100_run1.log
+quad64_dp_n256,A4,m1_l50,4,1,16560,16563,,,1,15399,244,466,0,0,,1048576,0,,4,PASS,.work/p5b/runs/measure/quad64_dp_n256_A4_m1_l50_run1.log
+quad64_dp_n256,A4,m2,4,1,19703,19711,,,3,18543,978,308,55,0,176239,1048576,0,yes,4,PASS,.work/p5b/runs/measure/quad64_dp_n256_A4_m2_run1.log
+quad64_dp_n256,A4,m2,4,2,19703,19711,,,3,18543,978,308,55,0,176239,1048576,0,yes,4,PASS,.work/p5b/runs/measure/quad64_dp_n256_A4_m2_run2.log
+quad64_dp_n256,B4,m2,4,1,36427,35999,31314,16.33,3,29063,587,311,408,0,199758,1966080,14336,yes,5;6,PASS,.work/p5b/runs/measure/quad64_dp_n256_B4_m2_run1.log
+quad64_dp_n256,B4,m2,4,2,36427,35999,31314,16.33,3,29063,587,311,408,0,199758,1966080,14336,yes,5;6,PASS,.work/p5b/runs/measure/quad64_dp_n256_B4_m2_run2.log
+quad64_dp_n256,C4,m2,4,1,43116,43220,42714,0.94,0,28966,677,295,411,0,46838,1966080,65536,,5;6,PASS,.work/p5b/runs/measure/quad64_dp_n256_C4_m2_run1.log
+quad64_dp_n256,D0,m2,4,1,47879,47238,,,1,45268,2265,317,2998,0,50734,2138112,36864,,,PASS,.work/p5b/runs/measure/quad64_dp_n256_D0_m2_run1.log
+quad64_dp_n256,D1,m2,4,1,45726,45579,42879,6.64,2,41615,1235,287,3043,0,145342,2138112,36864,,7,PASS,.work/p5b/runs/measure/quad64_dp_n256_D1_m2_run1.log
+quad64_dp_n256,D2,m2,4,1,40707,40341,37708,7.95,3,36484,494,278,903,0,79919,2138112,36864,yes,5;7,PASS,.work/p5b/runs/measure/quad64_dp_n256_D2_m2_run1.log
+quad64_dp_n256,D2,m2,4,2,40707,40341,37708,7.95,3,36484,494,278,903,0,79919,2138112,36864,yes,5;7,PASS,.work/p5b/runs/measure/quad64_dp_n256_D2_m2_run2.log
