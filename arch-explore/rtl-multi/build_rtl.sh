@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# 產生 Verilog、核對參數、編譯模擬器。用法：build_rtl.sh <quad16_dp|quad16_sp|one64_dp|quad64_dp|quad64_sp|quad16_dp_q12|quad64_dp_q12> <verilog|check|sim>
-#   verilog  套用 patches/tltoaxi4-b-delay.patch（D20）與 patches/tag-queue-entries.patch（D19；Q = 6 的五份 Verilog 不受影響），在 chipyard 的副本產生 Verilog，再做 check。同時只能跑一個（sbt 的限制）；約 2～5 分鐘，記憶體尖峰最多約 11 GB
-#   check    由 Verilog 核對 §3.6 的每個參數（check_rtl.py），通過才寫 .work/p5b/rtl/<短名>.sha256
+# 產生 Verilog、核對參數、編譯模擬器。用法：build_rtl.sh <短名> <verilog|check|sim>
+#   短名     第一版 quad16_dp、quad16_sp、one64_dp、quad64_dp、quad64_sp、quad16_dp_q12、quad64_dp_q12；第二版（N = 256，D21）quad16_dp_n256、one64_dp_n256、quad64_dp_n256、quad64_sp_n256、quad64_dp_n256_q12
+#   verilog  套用 patches/tltoaxi4-b-delay.patch（D20）與 patches/tag-queue-entries.patch（D19；Q = 6 的 Verilog 不受影響），在 chipyard 的副本產生 Verilog，再做 check。同時只能跑一個（sbt 的限制）；約 2～5 分鐘，記憶體尖峰最多約 11 GB
+#   check    由 Verilog 核對 §3.6、§3.7 的每個參數（check_rtl.py），通過才寫 .work/p5b/rtl/<短名>.sha256
 #   sim      先 check，再加上 monitor 與記憶體模型編譯成 .work/p5b/sim/<短名>/sim。16x16 隨時可以；64x64 先問 run.py gate <短名> build：
-#            4 個 64x64 要預測已固定並公開、步驟 4 已通過；one64_dp 已經編好而且 RTL 沒換過，不可以重編（雜湊不同就不採計）
+#            第一版已經結束，一律拒絕；第二版的 4 個 64x64 要預測已固定並公開、步驟 4 已通過；one64_dp_n256 編好就不可以重編（雜湊不同就不採計）
 # 只改記憶體模型的 C++ 時，sim 只重新連結；Verilog、monitor 或 p5b_simdram.v 改了才全部重編。
 # 環境變數：JOBS 編譯的平行數（預設 3）；P5B_MEM_V、P5B_MEM_LIB 換成別的記憶體模型（預設 memory/p5b_simdram.v、.work/p5b/memlib/mac）；P5B_SIM_OUT 換輸出目錄
 set -euo pipefail
@@ -16,7 +17,9 @@ short=${1:-} step=${2:-}
 case "$short" in
   quad16_dp) cfg=Quad16Dp ;; quad16_sp) cfg=Quad16Sp ;; one64_dp) cfg=One64Dp ;; quad64_dp) cfg=Quad64Dp ;; quad64_sp) cfg=Quad64Sp ;;
   quad16_dp_q12) cfg=Quad16DpQ12 ;; quad64_dp_q12) cfg=Quad64DpQ12 ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  quad16_dp_n256) cfg=Quad16DpN256 ;; one64_dp_n256) cfg=One64DpN256 ;; quad64_dp_n256) cfg=Quad64DpN256 ;; quad64_sp_n256) cfg=Quad64SpN256 ;;
+  quad64_dp_n256_q12) cfg=Quad64DpN256Q12 ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
 esac
 cfg=ArchExploreMulti${cfg}Config
 gen="$CHIPYARD_DIR/sims/verilator/generated-src/chipyard.harness.TestHarness.$cfg"
@@ -101,6 +104,6 @@ case "$step" in
   verilog) verilog; check ;;
   check) check ;;
   sim) case "$short" in quad16_*) ;; *) "$py" "$R/run.py" gate "$short" build || exit 1 ;; esac; check; sim ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
 esac
 echo "$short $step 完成，$(($(date +%s) - start)) 秒"

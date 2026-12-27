@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""P5b 的 negative test：project-plan.md §3.6 列的每一種錯誤，checker 都要判 FAIL，而且原因要是預期的那一條。結果寫 negative_tests.csv。
+"""P5b 的 negative test：project-plan.md §3.6、§3.7 列的每一種錯誤，checker 都要判 FAIL，而且原因要是預期的那一條。結果寫 negative_tests.csv。
 
 用法（.work/p4d/onnxim/venv/bin/python）：
   negative.py [-j N] [--where mac|modal]    需要 quad16_dp 的模擬器。跑 6 個植入錯誤的 RTL 模擬與 3 個對照，其餘不需要模擬器
   negative.py --quick                       只做不需要模擬器的，印出來，不寫 CSV
-  negative.py --one64 --where modal         步驟 2：1 個 64x64，只有功能測試，輸出不含 cycle 數。4 個植入錯誤的 RTL 模擬與 2 個對照；CSV 只換這一部分的列
-  negative.py --quad64 --where modal        步驟 5：4 個 64x64、雙 port，同樣只有功能測試。5 個植入錯誤與 2 個對照（B4、D2）；步驟 4 通過才准執行（run.py gate）
+  negative.py --one64 --where modal         第二版步驟 2：1 個 64x64、N = 256，只有功能測試，輸出不含 cycle 數。4 個植入錯誤的 RTL 模擬與 2 個對照；CSV 只換這一部分的列
+  negative.py --quad64 --where modal        第二版步驟 5：4 個 64x64、雙 port、N = 256，同樣只有功能測試。5 個植入錯誤與 2 個對照（B4、D2）；步驟 4 通過才准執行（run.py gate）
 錯誤分四種來源：程式植入（真的 RTL 模擬，sw/p5b.c 的 inject）、把真的模擬輸出改壞、由 Verilog 改壞（check_rtl.py selftest）、編造的 log 或數字（check_test.py 的產生器）。
-產物在 .work/p5b/negative/。M2 自己的 negative test（少推進一次、延遲少算等）在 memory/，不在這裡。
+產物在 .work/p5b/negative/；1 個 64x64 的在 one64-v2/，第一版的 one64/ 與它在 CSV 的列（「1 個 64x64：」開頭）保留，不再產生。M2 自己的 negative test（少推進一次、延遲少算等）在 memory/，不在這裡。
 """
 import argparse, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +17,7 @@ import cases, check as c, check_test as fake, run
 
 OUT = c.W / "negative"
 DP = "quad16_dp"
-O64, Q64 = "1 個 64x64：", "4 個 64x64："        # 這兩部分的列都以它開頭
+O64_1, O64, Q64 = "1 個 64x64：", "1 個 64x64，第二版：", "4 個 64x64，第二版："        # 這三部分的列都以它開頭；第一個是第一版的，只保留
 FIELDS = ["injected", "expected", "checker", "as_expected", "reason"]
 ROWS = []
 
@@ -90,23 +90,28 @@ def tiles():
 
 
 def frozen():
-    """先固定預測、commit、push 才能量，4 個 64x64 還要步驟 4 已通過。用假的 repo 與遠端。"""
-    def ask(a, conf="one64_dp"):
+    """先固定預測、commit、push 才能量，1 個 64x64 還要功能測試全部 PASS，4 個 64x64 還要步驟 4 已通過。用假的 repo 與遠端。"""
+    ONE, DP4, keep = c.NAMES[2]["one"], c.NAMES[2]["dp"], (c.RUNS, c.func_errors)
+    def ask(a, conf=ONE):
         try: run.gate(conf, "measure", a); return []
         except run.Refused as e: return [f"拒絕執行：{e}"]
     with tempfile.TemporaryDirectory() as d:
-        a, git = fake.repo(Path(d)); fake.freeze(a); git("add", "-A"); git("commit", "-qm", "1"); git("push", "-q", "origin", "main"); row("預測已經 commit 並 push", ask(a))
-        p = a / c.PREDICTIONS; o = p.read_text(); p.write_text(o + "x"); row("預測檔的 SHA-256 不符", ask(a), "SHA-256 和固定時不同"); p.write_text(o)
-        keep, c.RUNS = c.RUNS, Path(d) / "runs"
-        try: row("步驟 4 還沒有結果就想量 4 個 64x64", ask(a, "quad64_dp"), "步驟 4 還沒有通過")
-        finally: c.RUNS = keep
-        fake.write_predictions(a, 1001); fake.freeze(a); git("commit", "-qam", "2"); row("預測還沒有 push 就想量", ask(a), "還沒有 push")
-        def pushed(what, want): git("commit", "-qam", what); git("push", "-q", "origin", "main"); row(what, ask(a), want)
-        for what, n in (("固定的清單沒有 RTL", ".work/p5b/rtl/one64_dp.sha256"), ("固定的清單沒有模擬器", ".work/p5b/sim/one64_dp_modal/sim.json"), ("固定的清單沒有 checker 的程式", "arch-explore/rtl-multi/check.py"), ("固定的清單沒有測試程式的 ELF", ".work/p5b/elf/o64/B.elf")):
-            fake.freeze(a, skip=n); pushed(what, f"沒有 {n}")
-        p.write_text(o.splitlines()[0] + "\n"); fake.freeze(a); pushed("預測檔只有標題列", "少了")
-        fake.write_predictions(a, skip=("one64_dp", "B1", "m2")); fake.freeze(a); pushed("預測檔少了要量的 B1", "one64_dp B1 m2")
-    with tempfile.TemporaryDirectory() as d: row("現在就想量 64x64", ask(Path(d), "quad64_dp"), "拒絕執行")      # 還沒有固定預測的 repo；不看現在的狀態，預測公開之後這一項才不會變
+        c.RUNS = Path(d) / "runs"
+        try:
+            a, git = fake.repo(Path(d)); fake.freeze(a); git("add", "-A"); git("commit", "-qm", "1"); git("push", "-q", "origin", "main"); row("功能測試還沒有做就想量 1 個 64x64", ask(a), "功能測試還沒有全部 PASS")
+            row("步驟 4 還沒有結果就想量 4 個 64x64", ask(a, DP4), "步驟 4 還沒有通過")
+            c.func_errors = lambda conf: []                              # 下面都當成功能測試已經通過
+            row("預測已經 commit 並 push", ask(a)); row("第一版已經結束，還想量", ask(a, "one64_dp"), "第一版的設定，已經結束")
+            p = a / c.PREDICTIONS[2]; o = p.read_text(); p.write_text(o + "x"); row("預測檔的 SHA-256 不符", ask(a), "SHA-256 和固定時不同"); p.write_text(o)
+            fake.write_predictions(a, 1001); fake.freeze(a); git("commit", "-qam", "2"); row("預測還沒有 push 就想量", ask(a), "還沒有 push")
+            def pushed(what, want): git("commit", "-qam", what); git("push", "-q", "origin", "main"); row(what, ask(a), want)
+            for what, n in (("固定的清單沒有 RTL", f".work/p5b/rtl/{ONE}.sha256"), ("固定的清單沒有模擬器", c.sim_name(ONE)), ("固定的清單沒有 checker 的程式", c.RTL_MULTI + "check.py"), ("固定的清單沒有測試程式的 ELF", ".work/p5b/elf/o64_pad/B.elf"), ("固定的清單沒有第一版的預測", c.PREDICTIONS[1])):
+                fake.freeze(a, skip=n); pushed(what, f"沒有 {n}")
+            p.write_text(o.splitlines()[0] + "\n"); fake.freeze(a); pushed("預測檔只有標題列", "少了")
+            fake.write_predictions(a, skip=(ONE, "B1", "m2")); fake.freeze(a); pushed("預測檔少了要量的 B1", f"{ONE} B1 m2")
+        finally: c.RUNS, c.func_errors = keep
+    with tempfile.TemporaryDirectory() as d:                             # 還沒有固定預測的 repo；不看現在的狀態，預測公開之後這兩項才不會變
+        row("現在就想量 64x64", ask(Path(d), DP4), "還沒有固定預測"); row("現在就想量只列出的對照", ask(Path(d), c.COMPARE[0]), "還沒有固定預測")
 
 
 def numbers():
@@ -128,9 +133,9 @@ def numbers():
 
 
 # ---------- 步驟 2、5：64x64 的功能測試 ----------
-def big(o, config, head, cases_, injects):
-    """第一個案例沒有植入錯誤與植入錯誤各跑一次，其餘案例只當對照；再把每個案例的期望值各改 1 bit。功能測試沒有 cycle 數，所以不含「拿掉 barrier」（4）。回傳輸出的位置。"""
-    base, bad, top = [(config, case, "m1_l50", 1) for case in cases_], {i: INJECT[i] for i in injects}, OUT / config.removesuffix("_dp")
+def big(o, config, name, head, cases_, injects):
+    """name：產物放 negative/ 下的哪個目錄。第一個案例沒有植入錯誤與植入錯誤各跑一次，其餘案例只當對照；再把每個案例的期望值各改 1 bit。功能測試沒有 cycle 數，所以不含「拿掉 barrier」（4）。回傳輸出的位置。"""
+    base, bad, top = [(config, case, "m1_l50", 1) for case in cases_], {i: INJECT[i] for i in injects}, OUT / name
     opts = lambda name, **k: argparse.Namespace(**{**dict(runs=top / name, where=o.where, inject=0, mem_inject=0, trace=False, force=False, j=o.j), **k})
     run.gate(config, "func")                                             # 先問一次，免得同時問 6 次
     with ThreadPoolExecutor(o.j if o.where == "mac" else 8) as pool:
@@ -149,7 +154,7 @@ def big(o, config, head, cases_, injects):
 
 
 def one64(o):
-    at, base = big(o, "one64_dp", O64, ("B1", "ACHK1"), (1, 3, 5, 6))      # 2、4 要有 4 個陣列
+    at, base = big(o, c.NAMES[2]["one"], "one64-v2", O64, ("B1", "ACHK1"), (1, 3, 5, 6))      # 2、4 要有 4 個陣列
     # 把一份真的輸出加上編造的 cycle 數，再走一次存檔的流程：要整份刪掉
     src, p = at("base", base[0]), at("leak", base[0]); lines = Path(f"{src}.log").read_text().splitlines()
     with tempfile.TemporaryDirectory() as d:
@@ -160,14 +165,14 @@ def one64(o):
     row(f"{O64}功能測試的輸出裡有 cycle 數（編造的），整份刪掉", c.check_run(p)["errors"] if gone else [f"沒有刪掉：{left}"], "結束碼是 97")
 
 
-def quad64(o): big(o, "quad64_dp", Q64, ("B4", "D2"), (1, 2, 3, 5, 6))
+def quad64(o): big(o, c.NAMES[2]["dp"], "quad64-v2", Q64, ("B4", "D2"), (1, 2, 3, 5, 6))
 
 
 def save(part):
-    """這次跑的列換掉舊的，其他部分的列照舊。part：O64、Q64，或空字串（4 個 16x16 與不需要模擬器的）。"""
+    """這次跑的列換掉舊的，其他部分的列照舊，第一版的 1 個 64x64 也是。part：O64、Q64，或空字串（4 個 16x16 與不需要模擬器的）。"""
     f = c.HERE / "negative_tests.csv"; old = c.read_csv(f) if f.exists() else []
-    of = lambda r: next((p for p in (O64, Q64) if r["injected"].removeprefix("（對照組）").startswith(p)), "")
-    c.write_csv(f, [r for p in ("", O64, Q64) for r in (ROWS if p == part else old) if of(r) == p], FIELDS)
+    of = lambda r: next((p for p in (O64_1, O64, Q64) if r["injected"].removeprefix("（對照組）").startswith(p)), "")
+    c.write_csv(f, [r for p in ("", O64_1, O64, Q64) for r in (ROWS if p == part else old) if of(r) == p], FIELDS)
 
 
 def main():

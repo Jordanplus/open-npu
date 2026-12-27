@@ -2,16 +2,18 @@
 """讓 ONNXim 和 RTL 用相同的記憶體通道對應與位址排列，並核對兩邊真的相同。條件見 project-plan.md §3.6「記憶體模型分兩層」。
 
 用法（用 .work/p4d/onnxim/venv/bin/python）：
-  onnxim_rtl.py build                       準備 .work/p5b/onnxim（由 .work/p4d/onnxim 複製，不改原本的），編四種 Simulator。約 10 分鐘
+  onnxim_rtl.py build                       準備 .work/p5b/onnxim（由 .work/p4d/onnxim 複製，不改原本的），編六種 Simulator。約 10 分鐘
   onnxim_rtl.py unchanged                   沒有設環境變數時，rtl-addresses.patch 不改變結果：重跑 README (10) 已公開的 4 點，與 (4) 的 2 點 attention
   onnxim_rtl.py replay <紀錄>...            把記憶體模型 M2 錄下的請求重播給 ONNXim 的 DRAM，逐筆比對通道與完成的 cycle；每份至少 10 萬筆
   onnxim_rtl.py addresses <組> <案例>...    比對讀寫的位址集合（64 bytes 為單位）和 layout.json 相同、每一塊的讀取先後和 RTL 的 mvin 相同，並做 negative test。B、C 比每個陣列，D2、D1 比每個使用者的每個運算元
+  onnxim_rtl.py stride                      A 沒有多留 64 bytes 時，_stride 的 Simulator 和固定的預測相同：B1、B4、C1、C4 的 cycle 數等於 predictions.csv，log 除了時間以外逐行相同
   onnxim_rtl.py cycles <組> <案例>...       印模型 cycle 數，兩種通道對應各一。B、C 是 1 個與 4 個陣列，D2、D1 是 4 個陣列
 Simulator：rtl 用 rtl-addresses.patch 加 rtl-channel-map.patch（判斷用）；hash 只有前者，通道是 ONNXim 原本的雜湊（只列出）。
 名稱後面有 _apart 的，不同使用者的 attention 不重疊，給 D1 用；其餘重疊，給 B、C、D2 用。
+有 _stride 的多套 rtl-act-stride.patch，layout.json 有 100_stride（A 每列多留 64 bytes，§3.7）的 B、C 用；呼叫端只給 rtl 或 hash，由 simulate() 決定。
 這個檔案和 arch-params/p4d.py 不可以在同一個程序裡 import：兩者讓 lib.py 指到不同的 ONNXim。
 """
-import hashlib, json, os, re, shutil, subprocess, sys
+import csv, hashlib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -28,7 +30,8 @@ EXP = HERE.parent / "onnxim/patches/experiments"
 BASE = [HERE.parent / "arch-params/patches/tag-queue-loopconv.patch", EXP / "given-tiling.patch", EXP / "packed-weights.patch", EXP / "kv-addresses.patch", HERE / "patches/rtl-addresses.patch"]
 CHANNELS = {"hash": [], "rtl": [HERE / "patches/rtl-channel-map.patch"]}
 APART = HERE.parent / "arch-params/patches/negative/attention-one-sequence.patch"      # 前一個使用者的 attention 全部算完，才開始下一個
-VARIANTS = {**{k: BASE + p for k, p in CHANNELS.items()}, **{f"{k}_apart": BASE + p + [APART] for k, p in CHANNELS.items()}}
+STRIDE = HERE / "patches/rtl-act-stride.patch"
+VARIANTS = {**{k: BASE + p for k, p in CHANNELS.items()}, **{f"{k}_{s}": BASE + p + [x] for s, x in (("apart", APART), ("stride", STRIDE)) for k, p in CHANNELS.items()}}
 MIN_REQUESTS = 100_000
 REUSE = False                        # True：不模擬，直接讀已有的 log（predict.py check 用）。設定、模型、位址與 Simulator 要和 log 旁邊存的完全相同，否則停止
 
@@ -53,7 +56,7 @@ def build():
         WORK.mkdir(parents=True, exist_ok=True)
         for d in ("deps", "venv", "ONNXim"): sh("cp", "-R", P4D / d, WORK)
         shutil.rmtree(WORK / "ONNXim/build", ignore_errors=True)            # CMake 的快取記著原本的路徑
-    if all(map(fresh, VARIANTS)): return print("四種 Simulator 都是最新的")
+    if all(map(fresh, VARIANTS)): return print("六種 Simulator 都是最新的")
     jobs = os.environ.get("JOBS", "2")
     sh(HERE.parent / "onnxim/setup.sh", env={**os.environ, "JOBS": jobs})    # 還原成上游，再套 P4b 的 patch
     for name, patches in VARIANTS.items():
@@ -117,6 +120,7 @@ def run_simulator(program_path, log, files, args=(), env=()):
 def simulate(layout, active, variant="rtl", trace=None, tag=""):
     """layout 的案例在模型裡的 cycle 數。B、C：每個陣列各跑一個獨立的矩陣乘法。D：見 attention()。位址照 layout。回傳 (cycles, lib.parse() 的結果, 錯誤清單)。"""
     if layout["case"][0] == "D": return attention(layout, variant, trace, tag)
+    if "100_stride" in layout["onnxim"]["h0"]: variant += "_stride"
     dim, (M, K, N), tile = layout["dim"], layout["shape"], layout["tiles"][0]
     log = lib.LOGS / f"{layout['case']}{active}_{dim}_{variant}{tag}.log"; lib.stage()
     cfg = lib.make_config(dim, 2, 64, dim * dim // 8, dim * dim // 16, cores=active, scheduler="partition_cpu")      # 64x64：512／256 KiB
@@ -189,7 +193,7 @@ def mvin_order(base, rows, cols, stride, dim, down_first):
 
 def read_blocks(layout):
     """{（張量名稱, 運算元編號）: [(mvin_order() 的參數), 每塊一組]}。D 的 key 是使用者，B、C 是陣列。"""
-    off, dim = {t["name"]: t["off"] for t in layout["tensors"]}, layout["dim"]; out = {}
+    off, stride = ({t["name"]: t[k] for t in layout["tensors"]} for k in ("off", "stride")); dim, out = layout["dim"], {}
     if layout["case"][0] == "D":
         (rows, dk, ctx), part, n = layout["shape"], layout["tiles"][0][2], layout["tiles"][0][2] * layout["shape"][1]
         for u in range(layout["harts"]):
@@ -199,7 +203,7 @@ def read_blocks(layout):
         return out
     (M, K, N), (m, k, n) = layout["shape"], layout["tiles"][0]
     for h in range(layout["harts"]):
-        out[h, 100] = [(off[f"A{h}"] + y * K + x, m, k, K, dim, True) for y in range(0, M, m) for x in range(0, K, k)]; out[h, 101] = [(off[f"W{h}"] + i * k * n, k, n, n, dim, False) for i in range(K * N // (k * n))]
+        out[h, 100] = [(off[f"A{h}"] + y * stride[f"A{h}"] + x, m, k, stride[f"A{h}"], dim, True) for y in range(0, M, m) for x in range(0, K, k)]; out[h, 101] = [(off[f"W{h}"] + i * k * n, k, n, n, dim, False) for i in range(K * N // (k * n))]
     return out
 
 
@@ -247,7 +251,10 @@ def attention_addresses(layout, given=None, tag="", flip=False):
     return e, f"讀 {rd}、寫 {wr} bytes 都和 layout 相同，Q、K、V 的讀取先後和 RTL 相同；S 另外列出，RTL 寫 {s} 再讀 {s}，模型沒有；各 head 由哪個陣列做：{plan}"
 
 
-def lines(ranges): return {x for r in ranges for x in range(r["off"] // 64, (r["off"] + r["bytes"] - 1) // 64 + 1)}
+def lines(ranges):
+    """64 bytes 為單位的位址集合。有 rows 的，bytes 由各列平分，相鄰兩列隔 stride。"""
+    each = [(r["off"] + i * r.get("stride", 0), r["bytes"] // r.get("rows", 1)) for r in ranges for i in range(r.get("rows", 1))]
+    return {x for o, n in each for x in range(o // 64, (o + n - 1) // 64 + 1)}
 
 
 def addresses(layout, given=None, tag="", flip=False):
@@ -273,12 +280,17 @@ def addresses(layout, given=None, tag="", flip=False):
 
 def address_tests(layout):
     """正確的要 PASS；位址被改過的 layout 送進 ONNXim、用相反的先後去比，都要 FAIL。"""
-    copy = lambda: json.loads(json.dumps(layout)); x, who, weight = ("u", "使用者", "K") if layout["case"][0] == "D" else ("h", "陣列", "weight")
-    swap = copy(); o = swap["onnxim"]; o[f"{x}0"]["101"], o[f"{x}1"]["101"] = o[f"{x}1"]["101"], o[f"{x}0"]["101"]
-    shift = copy(); shift["onnxim"][f"{x}3"]["200"] += 64
+    copy = lambda: json.loads(json.dumps(layout)); x, who, weight = ("u", "使用者", "K") if layout["case"][0] == "D" else ("h", "陣列", "weight"); last = layout["harts"] - 1
+    shift = copy(); shift["onnxim"][f"{x}{last}"]["200"] += 64
+    tests = [("layout 相同", None, False), (f"{who} {last} 的輸出差 64 bytes", shift, True), ("期望的讀取先後換成相反的方向", None, True)]
+    if last:
+        swap = copy(); o = swap["onnxim"]; o[f"{x}0"]["101"], o[f"{x}1"]["101"] = o[f"{x}1"]["101"], o[f"{x}0"]["101"]; tests.insert(1, (f"{who} 0、1 的 {weight} 對調", swap, True))
+    if "100_stride" in layout["onnxim"][f"{x}0"]:
+        tight = copy(); K = layout["shape"][1]; tests.append((f"RTL 的列距是 {layout['onnxim']['h0']['100_stride']}，模型用 {K}", tight, True))
+        for o in tight["onnxim"].values(): o["100_stride"] = K
     ok = True
-    for i, (name, given, fail) in enumerate((("layout 相同", None, False), (f"{who} 0、1 的 {weight} 對調", swap, True), (f"{who} 3 的輸出差 64 bytes", shift, True), ("期望的讀取先後換成相反的方向", None, True))):
-        e, info = addresses(layout, given, f"_t{i}", flip=i == 3); good = bool(e) == fail; ok &= good
+    for i, (name, given, fail) in enumerate(tests):
+        e, info = addresses(layout, given, f"_t{i}", flip=name.startswith("期望的讀取先後")); good = bool(e) == fail; ok &= good
         print(f"{'符合預期' if good else '不符預期'}  {'FAIL' if e else 'PASS'}  {layout['case']} {layout['dim']}x{layout['dim']}  {name}  {e[0] if e else info}", flush=True)
     return ok
 
@@ -313,9 +325,24 @@ def unchanged():
     return ok
 
 
+def stride_unchanged():
+    """沒有 100_stride 時，_stride 的 Simulator 和固定時的那一份結果相同。"""
+    ok, formal = True, ROOT / ".work/p5b/predict/formal"
+    rows = {(r["config"], r["case"]): r for r in csv.DictReader((HERE / "predictions.csv").open())}
+    for group, config, active in (("o64", "one64_dp", 1), ("q64", "quad64_dp", 4)):
+        for c in "BC":
+            for v, column in (("rtl", "model_cycles"), ("hash", "model_cycles_hash")):
+                got, _, e = simulate(layout_of(group, c), active, f"{v}_stride", tag="_nopad"); want = int(rows[config, f"{c}{active}"][column])
+                old, new = (clean((d / f"{c}{active}_64_{v}{x}.log").read_text()) for d, x in ((formal, "_predict"), (lib.LOGS, "_stride_nopad")))
+                good = not e and got == want and old == new; ok &= good
+                print(f"{'PASS' if good else 'FAIL'}  {c}{active} {v}  {got} cycles（predictions.csv {want}），log {'相同' if old == new else '不同'}  {'；'.join(e)}", flush=True)
+    return ok
+
+
 def main(cmd="help", *a):
     if cmd == "build": build(); return True
     if cmd == "unchanged": return unchanged()
+    if cmd == "stride": return stride_unchanged()
     if cmd == "replay" and a:
         ok = True
         for t in a:

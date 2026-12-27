@@ -5,21 +5,28 @@
   run.py list <清單>                            印出清單裡要跑的模擬
   run.py batch <清單> [選項]                     跑整份清單；已經有結果、而且 RTL／程式／資料／模擬器都沒換過的略過
   run.py run <設定> <案例> <記憶體> [選項]       跑一個，例如 run quad16_dp B4 m1_l50。沒有 --measure 就是功能測試，輸出不含任何 cycle 數
-  run.py gate                                  列出 64x64 現在可以做什麼
+  run.py gate                                  列出第二版的 64x64 現在可以做什麼
   run.py gate <設定> <build|func|measure>       只問一件事，可以就回傳 0。build_rtl.sh 與 Modal 的腳本都用這個，條件只寫在這裡
-清單（照 project-plan.md §3.6 的步驟）：
-  func、measure            步驟 1、2 的功能測試；步驟 1 的量測
-  step4                    步驟 4：1 個 64x64 的 T、A1、B1、C1，T 的一個重跑一遍
-  step4_more_t             T 有任何一個沒過時才跑：P5a 其餘 6 個形狀
-  step5_func、step5        步驟 5：4 個 64x64 先功能測試、再量測，雙 port 與單 port；A4（M2）、B4、D2 重跑一遍
-  q12_func、q12            步驟 5 之後：4 個 64x64、Q = 12（D19）的功能測試，再量 B4、C4、D2
-  q12_small_func、q12_small  同上的 4 個 16x16，只用來確認 patches/tag-queue-entries.patch，隨時可以跑
+清單（照 project-plan.md §3.6、§3.7 的步驟；名稱有 _v2 的是第二版）：
+  func、measure            步驟 1，4 個 16x16 的功能測試與量測
+  small_v2                 4 個 16x16、N = 256 的功能測試，案例和 func 的雙 port 相同
+  step2_v2                 步驟 2：1 個 64x64 的功能測試，14 個
+  step4_v2                 步驟 4：1 個 64x64 的 T、A1、B1、C1，T 的一個重跑一遍，10 個
+  step4_v2_more_t          T 有任何一個沒過時才跑：P5a 其餘 6 個形狀
+  step4_v2_compare         只改一項的兩種對照的 B1、C1，4 個，只列出
+  step5_v2_func、step5_v2  步驟 5：4 個 64x64 先功能測試、再量測，雙 port 與單 port；A4（M2）、B4、D2 重跑一遍
+  q12_v2_func、q12_v2      步驟 5 之後：4 個 64x64、Q = 12（D19）的功能測試，再量 B4、C4、D2
+  q12_small_func、q12_small  同上的 4 個 16x16（N = 128），只用來確認 patches/tag-queue-entries.patch，隨時可以跑
+  step2、step4、step4_more_t、step5_func、step5、q12_func、q12  第一版的，已經結束，只能 list，執行會被拒絕
 選項：--measure、--run N（第幾遍）、--where mac|modal、--runs 目錄（預設 .work/p5b/runs；16x16 在 modal 是 .work/p5b/runs-modal；Q = 12 是 .work/p5b/runs-q12）、-j N（Mac 上同時幾個，最多 4）、--only 正規表示式、--force
       --inject N、--mem-inject N（植入錯誤，給 negative.py 用；要另外指定 --runs）、--trace（另存記憶體請求 .trace，只能和 --measure 一起）
 
 64x64 什麼時候可以做（gate()），前一步沒通過就不做下一步：
-  1 個 64x64    功能測試：步驟 2 已開放。量測：預測完整、固定清單裡每一項（預測、程式、RTL、ELF、案例的資料、條件文字）的雜湊都相符、已經 commit、而且遠端的 main 看得到那個 commit 與清單裡每一個公開的檔案。模擬器已經編好，不可以重編
-  4 個 64x64    編譯與功能測試：上一列的條件，加上步驟 4 已通過，只列出的點也要有結果。量測：再加上同一個設定的功能測試（含 attention）全部 PASS
+  第一版        已經結束（§3.7），編譯、功能測試、量測一律拒絕
+  1 個 64x64    編譯：編好而且沒換過就不可以重編。功能測試：隨時可以。量測：預測完整、固定清單 frozen2.sha256 裡每一項（預測、程式、RTL、ELF、案例的資料、條件文字）的雜湊都相符、已經 commit、
+                而且遠端的 main 看得到那個 commit 與清單裡每一個公開的檔案，再加上 14 個功能測試全部 PASS
+  兩種對照      只能量測，條件和 1 個 64x64 的量測相同；用 one64_dp、one64_dp_n256 的模擬器，不另外編譯
+  4 個 64x64    編譯與功能測試：預測已固定並公開（同上），加上步驟 4 已通過，只列出的點也要有結果。量測：再加上同一個設定的功能測試（含 attention）全部 PASS
                 設了 P5B_SIM_DIR、P5B_CASES_DIR、P5B_ELF_DIR 時一律拒絕：換掉的檔案不是固定的那一份
   Q = 12        上一列的條件，加上 Q = 6 的 B4、C4、D2 都有可採計的結果
 """
@@ -40,60 +47,66 @@ class Refused(Exception): pass
 
 
 # ---------- 要跑的 ----------
-LISTS = ("func", "measure", "step4", "step4_more_t", "step5_func", "step5", "q12_func", "q12", "q12_small_func", "q12_small")
-stage_of = lambda name: "func" if name.endswith("func") else "measure"
+FIRST = ("step2", "step4", "step4_more_t", "step5_func", "step5", "q12_func", "q12")      # 第一版的，已經結束
+SECOND = ("small_v2", "step2_v2", "step4_v2", "step4_v2_more_t", "step4_v2_compare", "step5_v2_func", "step5_v2", "q12_v2_func", "q12_v2")
+LISTS = ("func", "measure", *SECOND, "q12_small_func", "q12_small", *FIRST)
+stage_of = lambda name: "func" if name.endswith("func") or name in ("small_v2", "step2_v2", "step2") else "measure"
 
 
 def plan(name):
-    """[(設定, 案例, 記憶體, 第幾遍)]。func、measure 是步驟 1、2：dp、sp 的每個案例，兩種記憶體；量測是判斷用的加上找原因用的對照點。"""
-    out, dp, sp = [], "quad16_dp", "quad16_sp"
-    func_4 = lambda *confs: [(conf, case, m, 1) for conf in confs for case in c.FUNC_4[conf] for m in c.FUNC_MEMORIES]
+    """[(設定, 案例, 記憶體, 第幾遍)]。func、measure 是步驟 1：dp、sp 的每個案例，兩種記憶體；量測是判斷用的加上找原因用的對照點。"""
+    if name not in LISTS: raise ValueError(f"沒有 {name} 這份清單")
+    out, dp, sp, big = [], "quad16_dp", "quad16_sp", c.NAMES[2 if "_v2" in name else 1]; one, q12 = big["one"], big["dp"] + "_q12"
+    func = lambda conf, cases: [(conf, case, m, 1) for case in cases for m in c.FUNC_MEMORIES]
+    func_16 = lambda conf: func(conf, ("ACHK", "AICHK", "A4", "AI4", "B1", "B4", "C1", "C4", "D2", "D1", "D0")) + [(conf, t, "m1_l50", 1) for t in c.STEP1_T]
     work = lambda conf: [(conf, a, "m2", 1) for a in c.WORK_4]
-    if name == "func":
-        for conf in (dp, sp):
-            for case in ("ACHK", "AICHK", "A4", "AI4", "B1", "B4", "C1", "C4", "D2", "D1", "D0"): out += [(conf, case, m, 1) for m in ("m1_l50", "m2")]
-            out += [(conf, t, "m1_l50", 1) for t in c.STEP1_T]
-        return out + [("one64_dp", case, m, 1) for case in ("ACHK1", "A1", "B1", "C1", *c.STEP4_T) for m in ("m1_l50", "m2")]      # 步驟 2
+    if name == "func": return func_16(dp) + func_16(sp)
+    if name == "small_v2": return func_16("quad16_dp_n256")
     if name == "measure":
         out += [(dp, a, m, 1) for a in ("A1", "A4", "AI1", "AI4") for m in ("m1_l50", "m1_l100", "m2")] + [(dp, a, "m1_l200", 1) for a in ("A1", "AI1")]
         out += [(dp, a, "m2", 1) for a in ("B1", "B4", "C1", "C4", "D2", "D1", "D0")] + [(dp, a, "m1_l50", 1) for a in ("B1", "B4", "C1", "C4")]
         out += [(dp, t, "m1_l50", 1) for t in c.STEP1_T] + [(sp, a, "m2", 1) for a in ("B4", "C4", "D2")]
         return out + [(dp, a, m, 2) for a, m in c.TWICE[dp]]
     points = lambda conf: [(conf, a, m, 1) for a, m in c.POINTS_64[conf]] + [(conf, a, m, 2) for a, m in c.TWICE[conf]]
-    if name == "step4": return points("one64_dp")
-    if name == "step4_more_t": return [("one64_dp", t, "m1_l50", 1) for t in c.STEP4_T_MORE]
-    if name == "step5_func": return func_4("quad64_dp", "quad64_sp")
-    if name == "step5": return points("quad64_dp") + work("quad64_sp")
-    if name == "q12_func": return func_4("quad64_dp_q12")
-    if name == "q12": return work("quad64_dp_q12")
-    if name == "q12_small_func": return [("quad16_dp_q12", *x[1:]) for x in func_4("quad64_dp_q12")] + [("quad16_dp_q12", t, "m1_l50", 1) for t in c.STEP1_T]      # 案例和 64x64 的相同，另加 T
+    if name == "q12_small_func": return func("quad16_dp_q12", c.ALL_4) + [("quad16_dp_q12", t, "m1_l50", 1) for t in c.STEP1_T]      # 案例和 64x64 的相同，另加 T
     if name == "q12_small": return work("quad16_dp_q12")
-    raise ValueError(f"沒有 {name} 這份清單")
+    if name == "step4_v2_compare": return [(conf, a, m, 1) for conf in c.COMPARE for a, m in c.POINTS_64[conf]]
+    step = name.replace("_v2", "")                                      # 下面兩版的案例相同，只差設定
+    if step == "step2": return func(one, c.FUNC_1)
+    if step == "step4": return points(one)
+    if step == "step4_more_t": return [(one, t, "m1_l50", 1) for t in c.STEP4_T_MORE]
+    if step == "step5_func": return func(big["dp"], c.FUNC_4[big["dp"]]) + func(big["sp"], c.FUNC_4[big["sp"]])
+    if step == "step5": return points(big["dp"]) + work(big["sp"])
+    if step == "q12_func": return func(q12, c.FUNC_4[q12])
+    return work(q12)                                                    # q12
 
 
 # ---------- 64x64 的限制 ----------
 def built():
-    """one64_dp 的模擬器已經編好，而且 RTL、monitor、記憶體模型都沒換過。重編的雜湊會不同，步驟 2 的功能測試與固定的清單就對不上。"""
-    f = c.sim_dir() / "one64_dp_modal/sim.json"
+    """one64_dp_n256 的模擬器已經編好，而且 RTL、monitor、記憶體模型都沒換過。重編的雜湊會不同，步驟 2 的功能測試與固定的清單就對不上。"""
+    one = c.NAMES[2]["one"]; f = c.sim_dir() / f"{one}_modal/sim.json"
     if not f.exists(): return False
     v = c.json.loads(f.read_text())
-    return (v["rtl_sha256"], v["monitor_sha256"]) == (c.sha(c.W / "rtl/one64_dp.sha256"), c.sha(c.HERE / "dma_monitor.sv")) and v["memory_sha256"] == (c.W / "memlib/mac/memory.sha256").read_text().strip()
+    return (v["rtl_sha256"], v["monitor_sha256"]) == (c.sha(c.W / f"rtl/{one}.sha256"), c.sha(c.HERE / "dma_monitor.sv")) and v["memory_sha256"] == (c.W / "memlib/mac/memory.sha256").read_text().strip()
 
 
 def gate(config, stage, root=c.ROOT):
-    """stage：build（編譯模擬器）、func、measure。可以執行就回傳（預測的 commit, frozen.sha256 的雜湊），不可以就停止。"""
+    """stage：build（編譯模擬器）、func、measure。可以執行就回傳（預測的 commit, 固定清單的雜湊），不可以就停止。"""
     if stage not in ("build", "func", "measure"): raise ValueError(f"沒有 {stage} 這個階段")
+    one = c.NAMES[2]["one"]
     if c.config_of(config)["dim"] != 64: return "-", "-"
-    if bad := [k for k in c.OTHER_PLACES if k in os.environ]: raise Refused(f"設了環境變數 {'、'.join(bad)}，64x64 只能用正式的目錄")
-    if config == "one64_dp" and stage != "measure":
-        if stage == "build" and built(): raise Refused("one64_dp 的模擬器已經編好，RTL、monitor、記憶體模型都沒換過，不可以重編")
+    if e := c.other_places(): raise Refused("；".join(e))
+    if c.version_of(config) == 1: raise Refused(f"{config} 是第一版的設定，已經結束（project-plan.md §3.7、D21），不可以再編譯、執行；第二版的名稱有 _n256")
+    if config in c.COMPARE and stage != "measure": raise Refused(f"{config} 只列出、不判斷，只能量測；它用 {c.rtl_of(config)} 的模擬器")
+    if config == one and stage != "measure":
+        if stage == "build" and built(): raise Refused(f"{one} 的模擬器已經編好，RTL、monitor、記憶體模型都沒換過，不可以重編")
         return "-", "-"
     if e := c.frozen_errors(root): raise Refused("；".join(e))
     commit, _, e = c.push_state(root)
-    if not e and c.config_of(config)["harts"] == 4:
-        e = c.step4_errors(root) or (c.q6_errors() if config in c.Q12 else []) or (c.func_errors(config) if stage == "measure" else [])
+    if not e and c.config_of(config)["harts"] == 1: e = c.func_errors(one)
+    elif not e: e = c.step4_errors(root) or (c.q6_errors() if config in c.Q12 else []) or (c.func_errors(config) if stage == "measure" else [])
     if e: raise Refused("；".join(e))
-    return commit, c.sha(Path(root) / c.FROZEN)
+    return commit, c.sha(Path(root) / c.FROZEN[2])
 
 
 # ---------- 執行 ----------
@@ -126,14 +139,20 @@ def store(prefix, first, r, stage):
         for x in (".log", *simulate.EXT): Path(f"{p}{x}").exists() and os.utime(f"{p}{x}", (SAME_TIME, SAME_TIME))
 
 
+def monitors(rtl):
+    """這份 RTL 的模擬器可以用哪幾份 monitor 編：第一版的不重編，所以是 frozen.sha256 記的那一份（16x16 也可以是現在的）；第二版只有現在的。"""
+    now, first = c.sha(c.HERE / "dma_monitor.sv"), c.frozen_rows(c.ROOT, 1)[c.RTL_MULTI + "dma_monitor.sv"]
+    return (now,) if c.version_of(rtl) == 2 else (first,) if c.config_of(rtl)["dim"] == 64 else (first, now)
+
+
 def sim_of(config, where):
-    d = c.sim_dir() / f"{config}{'_modal' if where == 'modal' else ''}"
+    config = c.rtl_of(config); d = c.sim_dir() / f"{config}{'_modal' if where == 'modal' else ''}"
     if not (d / "sim.json").exists(): sys.exit(f"還沒有 {config} 的模擬器（{where}）")
     want = c.json.loads((d / "sim.json").read_text())
     if want["rtl_sha256"] != c.sha(c.W / f"rtl/{config}.sha256"): sys.exit(f"{config} 的模擬器不是用現在的 RTL 編的")
     if "P5B_SIM_DIR" not in os.environ:                # monitor 與記憶體模型改過之後，舊的模擬器不可以再用；兩個平台也才會是同一份
-        now = dict(monitor_sha256=c.sha(c.HERE / "dma_monitor.sv"), memory_sha256=(c.W / "memlib/mac/memory.sha256").read_text().strip())
-        if bad := [k for k, v in now.items() if want.get(k) != v]: sys.exit(f"{config} 的模擬器（{where}）不是用現在的 {'、'.join(bad)} 編的")
+        now = dict(monitor_sha256=monitors(config), memory_sha256=((c.W / "memlib/mac/memory.sha256").read_text().strip(),))
+        if bad := [k for k, v in now.items() if want.get(k) not in v]: sys.exit(f"{config} 的模擬器（{where}）不是用現在的 {'、'.join(bad)} 編的")
     if where == "mac" and c.sha(d / "sim") != want["sim_sha256"]: sys.exit(f"{config} 的模擬器和 sim.json 不同")
     return d / "sim", want["sim_sha256"]
 
@@ -154,7 +173,7 @@ def run_all(todo, stage, o):
     if q12 == {True} and runs == c.RUNS.resolve(): raise Refused("Q = 12 的結果不可以放進正式的 runs/，CSV 會混在一起")
     if (o.inject or o.mem_inject) and runs in (c.RUNS.resolve(), home.resolve(), (c.W / "runs-modal").resolve()): raise Refused("植入錯誤的結果不可以放進正式的目錄，請用 --runs 指定別的目錄")
     if bad := [c.stem(*x) for x in todo if c.split_case(x[1])[1] > c.config_of(x[0])["harts"]]: raise Refused(f"{'、'.join(bad)}：要工作的陣列比 SoC 有的多")
-    frozen, sims, jobs = {x[0]: gate(x[0], stage) for x in todo}, {x[0]: sim_of(x[0], o.where) for x in todo}, []
+    confs = dict.fromkeys(x[0] for x in todo); frozen, sims, jobs = {x: gate(x, stage) for x in confs}, {x: sim_of(x, o.where) for x in confs}, []      # 一個設定只問一次
     for config, case, memory, run in todo:
         ids, p = c.expected_ids(config, c.split_case(case)[0]), runs / stage / c.stem(config, case, memory, run)
         if not o.force and finished(p, ids, sims[config][1]): print(f"{p.name}：已經有結果，略過"); continue
@@ -205,7 +224,7 @@ def main():
         if o.what == "gate":
             if o.args and (len(o.args) != 2 or o.args[0] not in (*c.CONFIGS, *c.Q12) or o.args[1] not in ("build", "func", "measure")): sys.exit(__doc__)
             bad, name = 0, dict(build="編譯", func="功能測試", measure="量測")
-            for conf, stage in [o.args] if o.args else [("one64_dp", "measure")] + [(conf, x) for conf in c.FUNC_4 for x in name]:
+            for conf, stage in [o.args] if o.args else [(conf, x) for conf in (c.NAMES[2]["one"], *(k for k in c.FUNC_4 if c.version_of(k) == 2)) for x in name] + [(conf, "measure") for conf in c.COMPARE]:
                 try: gate(conf, stage); print(f"{conf} {name[stage]}：可以")
                 except Refused as e: bad += 1; print(f"{conf} {name[stage]}：拒絕，{e}")
             return bad

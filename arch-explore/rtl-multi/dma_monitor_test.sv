@@ -1,18 +1,19 @@
 // dma_monitor.sv 的單元測試，由 dma_monitor_test.py 編譯與執行。
 // 用假的 RocketTile 提供 monitor 要看的訊號，名稱與階層和產生出來的 Verilog 相同；scratchpad 的 bank 是真的 ScratchpadBank.sv。
 // 每個 cycle、每個 tile 的訊號值由 stim.hex 讀入，在 clock 的下降緣改變。
+// SRC_BITS 是讀寫編號在 RTL 裡的寬度：N = 256 是 8，N = 128 是 7；monitor 都要能用。
 typedef struct packed {
-  logic ra_v, ra_r; logic [6:0] ra_src; logic [3:0] ra_size; logic [36:0] ra_addr;
-  logic rd_v, rd_r; logic [6:0] rd_src; logic [3:0] rd_size;
-  logic wa_v, wa_r; logic [6:0] wa_src; logic [3:0] wa_size; logic [36:0] wa_addr; logic [63:0] wa_mask; logic [511:0] wa_data;
-  logic wd_v, wd_r; logic [6:0] wd_src;
+  logic ra_v, ra_r; logic [7:0] ra_src; logic [3:0] ra_size; logic [36:0] ra_addr;
+  logic rd_v, rd_r; logic [7:0] rd_src; logic [3:0] rd_size;
+  logic wa_v, wa_r; logic [7:0] wa_src; logic [3:0] wa_size; logic [36:0] wa_addr; logic [63:0] wa_mask; logic [511:0] wa_data;
+  logic wd_v, wd_r; logic [7:0] wd_src;
   logic [3:0] bank_rv, bank_wv, bank_rr;            // 每個 bank：要讀、寫入、讀出的資料有人收
   logic computing, reading, writing;
 } stim_t;
 
 module FakeCore(input stim_t s);
   wire auto_out_a_valid = s.ra_v, auto_out_a_ready = s.ra_r, auto_out_d_valid = s.rd_v, auto_out_d_ready = s.rd_r;
-  wire [6:0] auto_out_a_bits_source = s.ra_src, auto_out_d_bits_source = s.rd_src;
+  wire [`SRC_BITS-1:0] auto_out_a_bits_source = `SRC_BITS'(s.ra_src), auto_out_d_bits_source = `SRC_BITS'(s.rd_src);
   wire [3:0] auto_out_a_bits_size = s.ra_size, auto_out_d_bits_size = s.rd_size;
   wire [36:0] auto_out_a_bits_address = s.ra_addr;
 endmodule
@@ -20,7 +21,7 @@ module FakeTracker(input stim_t s); wire io_busy = s.reading; endmodule
 module FakeReader(input stim_t s); FakeCore core(s); FakeTracker xactTracker(s); endmodule
 module FakeWriter(input stim_t s);
   wire auto_out_a_valid = s.wa_v, auto_out_a_ready = s.wa_r, auto_out_d_valid = s.wd_v, auto_out_d_ready = s.wd_r, io_busy = s.writing;
-  wire [6:0] auto_out_a_bits_source = s.wa_src, auto_out_d_bits_source = s.wd_src;
+  wire [`SRC_BITS-1:0] auto_out_a_bits_source = `SRC_BITS'(s.wa_src), auto_out_d_bits_source = `SRC_BITS'(s.wd_src);
   wire [3:0] auto_out_a_bits_size = s.wa_size;
   wire [36:0] auto_out_a_bits_address = s.wa_addr;
   wire [63:0] auto_out_a_bits_mask = s.wa_mask;

@@ -17,17 +17,17 @@ endpackage
 
 module p5b_monitor import p5b_monitor_pkg::*; (
   input clock, input reset, input [7:0] hart,
-  input rd_a_fire, input [6:0] rd_a_source, input [3:0] rd_a_size, input [36:0] rd_a_addr,
-  input rd_d_fire, input [6:0] rd_d_source, input [3:0] rd_d_size,
-  input wr_a_fire, input [3:0] wr_a_size, input [6:0] wr_a_source, input [36:0] wr_a_addr, input [63:0] wr_a_mask, input [511:0] wr_a_data,
-  input wr_d_fire, input [6:0] wr_d_source,
+  input rd_a_fire, input [7:0] rd_a_source, input [3:0] rd_a_size, input [36:0] rd_a_addr,
+  input rd_d_fire, input [7:0] rd_d_source, input [3:0] rd_d_size,
+  input wr_a_fire, input [3:0] wr_a_size, input [7:0] wr_a_source, input [36:0] wr_a_addr, input [63:0] wr_a_mask, input [511:0] wr_a_data,
+  input wr_d_fire, input [7:0] wr_d_source,
   input [3:0] bank_blocked,              // 每個 bank：這個 cycle 要讀，只因為有寫入而不能讀
   input computing, input reading, input writing);
 
-  longint unsigned cyc = 0, rd_t [128];
-  logic [36:0] rd_addr [128];
-  logic [3:0] rd_size [128];
-  bit [127:0] rd_busy = 0, wr_busy = 0;
+  longint unsigned cyc = 0, rd_t [256];
+  logic [36:0] rd_addr [256];
+  logic [3:0] rd_size [256];
+  bit [255:0] rd_busy = 0, wr_busy = 0;
   int blocked [4] = '{default: 0}, idle = 0;
   bit on = 0;
 
@@ -98,16 +98,17 @@ endmodule
 `define P5B_BLOCKED(n) (`P5B_BANK(n).io_read_req_valid & ~`P5B_BANK(n).io_read_req_ready & `P5B_BANK(n).io_write_valid \
   & ({1'b0, `P5B_BANK(n)._q_io_count} + {1'b0, `P5B_BANK(n)._q_io_enq_ready & `P5B_BANK(n).q_io_enq_valid_REG} \
      - {1'b0, `P5B_BANK(n).io_read_resp_ready & `P5B_BANK(n)._q_io_deq_valid} == 2'd0))
+// 編號：N = 256 是 8 bits，N = 128 是 7 bits，用 8'() 補 0
 bind RocketTile p5b_monitor p5b_monitor_i (.clock(clock), .reset(reset), .hart(8'(auto_hartid_in)),
   .rd_a_fire(gemmini.spad.reader.core.auto_out_a_valid & gemmini.spad.reader.core.auto_out_a_ready),
-  .rd_a_source(gemmini.spad.reader.core.auto_out_a_bits_source), .rd_a_size(gemmini.spad.reader.core.auto_out_a_bits_size),
+  .rd_a_source(8'(gemmini.spad.reader.core.auto_out_a_bits_source)), .rd_a_size(gemmini.spad.reader.core.auto_out_a_bits_size),
   .rd_a_addr(gemmini.spad.reader.core.auto_out_a_bits_address),
   .rd_d_fire(gemmini.spad.reader.core.auto_out_d_valid & gemmini.spad.reader.core.auto_out_d_ready),
-  .rd_d_source(gemmini.spad.reader.core.auto_out_d_bits_source), .rd_d_size(gemmini.spad.reader.core.auto_out_d_bits_size),
+  .rd_d_source(8'(gemmini.spad.reader.core.auto_out_d_bits_source)), .rd_d_size(gemmini.spad.reader.core.auto_out_d_bits_size),
   .wr_a_fire(gemmini.spad.writer.auto_out_a_valid & gemmini.spad.writer.auto_out_a_ready),
-  .wr_a_size(gemmini.spad.writer.auto_out_a_bits_size), .wr_a_source(gemmini.spad.writer.auto_out_a_bits_source),
+  .wr_a_size(gemmini.spad.writer.auto_out_a_bits_size), .wr_a_source(8'(gemmini.spad.writer.auto_out_a_bits_source)),
   .wr_a_addr(gemmini.spad.writer.auto_out_a_bits_address), .wr_a_mask(gemmini.spad.writer.auto_out_a_bits_mask), .wr_a_data(gemmini.spad.writer.auto_out_a_bits_data),
-  .wr_d_fire(gemmini.spad.writer.auto_out_d_valid & gemmini.spad.writer.auto_out_d_ready), .wr_d_source(gemmini.spad.writer.auto_out_d_bits_source),
+  .wr_d_fire(gemmini.spad.writer.auto_out_d_valid & gemmini.spad.writer.auto_out_d_ready), .wr_d_source(8'(gemmini.spad.writer.auto_out_d_bits_source)),
   .bank_blocked({`P5B_BLOCKED(3), `P5B_BLOCKED(2), `P5B_BLOCKED(1), `P5B_BLOCKED(0)}),
   // 不能用「tag queue 不是空的」：每次最後一個運算指令會留一筆沒有輸出的紀錄在裡面，要等下一次運算才會被擠出來。這個訊號只看有輸出的指令
   .computing(gemmini.ex_controller.matmul_in_progress),

@@ -1,23 +1,23 @@
 """dma_monitor.sv 的單元測試：隨機產生每個 cycle 的訊號，由這裡另外算出應有的 .rd、.wr、.stall，和 monitor 寫的逐字比對。
   dma_monitor_test.py          全部測試，約 3 分鐘；要先有 quad16_dp、quad16_sp 的 Verilog（build_rtl.sh <短名> verilog）
-negative test：在 monitor 裡植入 9 種錯誤，每一種都要被比對抓到；讀寫編號對不起來時 monitor 要自己停止。"""
+negative test：在 monitor 裡植入 10 種錯誤，每一種都要被比對抓到；讀寫編號對不起來時 monitor 要自己停止。"""
 import random, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 P5B = HERE.parents[1] / ".work/p5b"
-OUT = P5B / "rtl/monitor_test"
+OUT = P5B / "v2/hw/monitor_test"                                          # 第一版的在 rtl/monitor_test，不覆蓋
 GEN = str(P5B / "soc/chipyard/sims/verilator/generated-src/chipyard.harness.TestHarness.ArchExploreMultiQuad16{}Config/gen-collateral")
 CYCLES, RESET, TILES = 1500, 8, 2                                         # 最後一個 .stall 區間不滿 256，也要寫出來
 # 欄位與寬度，順序同 dma_monitor_test.sv 的 stim_t
-FIELDS = [("ra_v", 1), ("ra_r", 1), ("ra_src", 7), ("ra_size", 4), ("ra_addr", 37), ("rd_v", 1), ("rd_r", 1), ("rd_src", 7), ("rd_size", 4),
-          ("wa_v", 1), ("wa_r", 1), ("wa_src", 7), ("wa_size", 4), ("wa_addr", 37), ("wa_mask", 64), ("wa_data", 512), ("wd_v", 1), ("wd_r", 1), ("wd_src", 7),
+FIELDS = [("ra_v", 1), ("ra_r", 1), ("ra_src", 8), ("ra_size", 4), ("ra_addr", 37), ("rd_v", 1), ("rd_r", 1), ("rd_src", 8), ("rd_size", 4),
+          ("wa_v", 1), ("wa_r", 1), ("wa_src", 8), ("wa_size", 4), ("wa_addr", 37), ("wa_mask", 64), ("wa_data", 512), ("wd_v", 1), ("wd_r", 1), ("wd_src", 8),
           ("bank_rv", 4), ("bank_wv", 4), ("bank_rr", 4), ("computing", 1), ("reading", 1), ("writing", 1)]
 
 
-def stimulus(seed):
-    """回傳 [cycle][tile] 的訊號值。沒有 valid 或沒有 ready 的 cycle，其他欄位是隨機值，monitor 不可以理會。"""
+def stimulus(seed, ids=256):
+    """回傳 [cycle][tile] 的訊號值。沒有 valid 或沒有 ready 的 cycle，其他欄位是隨機值，monitor 不可以理會。ids 是 N，編號 0～N−1。"""
     r = random.Random(seed); out = [[] for _ in range(CYCLES)]
     for tile in range(TILES):
         rd, wr = {}, set()                                                # 在途的編號
@@ -29,7 +29,7 @@ def stimulus(seed):
                 s.update(bank_rv=0, bank_wv=0, bank_rr=15); out[t].append(s); continue
             s["ra_size"], s["wa_size"] = r.choice([(6, 6), (6, 4), (6, 0), (4, 5)])
             for v, src, live in (("ra_v", "ra_src", rd), ("wa_v", "wa_src", wr)):
-                free = [i for i in range(128) if i not in live]
+                free = [i for i in range(ids) if i not in live]
                 if free: s[src] = r.choice(free)
                 else: s[v] = 0
             for v, src, live in (("rd_v", "rd_src", rd), ("wd_v", "wd_src", wr)):
@@ -42,6 +42,16 @@ def stimulus(seed):
             if s["ra_v"] and s["ra_r"]: rd[s["ra_src"]] = s["ra_size"]
             if s["wa_v"] and s["wa_r"]: wr.add(s["wa_src"])
             out[t].append(s)
+    return out
+
+
+def numbered():
+    """讀寫各兩筆同時在途，編號 200 與 72（200 只留 7 bits 就是 72），先回覆 200；其他 cycle 都沒有請求。"""
+    out = [[{k: 0 for k, _ in FIELDS} for _ in range(TILES)] for _ in range(CYCLES)]
+    for i, src in enumerate((72, 200)):
+        for s in out[RESET + i]: s.update(ra_v=1, ra_r=1, ra_src=src, ra_size=6, ra_addr=src << 6, wa_v=1, wa_r=1, wa_src=src, wa_size=6, wa_addr=src << 12, wa_mask=2 ** 64 - 1, wa_data=src)
+    for i, src in enumerate((200, 72)):
+        for s in out[RESET + 10 + i]: s.update(rd_v=1, rd_r=1, rd_src=src, rd_size=6, wd_v=1, wd_r=1, wd_src=src)
     return out
 
 
@@ -69,15 +79,16 @@ def expected(stim, single_port, measure):
     return res
 
 
-def build(name, port, monitor):
+def build(name, port, monitor, src_bits=8):
     d = OUT / name; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
     g = Path(GEN.format(port)); (d / "dma_monitor.sv").write_text(monitor)
     top = next(g.glob("*.top.mems.v")).read_text()
     (d / "mem_ext.v").write_text("".join(re.search(rf"^module {m}\(.*?^endmodule\n", top, re.S | re.M)[0] for m in ["mem_ext", *sorted(set(re.findall(r"^  (split_mem_ext\w*) ", top, re.M)))]))
-    cmd = ["verilator", "--binary", "--timing", "-Wno-fatal", "-j", "2", "--top-module", "monitor_test", f"+define+CYCLES={CYCLES}", "-Mdir", str(d / "obj"), "-o", str(d / "sim"),
+    cmd = ["verilator", "--binary", "--timing", "-Wno-fatal", "-j", "2", "--top-module", "monitor_test", f"+define+CYCLES={CYCLES}", f"+define+SRC_BITS={src_bits}", "-Mdir", str(d / "obj"), "-o", str(d / "sim"),
            str(d / "dma_monitor.sv"), str(HERE / "dma_monitor_test.sv"), str(g / "ScratchpadBank.sv"), str(g / "mem.sv"), str(d / "mem_ext.v"), str(g / "Queue1_ScratchpadReadResp.sv")]
     p = subprocess.run(cmd, capture_output=True, text=True); (d / "build.log").write_text(p.stdout + p.stderr)
     if p.returncode: sys.exit(f"{name} 編譯失敗：{d / 'build.log'}")
+    if not name.startswith("bug") and (w := re.findall(r"^%Warning.*dma_monitor\.sv.*", p.stdout + p.stderr, re.M)): sys.exit(f"{name}：monitor 有 Verilator 警告：{w[0]}")
     return d
 
 
@@ -111,7 +122,8 @@ def compare(d, want):
 
 
 # 植入的錯誤：名稱、原文、改成。原文找不到就停止，monitor 改寫時這裡也要跟著改
-BUGS = [("位址截成 32 bits", "rd_addr[rd_a_source] = rd_a_addr;", "rd_addr[rd_a_source] = 37'(rd_a_addr[31:0]);"),
+BUGS = [("讀取的位址依編號的最低 7 bits 存放", "rd_addr[rd_a_source] = rd_a_addr;", "rd_addr[rd_a_source[6:0]] = rd_a_addr;"),
+        ("位址截成 32 bits", "rd_addr[rd_a_source] = rd_a_addr;", "rd_addr[rd_a_source] = 37'(rd_a_addr[31:0]);"),
         ("寫入位址少了別名的 bit", "stamp(cyc), wr_a_addr,", "stamp(cyc), wr_a_addr & 37'h0ffffffff,"),
         ("沒有看 ready 就記錄寫入", ".wr_a_fire(gemmini.spad.writer.auto_out_a_valid & gemmini.spad.writer.auto_out_a_ready)", ".wr_a_fire(gemmini.spad.writer.auto_out_a_valid)"),
         ("用最後發出的時間當作每一筆的發出時間", "stamp(rd_t[rd_d_source])", "stamp(rd_t[rd_a_source])"),
@@ -128,7 +140,7 @@ def main():
     for n, s in stims.items(): write_stim(OUT / f"stim{n}.hex", s)
     def report(ok, text):
         nonlocal bad; bad += not ok; print("PASS" if ok else "FAIL", text, flush=True)
-    jobs = [("sp", "Sp", src), ("dp", "Dp", src)]
+    jobs = [("sp", "Sp", src), ("dp", "Dp", src), ("n128", "Dp", src, 7)]
     for i, (name, old, new) in enumerate(BUGS):
         if src.count(old) != 1: sys.exit(f"植入錯誤「{name}」的原文在 monitor 裡出現 {src.count(old)} 次，應為 1 次")
         jobs.append((f"bug{i}", "Sp", src.replace(old, new)))
@@ -142,6 +154,9 @@ def main():
                 stalls = sum(int(x) for w in want.values() for l in w["stall"] or [] for x in l.split()[2:6])
                 report(p.returncode == 0 and not diff and (not measure or (stalls > 0) == (port == "sp")),
                        f"{port} 輸入 {n} {'量測' if measure else '功能測試'}：讀 {sum(len(w['rd']) for w in want.values())} 筆、寫 {sum(len(w['wr']) for w in want.values())} 行、bank 被擋住 {stalls if measure else '-'} {diff or ''}")
+    for d, text, s in (("sp", "編號 200 與 72 的讀寫同時在途", numbered()), ("n128", "編號只有 7 bits 的 RTL（N = 128）", stimulus(3, 128))):
+        want = expected(s, False, True); write_stim(OUT / f"{d}.hex", s); p = run(dirs[d], OUT / f"{d}.hex", out, "+p5b_measure"); diff = compare(dirs[d], want)
+        report(p.returncode == 0 and not diff, f"{text}：讀 {sum(len(w['rd']) for w in want.values())} 筆、寫 {sum(len(w['wr']) for w in want.values())} 行 {diff or ''}")
     p = run(dirs["sp"], OUT / "stim1.hex", "+p5b_measure"); report(p.returncode == 0 and not list(dirs["sp"].glob("out.*")), "沒有 +p5b_out 時不寫檔")
     for name, change in (("沒有請求的讀取回覆", dict(rd_v=1, rd_r=1)), ("沒有請求的寫入回覆", dict(wd_v=1, wd_r=1)), ("超過一個 beat 的讀取", dict(ra_v=1, ra_r=1, ra_size=7))):
         s = stimulus(1); s[RESET][0].update(change); write_stim(OUT / "bad.hex", s)                # reset 後第一個 cycle，還沒有任何在途的請求

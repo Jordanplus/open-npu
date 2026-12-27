@@ -122,7 +122,10 @@ static void after(int h, struct bug *b) { if (b->cpu) cpu_output(); }
 
 #if CASE_KIND == 'B'
 // ---------- B、C：C(MxN) = A(MxK) x W(KxN)，全部的塊連續排入，中間不 fence、不重新設定 ----------
-static void setup(void) { configure(K, TN, N, SCALE); }
+#ifndef A_STRIDE
+#define A_STRIDE K                      // A 的列距；每列多留 64 bytes 的案例由標頭檔定義（§3.7）
+#endif
+static void setup(void) { configure(A_STRIDE, TN, N, SCALE); }
 static __attribute__((noinline)) void work(int h, struct bug *b) {
   const uint64_t a = AT(ACT[b->input]), out = AT(OUT[h]);
   uint64_t w = AT(WEIGHT[h]);            // weight 依切塊連續存放
@@ -130,7 +133,7 @@ static __attribute__((noinline)) void work(int h, struct bug *b) {
     for (int k = 0; k < K; k += TK, w += TK * TN) {
       const bool last = k + TK == K;
       if (SKIPPED(b)) continue;
-      block(a + k, K, w, TN, last && !(b->cpu && n + TN == N) ? out + n : 0, N, M, TK, TN, k == 0);
+      block(a + k, A_STRIDE, w, TN, last && !(b->cpu && n + TN == N) ? out + n : 0, N, M, TK, TN, k == 0);
     }
 }
 #endif
