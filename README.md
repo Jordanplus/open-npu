@@ -83,11 +83,19 @@ See [`arch-explore/rtl-scale/README.md`](arch-explore/rtl-scale/README.md) (in C
 - **Our recommendation, a judgement made after seeing the results:** if Gemmini is modified, use four 64×64 arrays, because their data paths should not need to change. This requires software that overlaps the attention of different users; without it they are 13–16% slower. With a new RTL generator, fix the number of HBM2 stacks and the DMA width first: the widened 128×128 is about 7% faster than widened 64×64 arrays with one stack, but about 22% slower with two stacks and twice the DMA width. The decision is still open.
 - **Memory:** with one HBM2 stack, 2 MiB of scratchpad and 1 MiB of accumulator in total. The 1 MiB / 512 KiB suggested earlier for one 128×128 array makes four 64×64 arrays 21.9% slower. With two stacks, 1 MiB / 512 KiB is enough; the data for 32 users decoding together (11.8 GB) needs two stacks if each holds 8 GB, as assumed here.
 - **Command limit:** for four 64×64 arrays, raising the tag queue from 6 to 12 entries is enough. Letting one command span several output rows gains only another 2.6–4.1% and needs changes to the convolution control unit. The choice between them is still open.
-- With short answers and small memories the result reverses. Multiple arrays, attention, end-to-end HBM2 time and the two-row weight loading rest on the model alone; for the latter, only a 16×16 array was checked, with rewired Verilog.
+- With short answers and small memories the result reverses. All times compared in this section come from the model alone; single multi-array and attention operations were later checked on RTL (next section). For the two-row weight loading, only a 16×16 array was checked, with rewired Verilog.
 
 See [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md) (in Chinese).
 
-**Limits.** Above 32×32, only compute time has been measured on RTL. End-to-end time with HBM, attention and softmax have not been checked against RTL at any size, and the end-to-end RTL numbers do not apply to high-bandwidth designs such as HBM. Full results and causes are in [`arch-explore/README.md`](arch-explore/README.md) (Traditional Chinese).
+**Four 64×64 arrays on RTL (with an HBM2 model).** Four 64×64 Gemmini arrays were placed in one SoC, and the predictions were published before measuring. Single decode, prefill and attention operations are 1.7%, 0.9% and 8.0% slower than the model, all within the 10% limit set beforehand. This is the third configuration: decode failed in the first two, after which the data addresses were changed and the limit on outstanding reads per array was raised from 128 to 256. The pass conditions were never relaxed.
+
+- **This requires a specific data layout for decode.** With each array's weights stored contiguously, read responses block one another on the bus, and decode was 16.3% slower and failed. It passed once the arrays were given separate memory channels. The RTL did not change; the weights take 1.15 times the memory.
+- **One condition failed.** When the four arrays each read contiguous data from HBM2, they receive only 53.6–57.4 bytes per cycle; at least 57.6 is required.
+- Not covered: a whole model running on RTL, other decode shapes, and arrays that start at very different times.
+
+Details are in [`arch-explore/rtl-multi/README.md`](arch-explore/rtl-multi/README.md) (Traditional Chinese).
+
+**Limits.** Above 32×32, RTL has measured only compute time and, at 64×64, a few single operations with an HBM2 model. End-to-end time for a whole model and softmax have not been checked against RTL, and the end-to-end RTL numbers do not apply to high-bandwidth designs such as HBM. Full results and causes are in [`arch-explore/README.md`](arch-explore/README.md) (Traditional Chinese).
 
 ## Project documents
 

@@ -81,11 +81,19 @@ decode 的絕對時間偏樂觀，prefill 兩個方向的誤差都有。詳見 [
 - **我們的建議（看過結果後的判斷，不是規則得出的）：** 繼續改 Gemmini 就用 4 個 64×64，因為資料路徑應該不必改；但要寫軟體讓不同使用者的 attention 重疊執行，不寫就慢 13%～16%。用新的 RTL 產生器，就先決定 HBM2 stack 數與 DMA 寬度：和同樣加寬的 4 個 64×64 比，加寬的 128×128 在 1 個 stack 時快約 7%；2 個 stack、DMA 也加倍時，反而是 4 個 64×64 快約 22%。還沒有定案。
 - **容量：** 1 個 HBM2 stack 時，scratchpad 合計 2 MiB、accumulator 合計 1 MiB。前面給 1 個 128×128 的 1 MiB／512 KiB，用在 4 個 64×64 會慢 21.9%。有 2 個 stack 時 1 MiB／512 KiB 就夠；32 個使用者一起 decode 要 11.8 GB，以每個 stack 8 GB 計算（假設值）也要 2 個。
 - **指令數上限：** 4 個 64×64 把 tag queue 由 6 筆加到 12 筆就夠。讓一個指令跨多列輸出只再快 2.6%～4.1%，卻要改卷積控制單元，還沒有決定用哪一種。
-- 回答很短、記憶體又小時，結果會反過來。多陣列、attention、HBM2 端到端與每 cycle 載入兩列 weight，都只有模型依據；最後一項只用改過接線的 Verilog 確認過 16×16 的陣列本身。
+- 回答很短、記憶體又小時，結果會反過來。這一段比較的時間都只有模型依據；多陣列與 attention 的單一運算後來用 RTL 對照過（見下一段）。每 cycle 載入兩列 weight 的部分，只用改過接線的 Verilog 確認過 16×16 的陣列本身。
 
 詳見 [`arch-explore/arch-params/README.md`](arch-explore/arch-params/README.md)。
 
-**限制：** 32×32 以上只用 RTL 量過運算時間。HBM 的端到端時間、attention 與 softmax 在任何大小都沒有對照過 RTL；RTL 的端到端數字不能套用到 HBM 等高頻寬設計。完整結果與原因見 [`arch-explore/README.md`](arch-explore/README.md)。
+**4 個 64×64 的 RTL 對照（HBM2 模型）：** 把 4 個 64×64 的 Gemmini 放進同一個 SoC，先公開預測再量。decode、prefill、attention 的單一運算分別比模型慢 1.7%、0.9%、8.0%，都在事先寫定的 10% 以內。這是第三版設定的結果：前兩版的 decode 都沒過，先後改了資料位址，並把每個陣列同時在途的讀取上限由 128 筆加到 256 筆；通過條件一直沒有放寬。
+
+- **前提是 decode 的資料要照特定方式放。** 4 個陣列的 weight 連續存放時，讀取回覆會在匯流排上互相擋住，decode 慢 16.3%，沒有過關；改成各陣列分用不同的記憶體通道後才通過，RTL 不必改，weight 佔的記憶體變成 1.15 倍。
+- **有一項條件沒過：** 4 個陣列各自從 HBM2 讀連續存放的資料時，每 cycle 只有 53.6～57.4 bytes，至少要 57.6。
+- 沒有涵蓋：整個模型在 RTL 上執行、其他 decode 形狀，以及 4 個陣列開始時間差很多的情況。
+
+詳見 [`arch-explore/rtl-multi/README.md`](arch-explore/rtl-multi/README.md)。
+
+**限制：** 32×32 以上，RTL 只量過運算時間，以及 64×64 的幾個單一運算（用 HBM2 模型）。整個模型的端到端時間與 softmax 都沒有對照過 RTL；RTL 的端到端數字不能套用到 HBM 等高頻寬設計。完整結果與原因見 [`arch-explore/README.md`](arch-explore/README.md)。
 
 ## 專案文件
 

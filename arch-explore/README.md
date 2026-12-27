@@ -12,6 +12,7 @@
 | P4b [`onnxim/`](onnxim/README.md) | 加上 HBM2 之後還對不對 | LLM 大致相同；ResNet-50 取決於硬體怎麼算卷積 |
 | P5a [`rtl-scale/`](rtl-scale/README.md) | 64x64、128x128 與卷積的推估對不對 | 64x64、128x128 的矩陣乘法都符合條件，16x16、32x32 有 3 個小案例誤差超過 5%；卷積 44 點有 17 點不符，時間在大陣列被嚴重低估，已更正 |
 | P4d [`arch-params/`](arch-params/README.md) | 指令數上限、每個指令的列數、陣列切法與容量怎麼選 | 只有模型依據。每個陣列每 cycle 只載入一列 weight 時：選 4 個 64x64、合計 scratchpad 2 MiB 與 accumulator 1 MiB（1 個 HBM2 stack 時），回答 256 tokens 的平均時間是 1 個 128x128 的 0.76 倍。1 個 128x128 改成每 cycle 載入兩列時：同容量快 8.3%，在 10% 門檻以內，速度不能決定，由使用者決定；前提是 scratchpad 每 cycle 也能寫兩列，否則仍選 4 個 64x64。指令數上限與多列只差不到 5%，還沒有決定 |
+| P5b [`rtl-multi/`](rtl-multi/README.md) | 4 個 64x64 放進同一個 SoC，RTL 和模型差多少 | decode、prefill、attention 分別慢 1.7%、0.9%、8.0%，都在 10% 以內；前提是 decode 的資料照特定方式放，讓 4 個陣列分用記憶體通道。連續存放時 decode 慢 16.3%。只有單獨的運算，不是整個模型 |
 
 - **T1（只算計算）**：A、B 已在 scratchpad，從第一個 preload 指令到最後一筆結果寫入 accumulator。
 - **T2（端到端）**：A、B、C 都在主記憶體，用 Gemmini 自己的 tiled matmul，包含 DMA 與 CPU 設定時間。
