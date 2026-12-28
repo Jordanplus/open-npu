@@ -7,8 +7,8 @@ This version is a translation. If the two versions differ, the Chinese version `
 | Item | Description |
 |---|---|
 | IP | `npu_core`; the top-level module is `npu_core_top` |
-| Version | 1.1, 2026-12-28 |
-| Changes | 1.0 to 1.1: revised wording and explanations; corrected ord4 to agree with Section 14.1; defined which content is a requirement (Section 1.3); clarified four boundary cases: when `rst_n_i` can be deasserted (Section 5.2), which rising edges the rst2 wait covers, how many beats axis6 receives in advance, and when STORE stops reading the accumulator (Table 15-1); added cases that were previously not stated: a reset aborts any beat that has not been transferred (Section 5.2), `W_ADDR` is ignored when WLOAD = 0 (Table 9-2), the tr7 limit when there is no previous command, and the scope of obuf2. All other hardware behavior is unchanged |
+| Version | 1.2, 2026-12-28 |
+| Changes | 1.1 to 1.2: added rst3, the latest time at which `s_axis_tready_o` becomes 1 after reset (Section 5.2); in Chapter 16, added 4 test cases and 2 injected bugs. 1.0 to 1.1: revised wording and explanations; corrected ord4 to agree with Section 14.1; defined which content is a requirement (Section 1.3); clarified four boundary cases: when `rst_n_i` can be deasserted (Section 5.2), which rising edges the rst2 wait covers, how many beats axis6 receives in advance, and when STORE stops reading the accumulator (Table 15-1); added cases that were previously not stated: a reset aborts any beat that has not been transferred (Section 5.2), `W_ADDR` is ignored when WLOAD = 0 (Table 9-2), the tr7 limit when there is no previous command, and the scope of obuf2. All other hardware behavior is unchanged |
 | Function | Integer matrix multiplication C = A × B with INT8 inputs, INT32 accumulation, and INT8 or INT32 output |
 | Parameter | `DIM`, array dimension (number of rows and columns): 4, 16, 64; default 16 |
 | Interfaces | APB4 (configuration and commands); AXI-Stream, one input and one output |
@@ -152,7 +152,7 @@ Table 4-1. Derived constants
 - `rst_n_i` is an active-low reset. When `rst_n_i` is asserted, the internal reset is asserted immediately (asynchronously).
 - After rst1 is satisfied, `rst_n_i` can be deasserted at any time; its deassertion does not have to be synchronous to `clk_i`. The internal synchronizer deasserts the internal reset synchronously to `clk_i`.
 
-The following two timing requirements are measured separately:
+The following three timing requirements are measured separately:
 
 **rst1** Minimum reset assertion:\
 Each time `rst_n_i` is asserted, it shall remain asserted for at least 4 `clk_i` cycles.
@@ -160,6 +160,10 @@ Each time `rst_n_i` is asserted, it shall remain asserted for at least 4 `clk_i`
 **rst2** Wait after reset deassertion:\
 `psel_i` and `s_axis_tvalid_i` shall be 0 at each of the first 4 rising edges of `clk_i` after `rst_n_i` is deasserted.\
 NOTE: This is the wait time before transfers start, not the reset pulse width.
+
+**rst3** Input ready after reset:\
+After `rst_n_i` is deasserted, from the 5th rising edge of `clk_i` onward, `s_axis_tready_o` shall be 1 until the input buffer becomes full for the first time.\
+NOTE: rst2 and rst3 count rising edges from the same starting point, so external logic can transfer the first beat at the 5th rising edge at the earliest.
 
 State after reset:
 
@@ -232,7 +236,7 @@ The rules are the same for both directions. In the rules below, `tvalid`, `tread
 - **axis3** The transmitter shall not wait for `tready` to be 1 before asserting `tvalid`. The receiver may assert `tready` first, and may deassert it at any time; `s_axis_tready_o` is also subject to the restriction in axis6.
 - **axis4** Every beat is a full `DIM` bytes. There is no `tkeep` or `tlast`; the number of beats is determined by the `ROWS` field of the command. If external logic sends an incorrect number of beats, the hardware does not report it. NOTE: If too few beats are sent, the LOAD waits indefinitely, or consumes data intended for the next LOAD; if too many beats are sent, the extra beats are consumed by the next LOAD. Once data intended for another LOAD has been consumed, all later data is written to the wrong rows.
 - **axis5** Input data is in the order in which the `LOAD` commands are accepted, and each row of a `LOAD` is exactly one beat.
-- **axis6** When there is no `LOAD` to execute yet, the hardware shall be able to receive 2 beats into the input buffer in advance, and it sets `s_axis_tready_o` to 0 only after the buffer is full. These beats are kept for the next `LOAD` and shall not be lost. `s_axis_tready_o` is 0 during reset (Table 6-3); the time until it first becomes 1 does not violate this rule.
+- **axis6** When there is no `LOAD` to execute yet, the hardware shall be able to receive 2 beats into the input buffer in advance, and it sets `s_axis_tready_o` to 0 only after the buffer is full. These beats are kept for the next `LOAD` and shall not be lost. `s_axis_tready_o` is 0 during reset (Table 6-3); the time until it first becomes 1 does not violate this rule; for the latest time at which it becomes 1, see rst3.
 - **axis7** External logic shall handle three activities independently of each other: data input, data output, and command submission. It shall not wait until all input has been sent before starting to receive output, and it shall not wait until the data has been sent before submitting the corresponding `LOAD`.
 
 Example for axis7 (DIM = 16): the following commands are submitted in order: a MATMUL, a STORE, a MATMUL that has to wait for this STORE, and an unrelated LOAD. If external logic waits until the LOAD data has been sent before receiving output, the STORE cannot complete, the later MATMUL and LOAD cannot be issued, and a deadlock results (each side waits for the other, and neither can continue).
@@ -834,7 +838,11 @@ Table 16-4. Commands and protocol
 | Errors | Every kind of ERROR; when two error conditions are true for the same command at the same time, only the first one in Table 9-3 is recorded; all commands submitted after the error and before the clear are rejected; operation can continue after the clear |
 | Rejected LOAD | With 2 beats already received in the input buffer, the LOAD is rejected; after correction, the remaining data is sent and the result is correct |
 | Stalls | `s_axis_tvalid_i` (in compliance with axis2) and `m_axis_tready_i` each deasserted at random; `m_axis_tready_i` is 0 for a long time, with 2 and with 3 STORE commands ahead |
+| Beats received in advance | With no LOAD, send 2 beats; both shall be received, after which `s_axis_tready_o` becomes 0; then submit a LOAD and check that the data is correct (axis6) |
+| Reads while the output is stalled | When `m_axis_tready_i` becomes 0 while the output buffer still has space, STORE shall continue to read the accumulator until there is no space to store more rows (Table 15-1) |
 | Reset | Reset in the middle of each of the three command types; repeating the commands afterwards shall give correct results |
+| Reset deassertion time | `rst_n_i`: within one `clk_i` period, at least 4 different points of deassertion, including immediately before and immediately after a rising edge |
+| First transfer after reset | At the 5th rising edge, start an APB transfer and transfer the first input beat; both shall succeed (rst2, rst3) |
 | APB | Nonexistent address; unaligned address; `pstrb_i` not 0xF, one case with an existing address and one with a nonexistent address; read-back immediately after a write |
 | Parameters | Functionality shall be verified for DIM = 4, 16, 64; the values 3, 5, 10, 15, 40, 65 shall fail at elaboration |
 
@@ -870,6 +878,8 @@ Table 16-6. Injected control and timing errors
 | Next weight tile not preloaded during computation; MATMUL unit holds only 1 waiting command; weight preloading counted as complete only when the data is read back | tr2a |
 | 12 more cycles from the array to the accumulator | tr3 |
 | Output buffer with only 2 entries | tr4 |
+| With no LOAD, only 1 beat received and `s_axis_tready_o` set to 0 | Beats received in advance |
+| When `m_axis_tready_i` becomes 0, STORE stops reading the accumulator immediately | Reads while the output is stalled |
 | LOAD given priority over reading A | tr5 |
 | Three command types unable to execute at the same time | tr6 |
 
@@ -973,6 +983,7 @@ Table A-2. Design choices
 | Address block of 4096 bytes, `paddr_i` of 12 bits | Common APB block size |
 | Nonexistent addresses read as 0 without an error | Simple logic; the cost is that the bus reports no error when software writes to a wrong address |
 | rst1: 4 cycles; rst2: 4 rising edges | The internal synchronizer has 2 stages; the value is doubled for margin |
+| rst3: the 5th rising edge | The 2-stage synchronizer uses 2 rising edges, 1 more if the deassertion is too close to a rising edge, and the output register of `s_axis_tready_o` uses 1 more, 4 in total |
 | Input buffer of 2 entries | When valid and ready are both registered outputs, receiving one beat per cycle requires at least 2 entries |
 | 1 or 2 extra commands held in each unit | The next command can start immediately when the previous one ends |
 | Reads have priority over LOAD writes | The array does not stall after it starts computing; tr5 depends on this |

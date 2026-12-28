@@ -5,8 +5,8 @@
 | 項目 | 內容 |
 |---|---|
 | IP | `npu_core`，頂層模組是 `npu_core_top` |
-| 版本 | 1.1，2026-12-28 |
-| 變更 | 1.0 到 1.1：修改用詞與說明；更正 ord4，和 14.1 節一致；寫明哪些內容是要求（1.3 節）；定清楚四處邊界：`rst_n_i` 何時可以 deassert（5.2 節）、rst2 要等的上升緣、axis6 先接收的 beats、STORE 何時停止讀 accumulator（Table 15-1）；補上原本沒有寫明的情況：reset 會中止還沒傳完的 beat（5.2 節）、`W_ADDR` 在 WLOAD = 0 時忽略（Table 9-2）、沒有前一個指令時的 tr7、obuf2 的適用範圍。其他硬體行為不變 |
+| 版本 | 1.2，2026-12-28 |
+| 變更 | 1.1 到 1.2：新增 rst3，reset 解除之後 `s_axis_tready_o` 最晚何時變成 1（5.2 節）；第 16 章新增 4 個測試案例與 2 種植入錯誤。1.0 到 1.1：修改用詞與說明；更正 ord4，和 14.1 節一致；寫明哪些內容是要求（1.3 節）；定清楚四處邊界：`rst_n_i` 何時可以 deassert（5.2 節）、rst2 要等的上升緣、axis6 先接收的 beats、STORE 何時停止讀 accumulator（Table 15-1）；補上原本沒有寫明的情況：reset 會中止還沒傳完的 beat（5.2 節）、`W_ADDR` 在 WLOAD = 0 時忽略（Table 9-2）、沒有前一個指令時的 tr7、obuf2 的適用範圍。其他硬體行為不變 |
 | 功能 | C = A × B 的整數矩陣乘法，INT8 輸入，INT32 累加，INT8 或 INT32 輸出 |
 | 參數 | `DIM`，陣列邊長：4、16、64，預設 16 |
 | 介面 | APB4（設定與指令）、AXI-Stream 輸入與輸出各一個 |
@@ -150,7 +150,7 @@ Table 4-1. Derived constants 衍生常數
 - `rst_n_i` 是 active-low reset（低電位有效）。`rst_n_i` assert（拉低）時，內部 reset 立即 assert（非同步）。
 - 符合 rst1 之後，`rst_n_i` 可以在任何時間 deassert（拉高），不必和 `clk_i` 同步。內部的同步器會讓內部 reset 和 `clk_i` 同步 deassert。
 
-兩條時間要求分開計算：
+三條時間要求分開計算：
 
 **rst1** Minimum reset assertion 最短 reset 寬度：\
 `rst_n_i` 每次 assert 都必須維持至少 4 `clk_i` cycles。
@@ -158,6 +158,10 @@ Table 4-1. Derived constants 衍生常數
 **rst2** Wait after reset deassertion 解除 reset 後的等待：\
 `rst_n_i` deassert 之後的前 4 個 `clk_i` 上升緣，`psel_i` 與 `s_axis_tvalid_i` 必須是 0。\
 說明：這是傳輸開始前的等待時間，不是 reset 寬度。
+
+**rst3** Input ready after reset 解除 reset 後何時可以輸入：\
+由 `rst_n_i` deassert 之後的第 5 個 `clk_i` 上升緣起，`s_axis_tready_o` 必須是 1，到輸入緩衝第一次存滿為止。\
+說明：rst2 與 rst3 用同一個起點計算上升緣，所以外部最早可以在第 5 個上升緣傳送第一個 beat。
 
 Reset 之後的狀態：
 
@@ -230,7 +234,7 @@ Table 6-4. Output stream signals 輸出串流訊號
 - **axis3** 傳送端不可以等 `tready` 是 1 才拉高 `tvalid`。接收端可以先拉高 `tready`，也可以隨時拉低；`s_axis_tready_o` 另外有 axis6 的限制。
 - **axis4** 每個 beat 都是完整的 `DIM` bytes。沒有 `tkeep`、`tlast`，beat 數由指令的 `ROWS` 決定。外部送出的 beat 數不對時，硬體不會回報。說明：少送時，LOAD 會一直等，或用到下一個 LOAD 的資料；多送時，多出的 beats 會被下一個 LOAD 用掉。只要用到別的 LOAD 的資料，後面的資料都會寫到錯的列。
 - **axis5** 輸入資料的順序就是 `LOAD` 被接受的順序，`LOAD` 的每一列剛好一個 beat。
-- **axis6** 還沒有 `LOAD` 可以執行時，硬體必須能先接收 2 個 beats 放在輸入緩衝，存滿之後才把 `s_axis_tready_o` 設成 0。這些 beats 留給下一個 `LOAD`，不可以遺失。`s_axis_tready_o` 在 reset 時是 0（Table 6-3），到它第一次變成 1 為止的這段時間，不算違反這一條。
+- **axis6** 還沒有 `LOAD` 可以執行時，硬體必須能先接收 2 個 beats 放在輸入緩衝，存滿之後才把 `s_axis_tready_o` 設成 0。這些 beats 留給下一個 `LOAD`，不可以遺失。`s_axis_tready_o` 在 reset 時是 0（Table 6-3），到它第一次變成 1 為止的這段時間，不算違反這一條；最晚何時變成 1，見 rst3。
 - **axis7** 輸入、輸出、送出指令三件事，外部必須互相獨立地進行。不可以等輸入全部送完才開始接收輸出，也不可以等資料送完才送出 `LOAD`。
 
 axis7 的例子（DIM = 16）：依序送出 MATMUL、STORE、需要等這個 STORE 的 MATMUL、一個無關的 LOAD。外部若先等 LOAD 的資料送完才接收輸出，STORE 無法完成，後面的 MATMUL 與 LOAD 也無法 issue，形成 deadlock（互相等待，都無法繼續）。
@@ -832,7 +836,11 @@ Table 16-4. Commands and protocol 指令、佇列與協定
 | 錯誤 | 每一種 ERROR；同一個指令有兩種同時成立時，只記 Table 9-3 的第一個；出錯之後、清除之前送出的指令都被拒絕；清除之後能繼續 |
 | LOAD 被拒絕 | 輸入緩衝已接收 2 個 beats 時 LOAD 被拒絕，修正之後接著送剩下的資料，結果正確 |
 | stall | `s_axis_tvalid_i`（遵守 axis2）與 `m_axis_tready_i` 各自隨機拉低；`m_axis_tready_i` 長時間是 0，前面有 2 個與 3 個 STORE |
+| 先接收的 beats | 沒有 LOAD 時送 2 個 beats，兩個都必須被接收，之後 `s_axis_tready_o` 變成 0；接著送出 LOAD，資料正確（axis6） |
+| 輸出 stall 時的讀取 | `m_axis_tready_i` 變成 0 時輸出緩衝還有空間，STORE 必須繼續讀 accumulator，到沒有空間存放更多列為止（Table 15-1） |
 | Reset | 三種指令執行到一半時 reset，之後重做的結果必須正確 |
+| Reset deassert 的時間 | `rst_n_i` 在一個 `clk_i` 週期內至少 4 個不同的時間點 deassert，包括緊接在上升緣之前與之後 |
+| Reset 之後的第一筆傳輸 | 在第 5 個上升緣就開始 APB 傳輸，並傳送第一個輸入 beat，兩者都必須成功（rst2、rst3） |
 | APB | 位址不存在；沒有對齊；`pstrb_i` 不是 0xF，位址存在與不存在各一個；寫入之後緊接著讀回 |
 | 參數 | DIM = 4、16、64 都必須驗證功能；3、5、10、15、40、65 必須在 elaboration 失敗 |
 
@@ -868,6 +876,8 @@ Table 16-6. Injected control and timing errors 植入的控制與時序錯誤
 | 計算時不預先載入下一個 weight tile；MATMUL 單元只能放 1 個等待的指令；weight 讀回才算預先載入完成 | tr2a |
 | 陣列到 accumulator 多 12 cycles | tr3 |
 | 輸出緩衝只有 2 個 entries | tr4 |
+| 沒有 LOAD 時，只接收 1 個 beat 就把 `s_axis_tready_o` 設成 0 | 先接收的 beats |
+| `m_axis_tready_i` 變成 0 時，STORE 立刻停止讀 accumulator | 輸出 stall 時的讀取 |
 | LOAD 優先於讀 A | tr5 |
 | 三種指令不能同時執行 | tr6 |
 
@@ -971,6 +981,7 @@ Table A-2. Design choices 設計選擇
 | 位址區塊 4096 bytes、`paddr_i` 12 bits | 常見的 APB 區塊大小 |
 | 不存在的位址讀到 0、不報錯 | 電路簡單；代價是軟體寫錯位址時匯流排不會報錯 |
 | rst1 的 4 cycles、rst2 的 4 個上升緣 | 內部用 2 級同步器，留一倍餘裕 |
+| rst3 的第 5 個上升緣 | 2 級同步器用 2 個上升緣，deassert 太接近上升緣時多 1 個，`s_axis_tready_o` 的輸出暫存器再 1 個，共 4 個 |
 | 輸入緩衝 2 個 entries | valid 與 ready 都用暫存器輸出時，每個 cycle 接收一個 beat 至少要 2 個 entries |
 | 單元內多放 1 個或 2 個指令 | 前一個指令結束時，下一個可以馬上開始 |
 | 讀取優先於 LOAD 寫入 | 陣列開始計算之後不會 stall，tr5 才成立 |

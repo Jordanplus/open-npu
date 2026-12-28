@@ -110,7 +110,9 @@ def build(blocks, lang):
         if not out.exists(): sys.exit(f"Chrome 沒有產生 PDF，結束碼 {run.returncode}：{run.stderr.decode()[-500:]}")
         data, n = re.subn(rb"/(CreationDate|ModDate) \(D:\d{14}", rb"/\1 (D:20000101000000", out.read_bytes())
     if n != 2: sys.exit(f"PDF 的日期欄位應該有 2 個，找到 {n} 個")
-    return data
+    # 表頭的內部編號（nodeXXXXXXXX）是 Chrome 給的，同一份輸入有時會差 1；依大小重新由 1 編號，長度與先後都不變
+    order = {v: b"node%08d" % i for i, v in enumerate(sorted(set(re.findall(rb"(?<=\()node\d{8}(?=\))", data))), 1)}
+    return re.sub(rb"(?<=\()node\d{8}(?=\))", lambda m: order[m[0]], data)
 
 
 def check(blocks, fresh, lang, pdf):
