@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """期望值的計算與測試向量的寫檔。只用 64-bit 整數，不使用模型的任何程式碼。格式見 docs/data-structures.md §4。
 
 Ref   ：依送入順序一次做一個指令，並記錄走到了哪些情況（bins）

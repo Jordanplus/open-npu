@@ -1,3 +1,5 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="../brand/arvinsa-logo-reverse.png"><img src="../brand/arvinsa-logo.png" alt="Arvinsa" width="210"></picture>
+
 # npu_core Specification
 
 This version is a translation. If the two versions differ, the Chinese version `npu_core_spec.md` takes precedence.
@@ -980,3 +982,5 @@ Table A-2. Design choices
 | Output delay of about 5 cycles, buffer of 5 or more entries | The 5 cycles from the accumulator read to the output is an estimate. When the output is stalled, the buffer needs to hold all rows read during this time |
 | At least 32 seeds for random tests | Amount of verification; no measurement behind it |
 | Test of 40 MATMUL commands, ROWS = 4 and 13 | 40 is far more than the 12 queue entries. For DIM = 64, ROWS = 4 makes the array wait for the queue, and 13 is approximately the smallest number of rows that needs no wait (estimate) |
+
+Copyright (c) 2026 Arvinsa. Released under the MIT License. The Arvinsa name and logo are not covered by the license.

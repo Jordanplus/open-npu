@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Arvinsa. Released under the MIT License.
 // npu_core 的指令檢查與運算，全部是純函式，和時間無關。
 #pragma once
 

@@ -46,6 +46,8 @@
 ```
 npu-core/
 ├── project-plan.md  status.md  toolchain.md
+├── LICENSE                   MIT，著作權人 Arvinsa；名稱與 logo 不在授權內
+├── brand/                    Arvinsa logo，淺底與深底各一張
 ├── docs/data-structures.md   交接檔格式，改格式前先改這份
 ├── spec/                     規格書原稿、圖與轉 PDF 的腳本
 └── model/                    SystemC 模型、描述檔、測試

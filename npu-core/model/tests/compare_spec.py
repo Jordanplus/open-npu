@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """規格書的表格和模型的 ir.json、ports.json、標頭檔逐項比對；只有一邊有的也算不同。由 run_tests.py 呼叫。
 compare()：比對；selftest()：每一類各植入一個錯誤，確認比對抓得到
 """

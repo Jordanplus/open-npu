@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Arvinsa. Released under the MIT License.
 // 把測試向量（docs/data-structures.md §4）送進模型並逐項比對。
 // 用法：player <DIM> <目錄> <案例>...　　每個案例印一行：ok|bad <案例> <比對的 byte 與讀回次數> [第一個不同的地方]
 // player <DIM>：只建立模型，確認 DIM 合不合法

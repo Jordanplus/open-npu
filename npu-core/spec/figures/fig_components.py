@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """元件總覽圖：只列單元與包含關係，不畫連線。執行後寫出同目錄的 fig_components.svg；重跑內容相同。"""
 from pathlib import Path
 

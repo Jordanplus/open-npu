@@ -1,3 +1,5 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="../brand/arvinsa-logo-reverse.png"><img src="../brand/arvinsa-logo.png" alt="Arvinsa" width="210"></picture>
+
 # npu_core Specification 規格書
 
 | 項目 | 內容 |
@@ -978,3 +980,5 @@ Table A-2. Design choices 設計選擇
 | 輸出約 5 cycles，緩衝 5 個 entries 以上 | 由讀 accumulator 到輸出的 5 cycles 是估計值。輸出 stall 時，緩衝需要存得下這段時間內讀出的列 |
 | 亂數測試至少 32 個 seed | 驗證的份量，沒有量測依據 |
 | 測 40 個 MATMUL，ROWS = 4 與 13 | 40 個遠多於佇列的 12 個 entries。DIM = 64 時，ROWS = 4 會讓陣列等佇列，13 大約是不必等的最小列數（估計值） |
+
+Copyright (c) 2026 Arvinsa. Released under the MIT License. Arvinsa 的名稱與 logo 不在這個授權的範圍內。

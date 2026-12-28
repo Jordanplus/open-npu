@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Arvinsa. Released under the MIT License.
 #include "npu_core_vp.h"
 
 using namespace npu_core;

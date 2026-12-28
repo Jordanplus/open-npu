@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """產生規格書的 7 張圖，每張有中文版與英文版（檔名結尾是 _en）。fig2、fig4、fig5 由這支程式直接畫；fig1、fig3、fig6、fig7 由同目錄的 JSON 畫。
 
   python3 make_figures.py                    只重畫 fig2、fig4、fig5

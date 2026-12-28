@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """比對 npu_core_spec.md（中文，依據）與 npu_core_spec_en.md（英文翻譯）的內容是否相同。只用 Python 標準函式庫，不改任何檔案。
 
 用法：
@@ -444,7 +445,7 @@ REVERSED = [
 
 def selftest(zh, en):
     """每一類錯誤都逐一植入每個可以植入的位置，一次一個。回傳 [(類別, 抓到幾個, 共幾個, 沒抓到的例子)]。"""
-    lines = en.split("\n"); body = [i for i, l in enumerate(lines) if i > 2 and l and not re.match(r"\|-|<!--", l)]
+    lines = en.split("\n"); body = [i for i, l in enumerate(lines) if i > 2 and l and not re.match(r"\|-|<!--|<picture>", l)]
     row = [i for i in body if lines[i].startswith("|") and not lines[i + 1].startswith("|-")]; item = [i for i in body if re.match(r"- |\d+\. ", lines[i])]
     put = lambda i, l: "\n".join(lines[:i] + ([] if l is None else [l]) + lines[i + 1:])
     swap = lambda i: "\n".join(lines[:i] + [lines[i + 1], lines[i]] + lines[i + 2:])

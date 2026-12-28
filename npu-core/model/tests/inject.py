@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """植入模型的錯誤。每一項：(編號, 說明, 必須 FAIL 的案例, [(檔案, 原文, 改成)...])。
 原文在檔案裡要剛好出現一次，否則報錯。必須 FAIL 的案例在 DIM = 4、16、64 都要 FAIL。
 """

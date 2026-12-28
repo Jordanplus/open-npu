@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """npu_core 模型的測試入口：建置、產生向量、跑全部、印每一項與合計。
 用法：run_tests.py [--quick]
   --quick：只跑 DIM = 4、16，亂數 8 個 seed，不做植入錯誤與覆蓋率；沒跑的印 NOT RUN

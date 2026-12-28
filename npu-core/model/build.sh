@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 # 把模型和一個測試主程式編成執行檔。輸出檔名是 .o 時，只編譯那個測試主程式，不連結模型。
 # 用法：build.sh <輸出執行檔或 .o> <測試.cpp 或 .o> [其他編譯參數...]
 set -euo pipefail

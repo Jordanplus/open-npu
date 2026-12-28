@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """產生測試向量。用法：cases.py <DIM> <組> <輸出目錄> [seed 數]
 組：directed（指定的邊界案例）、random（亂數指令）、gemmini（Gemmini RTL 已比對過的案例；DIM 4 沒有）
 印出一行 JSON：案例名稱、走到的情況、Gemmini 案例的期望值和 64-bit 整數計算是否相同。

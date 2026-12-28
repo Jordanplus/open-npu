@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Arvinsa. Released under the MIT License.
 // npu_core 的功能模型：C(M×N) = A(M×K) × B(K×N)，INT8 輸入、INT32 累加，輸出 INT8 或 INT32。
 //
 // 模型沒有時脈，也沒有 cycle：依收下的順序，一次做一個指令。每個函式回傳時，能做的都已做完，

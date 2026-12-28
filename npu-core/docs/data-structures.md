@@ -23,6 +23,7 @@ arch-explore/ 的量測與結論 ─► 介面與架構草案 ─┬─► spec/
 | `spec/npu_core_spec_en.md` | 人工翻譯 | 轉 PDF 的腳本、`spec/check_lang.py` | 規格書的英文版。兩版不同時以中文版為準；中文版改動時要一起改，寫法的限制見 §7 | 已產生 |
 | `spec/make_pdf.py` | 人工 | — | 由兩種語言的原稿與圖產生 PDF，再用 PDF 的文字層核對；`--check` 只核對，不寫檔；`--lang zh` 或 `--lang en` 只做一種語言。每次都會執行 `check_lang.py` | 已產生 |
 | `spec/check_lang.py` | 人工 | — | 比對兩份原稿的內容是否相同，不寫檔；`--selftest` 另外植入錯誤，確認抓得到。比對的項目見 §7 | 已產生 |
+| `brand/*.png` | 公司提供 | 轉 PDF 的腳本、原稿 | Arvinsa logo，不修改。原稿第一行依 GitHub 的深色、淺色模式換圖，PDF 只用淺底的那一張。每個程式檔開頭有一行 copyright，JSON 與 SVG 沒有，依 `LICENSE` | 已產生 |
 | `spec/figures/*.svg` | `figures/make_figures.py`、`figures/fig_components.py` | 轉 PDF 的腳本 | 規格書的 8 張圖，不直接修改。`fig_components.svg` 兩種語言共用，其餘 7 張各有中文版與英文版（檔名加 `_en`）。其中 4 張由同目錄的 `fig*.json` 產生，英文標籤在 `labels_en.json` | 已產生 |
 | `spec/npu_core_spec.pdf`、`spec/npu_core_spec_en.pdf` | 轉 PDF 的腳本 | RTL 產生流程讀中文版；英文版給人看 | 只由原稿與圖產生，不直接修改；原稿或圖改動後要重跑 `make_pdf.py` | 已產生 |
 | `model/*.h`、`model/*.cpp` | 人工 | 流程、測試 | SystemC 模型，不含 cycle 的概念。只有一個 `sc_module`；不放型別名含 `state` 的 enum，狀態機只寫在規格書 | 已產生 |
