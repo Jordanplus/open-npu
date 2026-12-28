@@ -36,7 +36,7 @@
 <text x="458" y="216" font-size="11.5" text-anchor="middle" fill="#111111" font-weight="600">transferred</text>
 <text x="8" y="240" font-size="11.5" text-anchor="start" fill="#111111">A beat is transferred only on a rising edge where tvalid and tready are both 1. Once asserted, tvalid shall</text>
 <text x="8" y="256" font-size="11.5" text-anchor="start" fill="#111111">stay asserted and tdata shall not change until the beat has been transferred.</text>
-<text x="8" y="292" font-size="13" text-anchor="start" fill="#111111" font-weight="600">(b) INT32 output: one row in 4 beats (DIM = 16 shown; lower columns in lower bits)</text>
+<text x="8" y="292" font-size="13" text-anchor="start" fill="#111111" font-weight="600">(b) INT32 output: one row in 4 beats (DIM = 16 shown; lower-numbered columns in lower bits)</text>
 <text x="148" y="316" font-size="11.5" text-anchor="middle" fill="#111111">tdata[127:96]</text>
 <text x="252" y="316" font-size="11.5" text-anchor="middle" fill="#111111">tdata[95:64]</text>
 <text x="356" y="316" font-size="11.5" text-anchor="middle" fill="#111111">tdata[63:32]</text>
@@ -85,5 +85,5 @@
 <polyline points="66,330 66,440" fill="none" stroke="#2C3E50" stroke-width="1.4" marker-end="url(#a2C3E50)"/>
 <text x="8" y="466" font-size="11.5" text-anchor="start" fill="#111111">Beat b carries columns b × DIM/4 to (b+1) × DIM/4 − 1.</text>
 <text x="8" y="483" font-size="11.5" text-anchor="start" fill="#111111">Each INT32 is little-endian: the lowest byte is in the lowest 8 bits.</text>
-<text x="8" y="500" font-size="11.5" text-anchor="start" fill="#111111">Each beat is 8*DIM wide: 128 bits (4 INT32) for DIM = 16, 512 bits (16 INT32) for DIM = 64.</text>
+<text x="8" y="500" font-size="11.5" text-anchor="start" fill="#111111">Each beat is 8*DIM bits wide: 128 bits (4 INT32) for DIM = 16, 512 bits (16 INT32) for DIM = 64.</text>
 </svg>

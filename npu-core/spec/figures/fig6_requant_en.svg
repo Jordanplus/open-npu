@@ -1,60 +1,62 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<svg width="170mm" height="151.3mm" viewBox="28 28 791 704" xmlns="http://www.w3.org/2000/svg">
-<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 724.24)">
+<svg width="170mm" height="151.0mm" viewBox="28 28 816 725" xmlns="http://www.w3.org/2000/svg">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 745.24)">
 <title>INT32 to INT8 requantization</title>
-<polygon fill="white" stroke="none" points="-36,36 -36,-724.24 811.07,-724.24 811.07,36 -36,36"/>
+<polygon fill="white" stroke="none" points="-36,36 -36,-745.24 835.94,-745.24 835.94,36 -36,36"/>
 <g id="node1" class="node">
 <title>x</title>
-<path fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" d="M560.44,-688.24C560.44,-688.24 165.38,-688.24 165.38,-688.24 159.38,-688.24 153.37,-682.24 153.37,-676.24 153.37,-676.24 153.37,-656.2 153.37,-656.2 153.37,-650.2 159.37,-644.2 165.37,-644.2 165.37,-644.2 560.44,-644.2 560.44,-644.2 566.44,-644.2 572.44,-650.2 572.44,-656.2 572.44,-656.2 572.44,-676.24 572.44,-676.24 572.44,-682.24 566.44,-688.24 560.44,-688.24"/>
-<text xml:space="preserve" text-anchor="middle" x="362.91" y="-659.62" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">x: INT32 (one accumulator element), n = SHIFT</text>
+<path fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" d="M561.44,-709.24C561.44,-709.24 166.38,-709.24 166.38,-709.24 160.38,-709.24 154.37,-703.24 154.37,-697.24 154.37,-697.24 154.37,-677.2 154.37,-677.2 154.37,-671.2 160.37,-665.2 166.37,-665.2 166.37,-665.2 561.44,-665.2 561.44,-665.2 567.44,-665.2 573.44,-671.2 573.44,-677.2 573.44,-677.2 573.44,-697.24 573.44,-697.24 573.44,-703.24 567.44,-709.24 561.44,-709.24"/>
+<text xml:space="preserve" text-anchor="middle" x="363.91" y="-680.62" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">x: INT32 (one accumulator element), n = SHIFT</text>
 </g>
 <g id="node2" class="node">
 <title>sh</title>
-<path fill="#fff4e6" stroke="#d35400" stroke-width="1.6" d="M212.82,-597.2C212.82,-597.2 39,-597.2 39,-597.2 33,-597.2 27,-591.2 27,-585.2 27,-585.2 27,-544.16 27,-544.16 27,-538.16 33,-532.16 39,-532.16 39,-532.16 212.82,-532.16 212.82,-532.16 218.82,-532.16 224.82,-538.16 224.82,-544.16 224.82,-544.16 224.82,-585.2 224.82,-585.2 224.82,-591.2 218.82,-597.2 212.82,-597.2"/>
-<text xml:space="preserve" text-anchor="middle" x="125.91" y="-568.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Arithmetic right shift</text>
-<text xml:space="preserve" text-anchor="middle" x="125.91" y="-547.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">q = x &gt;&gt;&gt; n</text>
+<path fill="#fff4e6" stroke="#d35400" stroke-width="1.6" d="M212.82,-607.7C212.82,-607.7 39,-607.7 39,-607.7 33,-607.7 27,-601.7 27,-595.7 27,-595.7 27,-554.66 27,-554.66 27,-548.66 33,-542.66 39,-542.66 39,-542.66 212.82,-542.66 212.82,-542.66 218.82,-542.66 224.82,-548.66 224.82,-554.66 224.82,-554.66 224.82,-595.7 224.82,-595.7 224.82,-601.7 218.82,-607.7 212.82,-607.7"/>
+<text xml:space="preserve" text-anchor="middle" x="125.91" y="-579.08" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Arithmetic right shift</text>
+<text xml:space="preserve" text-anchor="middle" x="125.91" y="-558.08" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">q = x &gt;&gt;&gt; n</text>
 </g>
 <g id="edge1" class="edge">
 <title>x&#45;&gt;sh</title>
-<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M311.19,-643.5C282.93,-631.63 247.14,-616.6 214.57,-602.92"/>
-<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="215.88,-600.05 206.36,-599.47 213.44,-605.86 215.88,-600.05"/>
-<text xml:space="preserve" text-anchor="middle" x="299.98" y="-615.85" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;32 bits </text>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M316.89,-664.48C285.6,-650.01 243.66,-630.62 207.06,-613.7"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="208.45,-610.87 198.96,-609.96 205.81,-616.59 208.45,-610.87"/>
+<text xml:space="preserve" text-anchor="middle" x="307.51" y="-636.85" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;32 bits </text>
 </g>
 <g id="node3" class="node">
 <title>g</title>
-<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M459.94,-597.2C459.94,-597.2 265.87,-597.2 265.87,-597.2 259.87,-597.2 253.87,-591.2 253.87,-585.2 253.87,-585.2 253.87,-544.16 253.87,-544.16 253.87,-538.16 259.87,-532.16 265.87,-532.16 265.87,-532.16 459.94,-532.16 459.94,-532.16 465.94,-532.16 471.94,-538.16 471.94,-544.16 471.94,-544.16 471.94,-585.2 471.94,-585.2 471.94,-591.2 465.94,-597.2 459.94,-597.2"/>
-<text xml:space="preserve" text-anchor="middle" x="362.91" y="-568.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Half bit</text>
-<text xml:space="preserve" text-anchor="middle" x="362.91" y="-547.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">g = (n ≥ 1) ? x[n−1] : 0</text>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M462.44,-618.2C462.44,-618.2 265.37,-618.2 265.37,-618.2 259.38,-618.2 253.37,-612.2 253.37,-606.2 253.37,-606.2 253.37,-544.16 253.37,-544.16 253.37,-538.16 259.37,-532.16 265.37,-532.16 265.37,-532.16 462.44,-532.16 462.44,-532.16 468.44,-532.16 474.44,-538.16 474.44,-544.16 474.44,-544.16 474.44,-606.2 474.44,-606.2 474.44,-612.2 468.44,-618.2 462.44,-618.2"/>
+<text xml:space="preserve" text-anchor="middle" x="363.91" y="-589.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Guard bit</text>
+<text xml:space="preserve" text-anchor="middle" x="363.91" y="-568.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">(highest bit shifted out)</text>
+<text xml:space="preserve" text-anchor="middle" x="363.91" y="-547.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">g = (n ≥ 1) ? x[n−1] : 0</text>
 </g>
 <g id="edge2" class="edge">
 <title>x&#45;&gt;g</title>
-<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M362.91,-643.62C362.91,-633.38 362.91,-620.76 362.91,-608.68"/>
-<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="366.06,-608.8 362.91,-599.8 359.76,-608.8 366.06,-608.8"/>
-<text xml:space="preserve" text-anchor="middle" x="366.66" y="-615.85" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M363.91,-664.48C363.91,-654.4 363.91,-641.94 363.91,-629.59"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="367.06,-629.79 363.91,-620.79 360.76,-629.79 367.06,-629.79"/>
+<text xml:space="preserve" text-anchor="middle" x="367.66" y="-636.85" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
 </g>
 <g id="node4" class="node">
 <title>s</title>
-<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M763.07,-597.2C763.07,-597.2 512.75,-597.2 512.75,-597.2 506.75,-597.2 500.75,-591.2 500.75,-585.2 500.75,-585.2 500.75,-544.16 500.75,-544.16 500.75,-538.16 506.75,-532.16 512.75,-532.16 512.75,-532.16 763.07,-532.16 763.07,-532.16 769.07,-532.16 775.07,-538.16 775.07,-544.16 775.07,-544.16 775.07,-585.2 775.07,-585.2 775.07,-591.2 769.07,-597.2 763.07,-597.2"/>
-<text xml:space="preserve" text-anchor="middle" x="637.91" y="-568.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Lower bits</text>
-<text xml:space="preserve" text-anchor="middle" x="637.91" y="-547.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">s = (n ≥ 2) ? (x[n−2:0] ≠ 0) : 0</text>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M787.94,-618.2C787.94,-618.2 515.88,-618.2 515.88,-618.2 509.88,-618.2 503.88,-612.2 503.88,-606.2 503.88,-606.2 503.88,-544.16 503.88,-544.16 503.88,-538.16 509.88,-532.16 515.88,-532.16 515.88,-532.16 787.94,-532.16 787.94,-532.16 793.94,-532.16 799.94,-538.16 799.94,-544.16 799.94,-544.16 799.94,-606.2 799.94,-606.2 799.94,-612.2 793.94,-618.2 787.94,-618.2"/>
+<text xml:space="preserve" text-anchor="middle" x="651.91" y="-589.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Sticky bit</text>
+<text xml:space="preserve" text-anchor="middle" x="651.91" y="-568.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">(OR of the other bits shifted out)</text>
+<text xml:space="preserve" text-anchor="middle" x="651.91" y="-547.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">s = (n ≥ 2) ? (x[n−2:0] ≠ 0) : 0</text>
 </g>
 <g id="edge3" class="edge">
 <title>x&#45;&gt;s</title>
-<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M422.92,-643.5C456.72,-631.26 499.8,-615.67 538.51,-601.66"/>
-<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="539.53,-604.64 546.92,-598.62 537.39,-598.72 539.53,-604.64"/>
-<text xml:space="preserve" text-anchor="middle" x="504.16" y="-615.85" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M420.81,-664.48C452.03,-652.55 492.01,-637.27 529.91,-622.8"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="530.89,-625.79 538.17,-619.64 528.64,-619.91 530.89,-625.79"/>
+<text xml:space="preserve" text-anchor="middle" x="503.02" y="-636.85" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
 </g>
 <g id="node5" class="node">
 <title>c</title>
-<path fill="#deebf7" stroke="#2980b9" stroke-width="1.6" d="M458.44,-485.16C458.44,-485.16 267.37,-485.16 267.37,-485.16 261.37,-485.16 255.37,-479.16 255.37,-473.16 255.37,-473.16 255.37,-432.12 255.37,-432.12 255.37,-426.12 261.38,-420.12 267.38,-420.12 267.38,-420.12 458.44,-420.12 458.44,-420.12 464.44,-420.12 470.44,-426.12 470.44,-432.12 470.44,-432.12 470.44,-473.16 470.44,-473.16 470.44,-479.16 464.44,-485.16 458.44,-485.16"/>
-<text xml:space="preserve" text-anchor="middle" x="362.91" y="-456.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Round increment</text>
-<text xml:space="preserve" text-anchor="middle" x="362.91" y="-435.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">c = g AND (s OR q[0])</text>
+<path fill="#deebf7" stroke="#2980b9" stroke-width="1.6" d="M459.44,-485.16C459.44,-485.16 268.38,-485.16 268.38,-485.16 262.38,-485.16 256.38,-479.16 256.38,-473.16 256.38,-473.16 256.38,-432.12 256.38,-432.12 256.38,-426.12 262.38,-420.12 268.38,-420.12 268.38,-420.12 459.44,-420.12 459.44,-420.12 465.44,-420.12 471.44,-426.12 471.44,-432.12 471.44,-432.12 471.44,-473.16 471.44,-473.16 471.44,-479.16 465.44,-485.16 459.44,-485.16"/>
+<text xml:space="preserve" text-anchor="middle" x="363.91" y="-456.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Round increment</text>
+<text xml:space="preserve" text-anchor="middle" x="363.91" y="-435.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">c = g AND (s OR q[0])</text>
 </g>
 <g id="edge4" class="edge">
 <title>sh&#45;&gt;c</title>
-<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M195.42,-531.41C223.03,-518.59 254.95,-503.77 283.47,-490.52"/>
-<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="284.78,-493.39 291.62,-486.74 282.13,-487.67 284.78,-493.39"/>
-<text xml:space="preserve" text-anchor="middle" x="277.35" y="-503.81" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;q[0] </text>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M189.69,-541.88C220.89,-526.07 258.61,-506.97 290.96,-490.59"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="292.01,-493.59 298.61,-486.71 289.16,-487.97 292.01,-493.59"/>
+<text xml:space="preserve" text-anchor="middle" x="284.98" y="-503.81" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;q[0] </text>
 </g>
 <g id="node6" class="node">
 <title>add</title>
@@ -64,27 +66,27 @@
 </g>
 <g id="edge7" class="edge">
 <title>sh&#45;&gt;add</title>
-<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M125.91,-531.37C125.91,-482.52 125.91,-389.69 125.91,-334.2"/>
-<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="129.06,-334.22 125.91,-325.22 122.76,-334.22 129.06,-334.22"/>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M125.91,-542.03C125.91,-491.1 125.91,-391.72 125.91,-333.86"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="129.06,-334.07 125.91,-325.07 122.76,-334.07 129.06,-334.07"/>
 <text xml:space="preserve" text-anchor="middle" x="160.78" y="-447.79" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;q: 32 bits </text>
 </g>
 <g id="edge5" class="edge">
 <title>g&#45;&gt;c</title>
-<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M362.91,-531.56C362.91,-520.6 362.91,-508.16 362.91,-496.49"/>
-<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="366.06,-496.58 362.91,-487.58 359.76,-496.58 366.06,-496.58"/>
-<text xml:space="preserve" text-anchor="middle" x="374.16" y="-503.81" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;g </text>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M363.91,-531.68C363.91,-520.4 363.91,-508.2 363.91,-496.87"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="367.06,-496.87 363.91,-487.87 360.76,-496.87 367.06,-496.87"/>
+<text xml:space="preserve" text-anchor="middle" x="375.16" y="-503.81" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;g </text>
 </g>
 <g id="edge6" class="edge">
 <title>s&#45;&gt;c</title>
-<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M557.26,-531.41C524.66,-518.36 486.89,-503.25 453.36,-489.83"/>
-<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="454.91,-487.06 445.39,-486.64 452.57,-492.91 454.91,-487.06"/>
-<text xml:space="preserve" text-anchor="middle" x="527.75" y="-503.81" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;s </text>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M549.97,-531.51C517.55,-517.95 482.02,-503.07 450.77,-490"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="452.12,-487.15 442.6,-486.58 449.69,-492.96 452.12,-487.15"/>
+<text xml:space="preserve" text-anchor="middle" x="518.78" y="-503.81" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;s </text>
 </g>
 <g id="edge8" class="edge">
 <title>c&#45;&gt;add</title>
-<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M299.42,-419.48C256.61,-397.79 207.91,-373.12 207.91,-373.12 207.91,-373.12 185.98,-350.65 164.8,-328.95"/>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M300.01,-419.48C256.93,-397.79 207.91,-373.12 207.91,-373.12 207.91,-373.12 185.98,-350.65 164.8,-328.95"/>
 <polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="167.29,-326.99 158.75,-322.75 162.78,-331.39 167.29,-326.99"/>
-<text xml:space="preserve" text-anchor="middle" x="294.34" y="-391.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;c: 1 bit </text>
+<text xml:space="preserve" text-anchor="middle" x="294.72" y="-391.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;c: 1 bit </text>
 </g>
 <g id="node9" class="node">
 <title>ex</title>

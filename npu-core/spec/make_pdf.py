@@ -37,8 +37,9 @@ img { width: 100%; max-height: 215mm; object-fit: contain; }
 """.replace("FONT", FONT).replace("BOLD", "Arial, BoldTC, " + FONT)
 
 
-# 英文版只多這兩條：英文的句子長，第一欄超過 30 個字的格子要能換行；「WLOAD = 1」「DIM = 16: 32」這類式子不在中間換行
-CSS_EN = "td.wrap { white-space: normal !important; } .eq { white-space: nowrap; }\n"
+# 英文版只多這幾條：行距與表格的內距略小，讓第 12、16 章最後一段不會單獨佔一頁；接在表格後面的換頁（17.4 節前）不換頁，因為英文版不換頁也不會只剩一行；
+# 英文的句子長，第一欄超過 30 個字的格子要能換行；「WLOAD = 1」「DIM = 16: 32」這類式子不在中間換行
+CSS_EN = "body { line-height: 1.48; } td, th { padding: .6mm 1.6mm; } table + .page { break-before: auto; } td.wrap { white-space: normal !important; } .eq { white-space: nowrap; }\n"
 LANG = {"zh": ("npu_core_spec", "zh-Hant", "目錄", CSS), "en": ("npu_core_spec_en", "en", "Contents", CSS + CSS_EN)}          # 檔名、HTML 的語言、目錄的標題、CSS
 
 

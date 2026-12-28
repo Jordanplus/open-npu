@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg width="170mm" height="140.7mm" viewBox="28 28 771 638" xmlns="http://www.w3.org/2000/svg">
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 657.95)">
-<title>運算控制狀態機</title>
+<title>MATMUL 控制狀態機</title>
 <polygon fill="white" stroke="none" points="-36,36 -36,-657.95 790.94,-657.95 790.94,36 -36,36"/>
 <g id="node1" class="node">
 <title>rst</title>
@@ -85,12 +85,12 @@
 </g>
 <g id="node5" class="node">
 <title>defs</title>
-<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M602.19,-128.04C602.19,-128.04 45.87,-128.04 45.87,-128.04 39.88,-128.04 33.87,-122.04 33.87,-116.04 33.87,-116.04 33.87,-12 33.87,-12 33.87,-6 39.87,0 45.87,0 45.87,0 602.19,0 602.19,0 608.19,0 614.19,-6 614.19,-12 614.19,-12 614.19,-116.04 614.19,-116.04 614.19,-122.04 608.19,-128.04 602.19,-128.04"/>
-<text xml:space="preserve" text-anchor="middle" x="324.03" y="-99.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">nxt：下一個要計算的指令已經發到這個單元</text>
-<text xml:space="preserve" text-anchor="middle" x="324.03" y="-78.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">w_ok：那個指令的 WLOAD = 0，或它的 DIM 列 weight</text>
-<text xml:space="preserve" text-anchor="middle" x="324.03" y="-57.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">都已發出讀取（這個 cycle 發出最後一列也算）</text>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M616.44,-128.04C616.44,-128.04 31.62,-128.04 31.62,-128.04 25.62,-128.04 19.62,-122.04 19.62,-116.04 19.62,-116.04 19.62,-12 19.62,-12 19.62,-6 25.62,0 31.62,0 31.62,0 616.44,0 616.44,0 622.44,0 628.44,-6 628.44,-12 628.44,-12 628.44,-116.04 628.44,-116.04 628.44,-122.04 622.44,-128.04 616.44,-128.04"/>
+<text xml:space="preserve" text-anchor="middle" x="324.03" y="-99.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">nxt：下一個要計算的指令已經 issue 到這個單元</text>
+<text xml:space="preserve" text-anchor="middle" x="324.03" y="-78.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">w_ok：那個指令的 WLOAD = 0，或 scratchpad 已接受它全部</text>
+<text xml:space="preserve" text-anchor="middle" x="324.03" y="-57.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">DIM 列 weight 的讀取命令（最後一列在這個 cycle 才被接受也算）</text>
 <text xml:space="preserve" text-anchor="middle" x="324.03" y="-36.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">last：這是目前指令的第 max(ROWS, 4) 個 cycle</text>
-<text xml:space="preserve" text-anchor="middle" x="324.03" y="-15.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">開始一個新指令時（①、④、⑥），它的 WLOAD = 1 就交換 weight</text>
+<text xml:space="preserve" text-anchor="middle" x="324.03" y="-15.42" font-family="Arial,Heiti TC,Noto Sans CJK TC,Microsoft JhengHei,sans-serif" font-size="18.00" fill="#111111">開始一個新指令時（①、④、⑥），它的 WLOAD = 1 就做 weight swap</text>
 </g>
 </g>
 </svg>

@@ -23,13 +23,13 @@
 <text x="585" y="101.5" font-size="14" text-anchor="middle">Reset</text>
 <text x="585" y="118.5" font-size="14" text-anchor="middle">synchronizer</text>
 <rect x="25" y="175" width="205" height="73" fill="#FFFFFF" stroke="#333333"/>
-<text x="127.5" y="216.5" font-size="14" text-anchor="middle">Load control</text>
+<text x="127.5" y="216.5" font-size="14" text-anchor="middle">LOAD control</text>
 <rect x="25" y="258" width="205" height="83" fill="#FFFFFF" stroke="#333333"/>
-<text x="127.5" y="278" font-size="14" text-anchor="middle">Execute control</text>
+<text x="127.5" y="278" font-size="14" text-anchor="middle">MATMUL control</text>
 <rect x="60" y="290" width="135" height="38" fill="#FFFFFF" stroke="#333333"/>
 <text x="127.5" y="314" font-size="14" text-anchor="middle">FSM</text>
 <rect x="25" y="351" width="205" height="73" fill="#FFFFFF" stroke="#333333"/>
-<text x="127.5" y="392.5" font-size="14" text-anchor="middle">Store control</text>
+<text x="127.5" y="392.5" font-size="14" text-anchor="middle">STORE control</text>
 <rect x="240" y="175" width="415" height="249" fill="#FFFFFF" stroke="#333333"/>
 <text x="447.5" y="195" font-size="14" text-anchor="middle">Matrix execution</text>
 <rect x="253" y="205" width="80" height="206" fill="#FFFFFF" stroke="#333333"/>
@@ -37,7 +37,7 @@
 <text x="293" y="321.5" font-size="14" text-anchor="middle">skew</text>
 <rect x="562" y="205" width="80" height="206" fill="#FFFFFF" stroke="#333333"/>
 <text x="602" y="304.5" font-size="14" text-anchor="middle">Output</text>
-<text x="602" y="321.5" font-size="14" text-anchor="middle">align</text>
+<text x="602" y="321.5" font-size="14" text-anchor="middle">deskew</text>
 <rect x="343" y="205" width="209" height="206" fill="#FFFFFF" stroke="#333333"/>
 <text x="447.5" y="225" font-size="14" text-anchor="middle">PE array</text>
 <text x="447.5" y="242" font-size="10.5" text-anchor="middle">DIM × DIM, weight-stationary (4 × 4 shown)</text>
@@ -75,7 +75,7 @@
 <text x="516.5" y="385" font-size="12" text-anchor="middle">PE</text>
 <rect x="25" y="434" width="365" height="92" fill="#FFFFFF" stroke="#333333"/>
 <text x="207.5" y="454" font-size="14" text-anchor="middle">Scratchpad memory system</text>
-<text x="207.5" y="471" font-size="12" text-anchor="middle">INT8, one read or one write per cycle</text>
+<text x="207.5" y="471" font-size="12" text-anchor="middle">INT8, one read or one write per bank per cycle</text>
 <rect x="39" y="483" width="79" height="32" fill="#CFE3F5" stroke="#333333"/>
 <text x="78.5" y="504" font-size="14" text-anchor="middle">Bank 0</text>
 <rect x="125" y="483" width="79" height="32" fill="#CFE3F5" stroke="#333333"/>
@@ -86,13 +86,13 @@
 <text x="336.5" y="504" font-size="14" text-anchor="middle">Bank 3</text>
 <rect x="400" y="434" width="255" height="92" fill="#FFFFFF" stroke="#333333"/>
 <text x="527.5" y="454" font-size="14" text-anchor="middle">Accumulator memory system</text>
-<text x="527.5" y="471" font-size="12" text-anchor="middle">INT32, one read and one write per cycle</text>
-<rect x="412" y="483" width="93" height="32" fill="#FFFFFF" stroke="#333333"/>
-<text x="458.5" y="504" font-size="12" text-anchor="middle">Read-add-write</text>
-<rect x="513" y="483" width="61" height="32" fill="#CFE3F5" stroke="#333333"/>
-<text x="543.5" y="504" font-size="14" text-anchor="middle">Bank 0</text>
-<rect x="580" y="483" width="61" height="32" fill="#CFE3F5" stroke="#333333"/>
-<text x="610.5" y="504" font-size="14" text-anchor="middle">Bank 1</text>
+<text x="527.5" y="471" font-size="10.5" text-anchor="middle">INT32, one read and one write per bank per cycle</text>
+<rect x="412" y="483" width="107" height="32" fill="#FFFFFF" stroke="#333333"/>
+<text x="465.5" y="504" font-size="12" text-anchor="middle">Read-modify-write</text>
+<rect x="526" y="483" width="56" height="32" fill="#CFE3F5" stroke="#333333"/>
+<text x="554" y="504" font-size="14" text-anchor="middle">Bank 0</text>
+<rect x="587" y="483" width="56" height="32" fill="#CFE3F5" stroke="#333333"/>
+<text x="615" y="504" font-size="14" text-anchor="middle">Bank 1</text>
 <rect x="25" y="536" width="160" height="80" fill="#FFFFFF" stroke="#333333"/>
 <text x="105" y="572.5" font-size="14" text-anchor="middle">Input stream</text>
 <text x="105" y="589.5" font-size="14" text-anchor="middle">buffer</text>

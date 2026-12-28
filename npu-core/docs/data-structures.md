@@ -45,28 +45,28 @@ arch-explore/ 的量測與結論 ─► 介面與架構草案 ─┬─► spec/
 | 檔案 | 內容 |
 |---|---|
 | `<案例>.txt` | 一行一個操作，依序執行。`#` 之後是註解 |
-| `<案例>.in.bin` | 送進 `s_axis` 的資料，每拍 `DIM` bytes，照送出順序接在一起 |
-| `<案例>.out.bin` | `m_axis` 應該送出的資料，每拍 `DIM` bytes。Gemmini 案例取已和 Gemmini RTL 比對過的期望值檔，只重排成送出的順序，來源見下 |
+| `<案例>.in.bin` | 送進 `s_axis` 的資料，每個 beat `DIM` bytes，照送出順序接在一起 |
+| `<案例>.out.bin` | `m_axis` 應該送出的資料，每個 beat `DIM` bytes。Gemmini 案例取已和 Gemmini RTL 比對過的期望值檔，只重排成送出的順序，來源見下 |
 
 Gemmini 案例的期望值來源，兩種不同：
 
 - **INT8：** `arch-explore/rtl-multi/cases.py` 產生的期望值檔，和 Gemmini RTL 模擬結束時的輸出逐 byte 相同。
 - **INT32：** `arch-explore/gemmini/measure/gen_data.py` 在 host 用整數算出的值，不是 RTL 的輸出檔。RTL 模擬時逐元素比對過，只留下 PASS 的 log。
 
-操作的數字：位址、資料、`pstrb` 是 hex，拍數是十進位。
+操作的數字：位址、資料、`pstrb` 是 hex，beat 數是十進位。
 
 | 操作 | 意思 | 接模型時 | 接 RTL 時 |
 |---|---|---|---|
 | `W 位址 資料 pstrb slverr` | APB 寫入，`slverr` 是期望的 `pslverr_o` | 直接寫 | 一筆 APB 傳輸 |
 | `P 資料` | 寫 `CMD_PUSH`，`pslverr_o` 期望是 0 | 同 `W` | 先讀 `STATUS.FREE`，大於 0 才寫 |
 | `R 位址 資料 slverr` | APB 讀取，和期望值比 | 直接讀；模型不回傳讀取的 `pslverr`，不比這一項 | 一筆 APB 傳輸 |
-| `I n` | 送 `.in.bin` 接下來的 n 拍 | 立刻送完 | 排給輸入的 driver，**不擋住**後面的操作 |
-| `O n` | 收 n 拍，和 `.out.bin` 接下來的 n 拍逐 byte 比 | 立刻收完 | 排給輸出的 driver，不擋住後面的操作。沒有排到的時候 `m_axis_tready_i` = 0 |
-| `Q` | 等到停下來：全部做完，或最舊的指令在等資料或等 `tready` | 不必做事 | 等到一段時間沒有握手，而且 `FREE` 不變 |
+| `I n` | 送 `.in.bin` 接下來的 n 個 beats | 立刻送完 | 排給輸入的 driver，**不擋住**後面的操作 |
+| `O n` | 接收 n 個 beats，和 `.out.bin` 接下來的 n 個 beats 逐 byte 比 | 立刻接收完 | 排給輸出的 driver，不擋住後面的操作。沒有排到的時候 `m_axis_tready_i` = 0 |
+| `Q` | 等到指令都完成或無法繼續：全部完成，或最舊的指令在等資料或等 `tready` | 不必做事 | 等到一段時間沒有握手，而且 `FREE` 不變 |
 | `N` | 此時不可以有輸出 | `m_axis` 沒有資料 | `m_axis_tvalid_o` = 0 |
-| `X` | reset，之前已收、未用的資料都丟掉 | reset | 拉低 `rst_n_i` |
+| `X` | reset，之前已接收、未用的資料都丟掉 | reset | 拉低 `rst_n_i` |
 
-- `STATUS` 只在和時間無關的時候讀：`Q` 之後，或最舊的指令確定停住的時候。
+- `STATUS` 只在和時間無關的時候讀：`Q` 之後，或最舊的指令確定 stall 的時候。
 - 沒有寫過的 scratchpad、accumulator 列不會被使用。
 
 ## 5. `model/ir.json`
@@ -107,16 +107,18 @@ RTL 產生流程會讀，所以欄位名稱照流程的規定（camelCase），2
 | 檢查項 | 規則 |
 |---|---|
 | 結構 | 章節編號、區塊種類、段落行數、列表項數、表格的列數與欄數、粗體數目相同 |
-| 記號 | code span、數字、hex、識別字、運算符號、章節與表圖的引用，內容與先後都相同。固定的例外：`WLOAD = 1 的 MATMUL` 對 `MATMUL with WLOAD = 1`；`需要等這個 STORE 的 MATMUL` 對 `MATMUL that has to wait for this STORE`；「運算單元」和「MATMUL 單元」是同一個，英文一律寫 MATMUL unit |
+| 記號 | code span、數字、hex、識別字、運算符號、章節與表圖的引用，內容與先後都相同。固定的例外：`WLOAD = 1 的 MATMUL` 對 `MATMUL with WLOAD = 1`；`需要等這個 STORE 的 MATMUL` 對 `MATMUL that has to wait for this STORE`。照中文語序會不自然的英文句子，在程式內的 `ORDER` 表逐句列出英文的先後，記號仍然要全部相同；每一項都要用得到，而且不可以增減記號。`ORDER` 只影響記號的先後，用詞與次數仍用原文比 |
 | 公式 | 含運算符號的片段連空白都相同；公式裡的中文照程式內的 `FORMULA` 表換成英文 |
 | 編號 | `**tr1**` 這類有編號的要求相同 |
 | 數量 | 阿拉伯數字不可以改寫成文字。「兩」對 two 或 both，「三」對 three，「四」對 four；「最多一個」這類用法要有 one、single、once、only、each、every 或 per |
-| 用語 | 「必須」對 shall，「不可以」對 shall not，次數相同；「建議」對 should 或 recommend；「說明：」對 NOTE。rst1 原文沒有寫「必須」，但那一段說它是要求，所以用 shall。原文只寫「要」的地方用 need，不用 shall；不用 must |
-| 用詞 | 程式內的 `TERMS` 表列出的中文詞，英文要有對應的詞 |
-| 次數 | 否定（not、no、cannot、ignored 等）、or、before、after、high、low、greater、less、need，每一格、每一項或每一行出現的次數和中文相同。兩種語言各算哪些寫法，寫在程式內的 `COUNTS` 表；英文換了寫法而 FAIL 時，先確認意思沒變，再改這張表 |
+| 用語 | 「必須」對 shall，「不可以」對 shall not，次數相同；「建議」對 should 或 recommend；「說明：」對 NOTE。中文版 1.1 起，用「要」寫的要求都改成「必須」；剩下的「要」只表示需要，英文用 need，不用 shall；不用 must。哪些內容算要求，見規格書 1.3 節 |
+| 用詞 | 程式內的 `TERMS` 表列出的中文詞，英文要有對應的詞；中文裡的英文單字，英文版也要出現 |
+| 次數 | 否定（not、no、cannot、ignored 等）、or、before、after、high、low、greater、less、scratchpad、accumulator、assert、deassert、need，每一格、每一項或每一行出現的次數和中文相同。兩種語言各算哪些寫法，寫在程式內的 `COUNTS` 表；英文換了寫法而 FAIL 時，先確認意思沒變，再改這張表 |
 | 引用 | 圖檔存在；文件內引用的章、節、表、圖都存在 |
 | 中文 | 英文版與它的圖沒有中文字和全形標點 |
 
 中英對照的標題，英文部分要逐字相同，中文部分只比記號。英文版不用冠詞 A，避免和矩陣 A 混淆。`TERMS` 與 `COUNTS` 沒有列的詞翻錯時，這個檢查抓不到，要由人看；例如誰等誰對調，只抓得到有列的句子。
+
+兩版目前都是 1.1，`check_lang.py` 全部 PASS。`--selftest` 另外在英文版植入 33 種錯誤，確認每一個都抓得到。其中一種是把邊界條件的用詞改成相反的意思，要改的寫法列在程式內的 `REVERSED` 表；英文改寫後表內的寫法找不到時會 FAIL，要一起更新。
 
 圖：`fig_components.svg` 沒有中文，兩版共用；其他的英文圖是中文版的檔名加 `_en`。

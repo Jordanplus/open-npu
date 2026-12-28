@@ -10,9 +10,9 @@
 </g>
 <g id="node2" class="node">
 <title>chk</title>
-<path fill="#deebf7" stroke="#2980b9" stroke-width="1.6" d="M321.69,-595.2C321.69,-595.2 36.87,-595.2 36.87,-595.2 30.87,-595.2 24.87,-589.2 24.87,-583.2 24.87,-583.2 24.87,-542.16 24.87,-542.16 24.87,-536.16 30.87,-530.16 36.87,-530.16 36.87,-530.16 321.69,-530.16 321.69,-530.16 327.69,-530.16 333.69,-536.16 333.69,-542.16 333.69,-542.16 333.69,-583.2 333.69,-583.2 333.69,-589.2 327.69,-595.2 321.69,-595.2"/>
+<path fill="#deebf7" stroke="#2980b9" stroke-width="1.6" d="M331.44,-595.2C331.44,-595.2 27.13,-595.2 27.13,-595.2 21.12,-595.2 15.12,-589.2 15.12,-583.2 15.12,-583.2 15.12,-542.16 15.12,-542.16 15.12,-536.16 21.12,-530.16 27.12,-530.16 27.12,-530.16 331.44,-530.16 331.44,-530.16 337.44,-530.16 343.44,-536.16 343.44,-542.16 343.44,-542.16 343.44,-583.2 343.44,-583.2 343.44,-589.2 337.44,-595.2 331.44,-595.2"/>
 <text xml:space="preserve" text-anchor="middle" x="179.28" y="-566.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Check ERROR, OP, ROWS,</text>
-<text xml:space="preserve" text-anchor="middle" x="179.28" y="-545.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">addresses, weights loaded, FREE</text>
+<text xml:space="preserve" text-anchor="middle" x="179.28" y="-545.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">addresses, prior WLOAD = 1, FREE</text>
 </g>
 <g id="edge1" class="edge">
 <title>push&#45;&gt;chk</title>
@@ -55,9 +55,9 @@
 <title>wait&#45;&gt;iss</title>
 <path fill="none" stroke="#2c3e50" stroke-width="1.6" d="M306.28,-404.62C306.28,-385.89 306.28,-362 306.28,-341.64"/>
 <polygon fill="#2c3e50" stroke="#2c3e50" stroke-width="1.6" points="309.44,-341.86 306.29,-332.86 303.14,-341.86 309.44,-341.86"/>
-<text xml:space="preserve" text-anchor="middle" x="437.91" y="-377.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;In&#45;order issue: all older commands issued,</text>
-<text xml:space="preserve" text-anchor="middle" x="437.91" y="-362.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;no command to wait for, unit has a free slot</text>
-<text xml:space="preserve" text-anchor="middle" x="437.91" y="-347.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;FREE unchanged </text>
+<text xml:space="preserve" text-anchor="middle" x="449.16" y="-377.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;In&#45;order issue: all older commands issued,</text>
+<text xml:space="preserve" text-anchor="middle" x="449.16" y="-362.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;no unresolved dependency, unit has a free slot</text>
+<text xml:space="preserve" text-anchor="middle" x="449.16" y="-347.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;FREE unchanged </text>
 </g>
 <g id="node6" class="node">
 <title>done</title>

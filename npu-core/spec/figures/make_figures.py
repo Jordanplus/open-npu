@@ -82,7 +82,7 @@ def fig2():
     s.text(185, 20, L("DIM × DIM 陣列（只畫第 0、1、DIM−1 列與欄）", "DIM × DIM array (rows and columns 0, 1, DIM−1 shown)"), 13, bold=True)
     xs, ys, P = [150, 218, 312], [96, 164, 258], 44
     for x, j in zip(xs, ["0", "1", "DIM−1"]):
-        s.text(x + P / 2, 46, L(f"欄 {j}", f"Column {j}"), 11)
+        s.text(x + P / 2, 46, L(f"欄 {j}", f"PE column {j}"), 11)
         s.line([(x + 12, 54), (x + 12, 96)], WEI, 1.8, "2 3")
         for a, b in ((140, 164), (208, 222), (244, 258)):
             s.line([(x + 12, a), (x + 12, b)], WEI, 1.8, "2 3")
@@ -92,6 +92,8 @@ def fig2():
     for i, (y, k) in enumerate(zip(ys, ["0", "1", "DIM−1"])):
         c = y + P / 2
         s.text(8, c - 18, L(f"A 的第 {k} 欄", f"A column {k}"), 11, "start")
+        if True:
+            s.text(146, c + 24, L(f"PE 列 {k}", f"PE row {k}"), 11, "end")
         s.box(40, c - 11, 78, 22, WHITE, [L(f"延遲 {k}", f"Delay {k}")], 11, 3)
         s.line([(8, c), (40, c)])
         s.line([(118, c), (150, c)])
@@ -105,20 +107,21 @@ def fig2():
         s.line([(x + 32, 302), (x + 32, 326)], ALU[0], 1.8, "8 3")
         s.box(x - 6, 326, 64, L(22, 34), WHITE, L([f"延遲 {k}"], ["Delay", k]), 11, 3)
         s.line([(x + 32, L(348, 360)), (x + 32, L(372, 382))], ALU[0], 1.8, "8 3")
-    s.text(8, 341, L("輸出對齊", "Output align"), 11.5, "start", bold=True)
-    s.text(8, 78, L("輸入錯開", "Input skew"), 11.5, "start", bold=True)
+    s.text(8, 341, L("output deskew", "Output deskew"), 11.5, "start", bold=True)
+    s.text(8, 78, L("input skew", "Input skew"), 11.5, "start", bold=True)
     s.text(L(252, 200), L(388, 398), L("一列 DIM 個部分和同時輸出，寬 DIM*SUM_W", "One row of DIM partial sums exits together, width DIM*SUM_W"), 11.5)
     # 單一 PE
     s.box(392, 34, 240, 330, WHITE, rx=8, dash="5 3")
     s.text(512, 20, L("單一 PE 內部", "Inside one PE"), 13, bold=True)
-    s.box(420, 84, 80, 40, MEM, L(["weight 暫存器", "計算用"], ["Active weight", "register"]), 11, 4)
-    s.box(524, 84, 80, 40, MEM, L(["weight 暫存器", "接收下一塊"], ["Next weight", "register"]), 11, 4)
-    s.line([(564, 22), (564, 84)], WEI, 1.8, "2 3")
+    y0, h0 = L(72, 84), L(52, 40)                 # 中文版的暫存器方塊有三行
+    s.box(420, y0, 80, h0, MEM, L(["active 暫存器", "計算用的", "weight"], ["Active weight", "register"]), 11, 4)
+    s.box(524, y0, 80, h0, MEM, L(["shadow 暫存器", "接收下一個", "weight tile"], ["Shadow weight", "register"]), 11, 4)
+    s.line([(564, 22), (564, y0)], WEI, 1.8, "2 3")
     s.text(558, 56, L("上方的 weight，INT8", "Weight from above, INT8"), 11, "end", WEI)
     s.line([(512, 104), (500, 104)], GRAY, 1.3)
     s.line([(512, 104), (524, 104)], GRAY, 1.3)
     s.line([(378, 146), (512, 146), (512, 104)], GRAY, 1.3, "4 3", arrow=False)
-    s.text(398, 141, L("交換", "Swap"), 11, "start", GRAY)
+    s.text(398, 141, L("swap", "Swap"), 11, "start", GRAY)
     s.line([(541, 124), (541, 384)], WEI, 1.8, "2 3")
     s.text(546, 382, L("往下", "Down"), 11, "start", WEI)
     s.line([(460, 124), (460, 178)], WEI, 1.8, "2 3")
@@ -143,14 +146,14 @@ def fig2():
     # 圖例
     x5, y5 = L([12, 128, 274, 354, 512], [12, 232, 452, 12, 232]), L([412] * 5, [424, 424, 424, 444, 444])
     for x, y, c, w, dash, zh, en in zip(x5, y5, (DATA, ALU[0], ALU[0], WEI, GRAY), (2, 1.8, 1.8, 1.8, 1.3), ("", "8 3", PROD, "2 3", "4 3"),
-                                        ("A，由左往右", "部分和，由上往下", "乘積", "weight，由上往下", "控制（交換）"),
+                                        ("A，由左往右", "部分和，由上往下", "乘積", "weight，由上往下", "控制（swap）"),
                                         ("A, left to right", "Partial sum, top to bottom", "Product", "Weight, top to bottom", "Control (swap)")):
         s.line([(x, y), (x + 34, y)], c, w, dash)
         s.text(x + 39, y + 4, L(zh, en), 11.5, "start")
     for i, line in enumerate(L(("SUM_W = 16 + log2(DIM)：DIM = 16 是 20 bits，DIM = 64 是 22 bits。延遲的單位是 cycle，乘法器的 pipeline 沒有畫。",
-                                "交換訊號跟著資料一級一級往右、往下傳到下一個 PE，圖上只畫傳進來的線。"),
+                                "weight swap 的訊號跟著資料逐級往右、往下傳到下一個 PE，圖上只畫傳進來的線。"),
                                ("SUM_W = 16 + log2(DIM): 20 bits for DIM = 16, 22 bits for DIM = 64. Delays are in cycles.",
-                                "The multiplier pipeline is not shown. The swap signal moves with the data, stage by stage, to the next PE",
+                                "The multiplier pipeline is not shown. The weight swap signal moves with the data, stage by stage, to the next PE",
                                 "on the right and below; only the incoming line is shown."))):
         s.text(12, L(440, 470) + i * L(18, 17), line, 11.5, "start")
     s.save("fig2_pe_array", L("PE 陣列與單一 PE", "PE array and one PE"))
@@ -160,7 +163,7 @@ def fig4():
     D = r = 16
     X0, K = 214, 5.05
     X = lambda c: X0 + c * K                      # 第 c 個 cycle 的中心
-    s = Svg(L(414, 466))
+    s = Svg(L(432, 466))
     one, two = ("#1F618D", "#D6E4F0"), ("#D35400", "#FDEBD9")
     s.text(8, 16, L("cycle 編號（第 1 個 MATMUL 開始 = 0）", "Cycle number (start of MATMUL 1 = 0)"), 11, "start")
     for c in (-16, 0, 16, 32, 46, 60, 76):
@@ -176,9 +179,9 @@ def fig4():
             s.box(X(a - 0.5 + n / 2) - L(25, 31), y + 4, L(50, 62), 16, ("none", "#FFFFFF"), [], 11, 2)
         s.text(X(a - 0.5 + n / 2), y + 16, t, 11)
     for t, y in ((L("讀 weight", "Read weights"), 48), (L("讀 A", "Read A"), 80), (L("PE 陣列（概略）", "PE array (approximate)"), 112),
-                 (L("寫 accumulator", "Write accumulator"), 174), (L("完成的時間", "Done time"), L(206, 214))):
+                 (L("寫 accumulator", "Write accumulator"), 174), (L("done 的可能範圍", "Done (possible range)"), L(206, 214))):
         s.text(8, y + 16, t, 11.5, "start")
-    s.text(L(100, 8), L(190, 204), L("照上限畫", "(drawn at the upper limit)"), 11, "start", GRAY)
+    s.text(L(100, 8), L(190, 204), L("依 tr3 的上限繪製", "(drawn at the tr3 upper limit)"), 11, "start", GRAY)
     bar(48, -16, D, one, m1); bar(48, 0, D, two, m2)
     bar(80, 0, r, one, m1); bar(80, 16, r, two, m2)
     low, lim = 2 * D - 2 + r, 2 * D - 2 + r + 14  # 走過陣列的下限；tr3 的上限
@@ -189,19 +192,20 @@ def fig4():
         s.box(X(a) - L(88, 112), y + 3, L(84, 108), 18, ("none", "#FFFFFF"))
         s.text(X(a) - 6, y + 16, t, 11, "end")
     s.dim(X(0), X(16), 278, "")
-    s.text(X(16) + 8, 282, L("tr2a：兩個開始相隔 16", "tr2a: 16 cycles between the two starts"), 11.5, "start")
+    s.text(X(16) + 8, 282, L("tr2a：兩個 MATMUL 的 start 相隔 ≤ 16 cycles", "tr2a: start to start ≤ 16 cycles"), 11.5, "start")
     s.dim(X(0), X(lim), 300, L("tr3：由開始到完成，上限 2 × DIM − 2 + ROWS + 14 = 60", "tr3: start to done ≤ 2 × DIM − 2 + ROWS + 14 = 60"), False)
-    for i, t in enumerate(L(("DIM = 16，兩個 MATMUL 都是 ROWS = 16、WLOAD = 1，彼此不用等。第 1 個的 A 與第 2 個的 weight 不同 bank（k = 0）。",
-                           "第 2 個來得及時（可發出時間 E ≤ −6，見 14.1 節），間隔 16 是上限也是下限。E 更晚時，上限是 E + DIM + 6 = E + 22。",
-                           "下限的原因：下一塊 weight 最早和第 1 個同時開始讀，每個 cycle 讀一列，要 16 cycles。",
+    for i, t in enumerate(L(("DIM = 16，兩個 MATMUL 都是 ROWS = 16、WLOAD = 1，彼此沒有相依。第 1 個的 A 與第 2 個的 weight 不同 bank（k = 0）。",
+                           "第 2 個滿足 back-to-back 條件時（最早 issue 時間 E ≤ −6，見 14.1 節），間隔 16 是上限也是下限。",
+                           "E 更晚時，上限是 E + DIM + 6 = E + 22。",
+                           "下限的原因：下一個 weight tile 最早和第 1 個同時開始讀，每個 cycle 讀一列，要 16 cycles。",
                            "60 只是上限。資料走過陣列至少要 46 cycles，實際完成落在虛線框的範圍內，由 RTL 的 pipeline 級數決定。"),
                           ("DIM = 16. Both MATMUL commands have ROWS = 16 and WLOAD = 1, with no dependency between them.",
                            "A of MATMUL 1 and the weights of MATMUL 2 are in different banks (k = 0).",
-                           "If MATMUL 2 is in time (issuable time E ≤ −6, see Section 14.1), 16 is both the upper and the lower limit",
+                           "If MATMUL 2 meets the back-to-back condition (E ≤ −6, Section 14.1), 16 is both the upper and lower limit",
                            "of the interval. For a later E, the upper limit is E + DIM + 6 = E + 22.",
-                           "Reason for the lower limit: the next weight block can start to be read no earlier than the start of MATMUL 1,",
+                           "Reason for the lower limit: reading of the next weight tile starts no earlier than the start of MATMUL 1,",
                            "at one row per cycle, which takes 16 cycles.",
-                           "60 is only an upper limit. Data needs at least 46 cycles to pass through the array. The actual done time falls",
+                           "60 is only an upper limit. Data needs at least 46 cycles to pass through the array. The actual completion falls",
                            "within the dashed box and depends on the number of pipeline stages in the RTL."))):
         s.text(8, 344 + (i * 18 if not EN else i * 14 + i // 2 * 3), t, 11, "start")
     assert (low, lim) == (46, 60)
@@ -210,7 +214,7 @@ def fig4():
 
 def fig5():
     s, dy = Svg(L(470, 508)), L(0, 34)              # dy：英文說明多一行，(b) 往下移
-    s.text(8, 20, L("(a) 傳兩拍，拍 0 等 1 個 cycle", "(a) Two beats; beat 0 waits for 1 cycle"), 13, "start", bold=True)
+    s.text(8, 20, L("(a) 傳兩個 beats，beat 0 等 1 個 cycle", "(a) Two beats; beat 0 waits for 1 cycle"), 13, "start", bold=True)
     X0, T = 130, 82
     e = lambda n: X0 + n * T                      # 第 n 個上升緣
     for y, t in ((62, "clk_i"), (100, "tvalid"), (138, "tready"), (176, "tdata")):
@@ -230,38 +234,38 @@ def fig5():
         s.add(f'<path d="{p}H{end}" fill="none" stroke="{INK}" stroke-width="1.8"/>')
     wave(104, [(X0 - 30, 0), (e(1) + q, 1), (e(4) + q, 0)])
     wave(142, [(X0 - 30, 0), (e(2) + q, 1), (e(5) + q, 0)])
-    for a, b, t, c in ((e(1) + q, e(3) + q, L("拍 0（等待時不變）", "Beat 0 (held stable)"), "#D6E4F0"), (e(3) + q, e(4) + q, L("拍 1", "Beat 1"), "#FDEBD9")):
+    for a, b, t, c in ((e(1) + q, e(3) + q, L("beat 0（等待時不變）", "Beat 0 (held stable)"), "#D6E4F0"), (e(3) + q, e(4) + q, L("beat 1", "Beat 1"), "#FDEBD9")):
         s.add(f'<path d="M{a},171L{a + 5},162H{b - 5}L{b},171L{b - 5},180H{a + 5}z" fill="{c}" stroke="{INK}" stroke-width="1.4"/>')
         s.text((a + b) / 2 + (0 if b - a < 100 else -22), 175, t, 11)
     for a, b in ((X0 - 30, e(1) + q), (e(4) + q, end)):
         s.line([(a, 171), (b, 171)], INK, 1.4, arrow=False)
     s.text(e(2), 202, L("tready = 0，等待", "tready = 0: wait"), 11.5)
     for n, k in ((3, 0), (4, 1)):
-        for i, t in enumerate(L((f"傳拍 {k}",), (f"Beat {k}", "transferred"))):
+        for i, t in enumerate(L((f"傳 beat {k}",), (f"Beat {k}", "transferred"))):
             s.text(e(n), 202 + i * 14, t, 11.5, bold=True)
-    for i, t in enumerate(L(("tvalid 與 tready 同時是 1 的上升緣才傳一拍。tvalid 拉高後，到傳完之前不可以拉低，tdata 不可以改變。",),
+    for i, t in enumerate(L(("tvalid 與 tready 同時是 1 的上升緣才傳一個 beat。tvalid 拉高後，到傳完之前不可以拉低，tdata 不可以改變。",),
                             ("A beat is transferred only on a rising edge where tvalid and tready are both 1. Once asserted, tvalid shall",
                              "stay asserted and tdata shall not change until the beat has been transferred."))):
         s.text(8, L(224, 240) + i * 16, t, 11.5, "start")
-    s.text(8, 258 + dy, L("(b) INT32 輸出：一列分 4 拍（圖中是 DIM = 16；欄號小的在低位）", "(b) INT32 output: one row in 4 beats (DIM = 16 shown; lower columns in lower bits)"), 13, "start", bold=True)
+    s.text(8, 258 + dy, L("(b) INT32 輸出：一列分成 4 個 beats（圖中是 DIM = 16；欄號小的在低位）", "(b) INT32 output: one row in 4 beats (DIM = 16 shown; lower-numbered columns in lower bits)"), 13, "start", bold=True)
     x0, w = 96, 104
     for i in range(4):
         s.text(x0 + i * w + w / 2, 282 + dy, f"tdata[{127 - 32 * i}:{96 - 32 * i}]", 11.5)
     s.text(576, 282 + dy, L("DIM = 64 時", "DIM = 64"), 11.5)
     for b in range(4):
         y = 292 + dy + b * 30
-        s.text(8, y + 19, L(f"拍 {b}", f"Beat {b}"), 12, "start")
+        s.text(8, y + 19, L(f"beat {b}", f"Beat {b}"), 12, "start")
         for i in range(4):
             s.box(x0 + i * w, y, w, 26, (INK, "#F2F4F4" if b % 2 else "#FFFFFF"), [L("欄", "Column") + f" {4 * b + 3 - i}"], 12, 0)
         s.text(576, y + 18, L(f"欄 {16 * b}～{16 * b + 15}", f"Columns {16 * b} to {16 * b + 15}"), 12)
     s.line([(66, 296 + dy), (66, 406 + dy)], INK, 1.4)
-    for i, t in enumerate(L(("拍 b 放第 b × DIM/4 欄到第 (b+1) × DIM/4 − 1 欄。每個 INT32 是 little-endian：最低的 byte 在最低的 8 bits。",
-                             "每拍寬 8*DIM：DIM = 16 是 128 bits（4 個 INT32），DIM = 64 是 512 bits（16 個 INT32）。"),
+    for i, t in enumerate(L(("beat b 放第 b × DIM/4 欄到第 (b+1) × DIM/4 − 1 欄。每個 INT32 是 little-endian：最低的 byte 在最低的 8 bits。",
+                             "每個 beat 寬 8*DIM：DIM = 16 是 128 bits（4 個 INT32），DIM = 64 是 512 bits（16 個 INT32）。"),
                             ("Beat b carries columns b × DIM/4 to (b+1) × DIM/4 − 1.",
                              "Each INT32 is little-endian: the lowest byte is in the lowest 8 bits.",
-                             "Each beat is 8*DIM wide: 128 bits (4 INT32) for DIM = 16, 512 bits (16 INT32) for DIM = 64."))):
+                             "Each beat is 8*DIM bits wide: 128 bits (4 INT32) for DIM = 16, 512 bits (16 INT32) for DIM = 64."))):
         s.text(8, 432 + dy + i * L(22, 17), t, 11.5, "start")
-    s.save("fig5_stream_timing", L("串流的 valid/ready 與 INT32 的拍數順序", "Stream valid/ready handshake and INT32 beat order"))
+    s.save("fig5_stream_timing", L("串流的 valid/ready handshake 與 INT32 的 beat 順序", "Stream valid/ready handshake and INT32 beat order"))
 
 
 def graph(name, title, work):
@@ -299,5 +303,5 @@ if __name__ == "__main__":
         fig2(); fig4(); fig5()
         if len(sys.argv) > 1:
             out = pathlib.Path(sys.argv[1]).resolve()
-            for n, t in (("fig1_top_block", "頂層方塊圖"), ("fig3_exec_fsm", "運算控制狀態機"), ("fig6_requant", "INT32 轉 INT8"), ("fig7_queue", "指令佇列")):
+            for n, t in (("fig1_top_block", "頂層方塊圖"), ("fig3_exec_fsm", "MATMUL 控制狀態機"), ("fig6_requant", "INT32 轉 INT8 的 requantization"), ("fig7_queue", "指令佇列")):
                 graph(n, t, out)
