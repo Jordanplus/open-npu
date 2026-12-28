@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Arvinsa. Released under the MIT License.
 """產生測試向量。用法：cases.py <DIM> <組> <輸出目錄> [seed 數]
-組：directed（指定的邊界案例）、random（亂數指令）、gemmini（Gemmini RTL 已比對過的案例；DIM 4 沒有）
-印出一行 JSON：案例名稱、走到的情況、Gemmini 案例的期望值和 64-bit 整數計算是否相同。
+組：directed（指定的邊界案例）、random（亂數指令，INT4 都是 0）、random_int4（亂數指令，每個指令的 INT4 也是亂數）、gemmini（Gemmini RTL 已比對過的案例；DIM 4 沒有）
+印出一行 JSON：案例名稱、要求走到的情況有幾種（need）與沒走到的（missing）、走到的情況、Gemmini 案例的期望值和 64-bit 整數計算是否相同。
 """
 import json, os, subprocess, sys
 from pathlib import Path
@@ -13,13 +13,15 @@ from refcalc import *
 ROOT = Path(__file__).resolve().parents[3]
 up = lambda a, b: -(-a // b)
 rand = lambda rng, *shape: rng.integers(-128, 128, shape)
+rand4 = lambda rng, *shape: rng.integers(-8, 8, shape)
 pad = lambda x, r, c: np.pad(x, ((0, r - x.shape[0]), (0, c - x.shape[1])))
 
 
 # ---------- 整個矩陣乘法 ----------
-def matmul(v, A, B, fmt=1, shift=0, expect=None):
-    """C = A x B，切塊送進去。expect：另外的期望值（Gemmini 案例的），整理成送出的順序寫進 out.bin。回傳 Ref 算出的 C。
+def matmul(v, A, B, fmt=1, shift=0, expect=None, int4=0):
+    """C = A x B，切塊送進去。int4：A、B 的元素是 INT4，先打包，之後的切法和 INT8 相同。expect：另外的期望值（Gemmini 案例的），整理成送出的順序寫進 out.bin。回傳 Ref 算出的 C。
     A 一塊最多 4D 列 x 16D 欄，weight 一塊最多 16D 列 x 4D 欄：A 用 bank 0、1，weight 用 bank 2、3，accumulator 剛好用滿。"""
+    if int4: A, B = pack4(A), pack4(B.T).T
     D = v.ref.D; (M, K), N = A.shape, B.shape[1]; C = np.zeros((M, N), np.int64)
     for m in range(0, M, 4 * D):
         a = A[m:m + 4 * D]; mm = len(a)
@@ -30,7 +32,7 @@ def matmul(v, A, B, fmt=1, shift=0, expect=None):
                 v.load(0, np.concatenate(np.split(x, kb, 1))); v.load(64 * D, np.concatenate(np.split(w, nb, 1)))
                 for j in range(nb):
                     for i in range(kb):
-                        for r in range(0, mm, D): v.push(MATMUL, min(D, mm - r), sp=i * mm + r, w=(64 + j * kb + i) * D, acc=j * mm + r, wload=int(r == 0), accum=int(k + i > 0))
+                        for r in range(0, mm, D): v.push(MATMUL, min(D, mm - r), sp=i * mm + r, w=(64 + j * kb + i) * D, acc=j * mm + r, wload=int(r == 0), accum=int(k + i > 0), int4=int4)
             out = v.store(0, nb * mm, fmt, shift); C[m:m + mm, n:n + 4 * D] = np.concatenate(np.split(out, nb), 1)[:, :b.shape[1]]
             if expect is not None:
                 e = np.concatenate(np.split(pad(expect[m:m + mm, n:n + 4 * D], mm, nb * D), nb, 1)); v.outs[-1] = e.astype("<i4" if fmt else np.int8).tobytes()
@@ -221,14 +223,99 @@ def apb(v, D, rng):
     v.note("讀 CMD_PUSH 不會送出指令"); v.wr(CMD_SP, 0); v.push(LOAD, 1); v.rd(CMD_PUSH, CMD_PUSH, STATUS); v.feed(rand(rng, 1, D))
 
 
+# ---------- INT4 ----------
+def int4_hand(v, D, rng):
+    """規格書的手算例子四：打包後的 bytes 與期望值直接寫數字。最後用同樣的 bytes，WLOAD = 0 改成 INT8 再算一次。"""
+    A, B = np.array([[-8, 7, 3, -5], [5, -8, -1, 6]]), np.array([[-8, 3], [-2, -8], [7, -1], [-4, 5]])
+    assert (pack4(A) % 256).tolist() == [[0x78, 0xB3], [0x85, 0x6F]] and (pack4(B.T).T % 256).tolist() == [[0xE8, 0x83], [0xC7, 0x5F]] and push_word(dict(op=MATMUL, rows=2, wload=1, int4=1)) == 0x20026
+    assert matmul(v, A, B, 0, 3, int4=1).tolist() == [[11, -14], [-7, 14]] and matmul(v, A, B, int4=1).tolist() == [[91, -108], [-55, 110]]
+    v.push(MATMUL, 2, sp=0, acc=0); assert v.store(0, 2)[:, :2].tolist() == [[1509, -22315], [-3375, 25920]]
+
+
+def int4_min(v, D, rng):
+    """全部是 -8，K = 2 x DIM：陣列總和最大。再做兩塊 K 的累加，與總和最小的 -8 x 7。"""
+    m8 = lambda *shape: np.full(shape, -8)
+    assert (matmul(v, m8(D, 2 * D), m8(2 * D, D), int4=1) == D * 128).all() and (matmul(v, m8(D, 4 * D), m8(4 * D, D), int4=1) == D * 256).all()
+    assert (matmul(v, m8(D, 2 * D), m8(2 * D, D) + 15, int4=1) == -D * 112).all()
+
+
+def int4_sign(v, D, rng):
+    """高低 4 bits 各自的正負。先逐一算過 16 x 16 種乘積，低、高 4 bits 各自單獨不是 0；再讓每一列、每一欄的高低 4 bits 固定，涵蓋四種正負；最後是亂數。"""
+    one = np.concatenate([np.kron(np.arange(-8, 8)[:, None], [[1, 0]]), np.kron(np.arange(-8, 8)[:, None], [[0, 1]])]); assert (matmul(v, one, one.T, int4=1) == one @ one.T).all()
+    a, w = np.array([[5, -3], [-6, 7], [3, 2], [-8, -1]]), np.array([[4, -7], [-2, 5], [6, 3], [-5, -8]]); assert (matmul(v, np.tile(a, D), np.tile(w, D).T, int4=1) == D * a @ w.T).all()
+    A, B = rand4(rng, D, 2 * D), rand4(rng, 2 * D, D); assert (matmul(v, A, B, int4=1) == A @ B).all() and (matmul(v, A, B, 0, 3, int4=1) == requant(A @ B, 3)).all()
+
+
+def int4_shapes(v, D, rng):
+    """K 是 1、奇數、不滿 2 x DIM、剛好、多 1、多塊；INT32 與 INT8 都做。"""
+    for M, K, N in [(3, k, D) for k in (1, 3, 2 * D - 1, 2 * D, 2 * D + 1, 4 * D, 4 * D + 3)] + [(1, 1, 1), (D + 1, 4 * D + 3, D + 2), (2 * D + 1, 33 * D + 1, D + 1)][:3 if D < 64 else 2]:
+        A, B = rand4(rng, M, K), rand4(rng, K, N); v.note(f"{M}x{K}x{N}"); n = int(rng.integers(1, 5))
+        assert (matmul(v, A, B, int4=1) == A @ B).all() and (matmul(v, A, B, 0, n, int4=1) == requant(A @ B, n)).all()
+
+
+def int4_mix(v, D, rng):
+    """INT8 與 INT4 的 MATMUL 輪流 back-to-back。第一個 LOAD 先不給資料，等 11 個 MATMUL 都在佇列內再放開；A 與 weight 在不同 bank，RTL 才會重疊執行。"""
+    v.load(0, rand(rng, 11 * D, D)); v.load(32 * D, rand(rng, 4 * D, D))
+    for first in (0, 1):
+        for wload in (1, 0):
+            for r, same in ((D, 0), (1, 0), (D, 1), (4, 1)):                 # same：全部累加到同一個 ACC_ADDR
+                v.push(LOAD, D, sp=0)
+                for i in range(11): v.push(MATMUL, r, sp=i * D, w=(32 + i % 4) * D, acc=0 if same else i * r, wload=int(wload or i == 0), accum=int(same and i > 0), int4=(first + i) % 2)
+                v.settle(); v.rd(STATUS, ERROR); v.feed(rand(rng, D, D)); v.store(0, r if same else 11 * r)
+
+
+def int4_change(v, D, rng):
+    """WLOAD = 0 時 INT4 改變：同樣的 weight bytes，依目前指令的 INT4 解讀。"""
+    A, B = rand4(rng, D, 2 * D), rand4(rng, 2 * D, D); a, w = pack4(A), pack4(B.T).T; want = {0: a @ w, 1: A @ B}; assert (want[0] != want[1]).any()
+    v.load(0, a); v.load(32 * D, w)
+    for m in (0, 1):
+        v.push(MATMUL, D, sp=0, w=32 * D, acc=0, wload=1, int4=m); assert (v.store(0, D) == want[m]).all()
+        for x in (1 - m, m, m, 1 - m): v.push(MATMUL, D, sp=0, acc=0, int4=x); assert (v.store(0, D) == want[x]).all()
+        v.push(MATMUL, D, sp=0, w=32 * D, acc=0, wload=1, int4=m); v.push(MATMUL, D, sp=0, acc=0, accum=1, int4=1 - m); assert (v.store(0, D) == want[0] + want[1]).all()
+
+
+def int4_ignore(v, D, rng):
+    """LOAD 與 STORE 忽略 INT4：256 種 byte 都送一次，乘單位矩陣再送出來，和 INT4 = 0 時相同，ERROR 是 0。"""
+    X = np.arange(-128, 128).reshape(-1, D); n = len(X); v.load(32 * D, np.eye(D, dtype=np.int64))
+    for load, store in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        v.load(0, np.zeros((n, D), np.int64)); v.load(0, X, int4=load)
+        for r in range(0, n, D): v.push(MATMUL, min(D, n - r), sp=r, w=32 * D, acc=r, wload=int(r == 0))
+        assert (v.store(0, n, int4=store) == X).all() and (v.store(0, n, 0, 0, int4=store) == X).all() and (v.store(0, n, 0, 1, int4=store) == requant(X, 1)).all(); v.rd(ERROR); assert v.ref.err == 0
+
+
+def int4_limits(v, D, rng):
+    """INT4 = 1 時，指令的合法範圍和 INT4 = 0 相同：剛好等於上限時被接受，超出 1 列時被拒絕。"""
+    SP, ACC = 128 * D, 16 * D
+    def bad(want, **c): v.push(raw=True, int4=1, **c); assert v.ref.err == 1 << ERRORS.index(want), (c, v.ref.err); v.rd(ERROR); v.wr(ERROR, 0x1F)
+    bad("NO_WEIGHT", op=MATMUL, rows=1)
+    for op, most in ((LOAD, SP), (MATMUL, D), (STORE, ACC)): bad("BAD_ROWS", op=op, rows=most + 1, wload=1); bad("BAD_ROWS", op=op, rows=0, wload=1)
+    v.load(0, rand(rng, SP, D), int4=1)
+    for i in range(0, ACC, D): v.push(MATMUL, D, sp=SP - ACC + i, w=SP - D, acc=i, wload=int(i == 0), int4=1)          # 最後一個的 A、weight、結果都剛好用到最後一列
+    v.store(0, ACC, int4=1); v.store(0, ACC, 0, 6, int4=1)
+    for c in (dict(op=LOAD, sp=SP - D + 1), dict(op=MATMUL, sp=SP - D + 1), dict(op=MATMUL, w=SP - D + 1, wload=1), dict(op=MATMUL, acc=ACC - D + 1), dict(op=STORE, acc=ACC - D + 1)): bad("BAD_ADDR", rows=D, **c)
+
+
+def int4_overflow(v, D, rng):
+    """INT4 的 MATMUL 剛好越過 INT32 的上下限。第 0 列往正、第 1 列往負，先用 INT8 累加到界線前，再用一個 INT4 越過。INT8 的 weight 全是 -128。"""
+    big, neg = D << 14, 127 * 128 * D; full = 2**31 // big; n, rest = divmod(2**31 - (full - 1) * neg, neg); assert rest % (128 * D) == 0
+    row = lambda x: np.full((1, D), x); eight = np.full((D, 2 * D), -8)
+    v.load(0, np.concatenate([row(-128), row(127), row(-127), row(rest // (128 * D)), pack4(eight[:1]), pack4(eight[:1] + 15)])); v.load(32 * D, np.full((D, D), -128)); v.load(33 * D, pack4(eight))
+    for i in range(full - 1): v.push(MATMUL, 2, sp=0, w=32 * D, acc=0, wload=int(i == 0), accum=int(i > 0))
+    v.push(MATMUL, 1, sp=2, acc=0, accum=1)
+    for i in range(n): v.push(MATMUL, 1, sp=1, acc=1, accum=1)
+    v.push(MATMUL, 1, sp=3, acc=1, accum=1); assert v.store(0, 2)[:, 0].tolist() == [2**31 - 128 * D, -2**31]
+    v.push(MATMUL, 2, sp=4, w=33 * D, acc=0, wload=1, accum=1, int4=1); assert v.store(0, 2)[:, 0].tolist() == [-2**31, 2**31 - 112 * D]
+
+
 # ---------- 亂數指令 ----------
-def random_stream(v, D, rng):
-    """位址集中在兩小塊，容易重疊；輸入、輸出隨機分段；約一成的指令不合法。"""
+def random_stream(v, D, rng, int4=False):
+    """位址集中在兩小塊，容易重疊；輸入、輸出隨機分段；約一成的指令不合法。int4：每個指令的 INT4 都填亂數。"""
+    bit = lambda: dict(int4=int(rng.integers(0, 2))) if int4 else {}
     SP, ACC = 128 * D, 16 * D; ns, na = 5 * D, 3 * D
     s0, a0 = (int(rng.choice([0, b - ns // 2, size - n, int(rng.integers(0, size - n))])) for b, size, n in ((32 * D * int(rng.integers(1, 4)), SP, ns), (8 * D, ACC, na)))
     s0, a0 = max(0, min(s0, SP - ns)), max(0, min(a0, ACC - na)); r = v.ref
     gen = lambda n: np.clip(np.rint(rng.normal(0, 90, (n, D))), -128, 127) if rng.random() < .3 else rand(rng, n, D)
-    v.load(s0, gen(ns)); [v.push(MATMUL, D, sp=s0 + i * D, w=s0 + 3 * D, acc=a0 + i * D, wload=int(i == 0)) for i in range(3)]; owe = 0
+    v.load(s0, gen(ns), **bit()); [v.push(MATMUL, D, sp=s0 + i * D, w=s0 + 3 * D, acc=a0 + i * D, wload=int(i == 0), **bit()) for i in range(3)]; owe = 0
     size = lambda most: int(rng.choice([1, 3, 4, D - 1, D, int(rng.integers(1, most + 1))]))
     for _ in range(80 if D < 64 else 40):
         x = rng.random()
@@ -236,7 +323,7 @@ def random_stream(v, D, rng):
         elif x < .45 and r.out: v.take(int(rng.integers(1, len(r.out) + 1)))
         elif x < .5: v.settle(); v.rd()
         elif x < .57:
-            op = int(rng.integers(0, 4)); v.push(raw=True, op=op, rows=int(rng.choice([0, [1, SP + 1, D + 1, ACC + 1][op], 65535])), sp=int(rng.integers(0, 65536)), w=int(rng.integers(0, 65536)), acc=int(rng.integers(0, 65536)), wload=1)
+            op = int(rng.integers(0, 4)); v.push(raw=True, op=op, rows=int(rng.choice([0, [1, SP + 1, D + 1, ACC + 1][op], 65535])), sp=int(rng.integers(0, 65536)), w=int(rng.integers(0, 65536)), acc=int(rng.integers(0, 65536)), wload=1, **bit())
             v.settle(); v.rd(); assert r.err; v.wr(ERROR, 0x1F)
         else:
             while not r.free:
@@ -248,7 +335,7 @@ def random_stream(v, D, rng):
             if op != STORE: free["sp"] = sp
             if op == MATMUL and f["wload"]: free["w"] = w
             if op != LOAD: free["acc"] = acc
-            v.push(op, n, **free, **f); owe += n if op == LOAD else 0
+            v.push(op, n, **free, **f, **bit()); owe += n if op == LOAD else 0
     while r.q:
         if r.out: v.take()
         else: v.feed(gen(owe)); owe = 0
@@ -300,16 +387,21 @@ def gemmini(D, out):
     return res, bins
 
 
-DIRECTED = [hand, shapes, rounding, overflow, address, sequence, depend, queue, errors, stall, resets, apb]
+DIRECTED = [hand, shapes, rounding, overflow, address, sequence, depend, queue, errors, stall, resets, apb, int4_hand, int4_min, int4_sign, int4_shapes, int4_mix, int4_change, int4_ignore, int4_limits, int4_overflow]      # 位置就是亂數的 seed，新的只加在最後
+GROUPS = ["directed", "random", "random_int4"]                                # 同上
+
+
+def random_int4(v, D, rng): random_stream(v, D, rng, True)
 
 
 def main():
     D, group, out = int(sys.argv[1]), sys.argv[2], sys.argv[3]; seeds = int(sys.argv[4]) if len(sys.argv) > 4 else 32; bins = Counter(); res = []
     if group == "gemmini": res, bins = gemmini(D, out)
     else:
-        for i, (name, f) in enumerate([(f.__name__, f) for f in DIRECTED] if group == "directed" else [(f"random_{s:02d}", random_stream) for s in range(seeds)]):
-            v = Vector(name, D); f(v, D, np.random.default_rng([D, i, group == "random"])); v.end(out); bins.update(v.ref.bins); res.append(dict(name=name))
-    print(json.dumps(dict(cases=res, missing=[x for x in required(D) if not bins[x]] if group == "directed" else [], bins={k: n for k, n in bins.items() if n}), ensure_ascii=False))
+        for i, (name, f) in enumerate([(f.__name__, f) for f in DIRECTED] if group == "directed" else [(f"{group}_{s:02d}", random_int4 if group == "random_int4" else random_stream) for s in range(seeds)]):
+            v = Vector(name, D); f(v, D, np.random.default_rng([D, i, GROUPS.index(group)])); v.end(out); bins.update(v.ref.bins); res.append(dict(name=name))
+    need = {"directed": required(D), "random_int4": required_int4()}.get(group, [])
+    print(json.dumps(dict(cases=res, need=len(need), missing=[x for x in need if not bins[x]], bins={k: n for k, n in bins.items() if n}), ensure_ascii=False))
 
 
 if __name__ == "__main__": main()

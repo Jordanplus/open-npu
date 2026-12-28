@@ -27,7 +27,7 @@ CSS = """
 @font-face { font-family: BoldTC; src: local("FZLTZHB--B51-0"); }          /* Lantinghei TC Demibold；LiHei Pro 沒有粗體 */
 @page { size: A4; margin: 16mm 16mm 17mm; @bottom-left { content: "NOTICE"; font: 8pt Arial; color: #444; } @bottom-right { content: counter(page); font: 9pt Arial; } }
 .logo { width: 42mm; display: block; margin: 0 0 9mm; }
-body { font: 9.5pt/1.55 FONT; margin: 0;
+body { font: 9.5pt/1.48 FONT; margin: 0;
        font-variant-ligatures: none; word-break: keep-all; overflow-wrap: break-word; }
 h1 { font-size: 20pt; margin: 0 0 8mm; } h2 { font-size: 15pt; break-before: page; margin: 0 0 4mm; }
 h3 { font-size: 11.5pt; margin: 5mm 0 1.5mm; } h1, h2, h3, .cap, p:has(+ .cap) { break-after: avoid; }
@@ -37,13 +37,13 @@ table { border-collapse: collapse; break-inside: avoid; margin: 1mm 0 3mm; width
 td, th { border: .5pt solid #777; padding: .8mm 1.6mm; text-align: left; vertical-align: top; } th { background: #e8edf2; }
 td:first-child, th, code { white-space: nowrap; } .page { break-before: page; }
 code { font-family: Menlo, monospace; font-size: 8.4pt; } a { color: inherit; text-decoration: none; }
-img { width: 100%; max-height: 215mm; object-fit: contain; }
+img { width: 100%; max-height: 215mm; object-fit: contain; } .eq { white-space: nowrap; }
 """.replace("NOTICE", NOTICE).replace("FONT", FONT).replace("BOLD", "Arial, BoldTC, " + FONT)
 
 
-# 英文版只多這幾條：行距與表格的內距略小，讓第 12、16 章最後一段不會單獨佔一頁；接在表格後面的換頁（17.4 節前）不換頁，因為英文版不換頁也不會只剩一行；
-# 英文的句子長，第一欄超過 30 個字的格子要能換行；「WLOAD = 1」「DIM = 16: 32」這類式子不在中間換行
-CSS_EN = "body { line-height: 1.48; } td, th { padding: .6mm 1.6mm; } table + .page { break-before: auto; } td.wrap { white-space: normal !important; } .eq { white-space: nowrap; }\n"
+# 英文版只多這幾條：表格的內距略小，讓第 12、16 章最後一段不會單獨佔一頁；接在表格後面的換頁（17.4 節前）不換頁，因為英文版不換頁也不會只剩一行；
+# 英文的句子長，第一欄超過 30 個字的格子要能換行；20 列以上的表格（Table A-2）內距與字再小一點，才放得進一頁
+CSS_EN = "td, th { padding: .6mm 1.6mm; } table + .page { break-before: auto; } td.wrap { white-space: normal !important; } table:has(tr:nth-child(20)) td { padding: .3mm 1.6mm; font-size: 9pt; }\n"
 LANG = {"zh": ("npu_core_spec", "zh-Hant", "目錄", CSS), "en": ("npu_core_spec_en", "en", "Contents", CSS + CSS_EN)}          # 檔名、HTML 的語言、目錄的標題、CSS
 
 
@@ -51,7 +51,9 @@ def inline(s, lang="zh"):
     out = []
     for i, part in enumerate(re.split(r"`([^`]*)`", s)):
         part = html.escape(part, quote=False)
-        if lang == "en" and not i % 2: part = re.sub(r"\(?\b\w+ = −?\w+\b(?:: \d+\b)?\)?", r'<span class="eq">\g<0></span>', part)
+        if not i % 2: part = re.sub(r"\b\w+\[[^\]\s]+\]\[[^\]\s]+\]", r'<span class="eq">\g<0></span>', part)          # 「B[2k+1][j]」不在中間換行
+        if lang == "en" and not i % 2:          # 「WLOAD = 1」「DIM = 16: 32」這類式子也是
+            part = re.sub(r"\(?\b\w+ = −?\w+\b(?:: \d+\b)?\)?", r'<span class="eq">\g<0></span>', part)
         out.append("<code>" + part.replace("/", "/<wbr>") + "</code>" if i % 2 else re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", part))
     return "".join(out)
 

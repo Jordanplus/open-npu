@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Arvinsa. Released under the MIT License.
-// npu_core 的功能模型：C(M×N) = A(M×K) × B(K×N)，INT8 輸入、INT32 累加，輸出 INT8 或 INT32。
+// npu_core 的功能模型：C(M×N) = A(M×K) × B(K×N)，INT8 或 INT4 輸入、INT32 累加，輸出 INT8 或 INT32。
+// INT4 時一個 byte 放兩個有號元素。scratchpad 與陣列內的 weight 都存原始的 bytes，由每個 MATMUL 自己的 INT4 欄位決定怎麼解讀。
 //
 // 模型沒有時脈，也沒有 cycle：依收下的順序，一次做一個指令。每個函式回傳時，能做的都已做完，
 // 不必呼叫 sc_start()。時序只以規格書為準。
@@ -34,7 +35,7 @@ struct npu_core_vp : sc_core::sc_module {
   // 一筆 APB 讀取，回傳 prdata。位址不存在或沒對齊時是 0。讀取的 pslverr 一定是 0。
   uint32_t apb_read(uint32_t paddr) const;
 
-  // 輸入串流傳完一拍：DIM bytes，第 j 欄放 tdata[j]。一定收下，先存起來給 LOAD 依序使用。
+  // 輸入串流傳完一拍：DIM bytes，第 j 欄的 byte 放 tdata[j]。一定收下，先存起來給 LOAD 依序使用。
   void s_axis_beat(const std::vector<uint8_t>& tdata);
 
   // 輸出串流傳完一拍：有輸出時寫入 tdata（DIM bytes）並回傳 true；沒有時回傳 false，tdata 不變。
@@ -49,7 +50,7 @@ struct npu_core_vp : sc_core::sc_module {
   const npu_core::Geometry geo_;
   std::vector<int8_t> sp_;                        // scratchpad，sp_rows × DIM
   std::vector<int32_t> acc_;                      // accumulator，acc_rows × DIM
-  std::vector<int8_t> weight_;                    // 陣列內的 weight，DIM × DIM
+  std::vector<int8_t> weight_;                    // 陣列內的 weight，DIM × DIM bytes
 
   uint32_t cmd_sp_, cmd_acc_, cmd_push_, error_;  // STATUS 由佇列的筆數算出
   bool weight_valid_;                             // reset 之後已收下過 WLOAD = 1 的 MATMUL

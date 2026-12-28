@@ -68,7 +68,7 @@ def one_bug(args):
     if code: return False, "編譯失敗：" + err[-300:]
     bad = {D: [n + ("（程式中止）" if why.startswith(STOPPED) else "") for n, (ok, why) in play(d / "player", D, directed[D]).items() if not ok] for D in DIMS}
     if key == "control": return not any(bad.values()), f"FAIL 的案例：{bad}"
-    return all(case in {x.partition("（")[0] for x in b} for b in bad.values()), f"要 FAIL 的案例 {case}；實際 FAIL：" + "；".join(f"DIM {D} {','.join(b) or '沒有'}" for D, b in bad.items())
+    return all(set(case.split()) <= {x.partition("（")[0] for x in b} for b in bad.values()), f"要 FAIL 的案例 {case}；實際 FAIL：" + "；".join(f"DIM {D} {','.join(b) or '沒有'}" for D, b in bad.items())
 
 
 def coverage(vectors):
@@ -105,15 +105,17 @@ for kind, diff in diffs.items(): report(not diff, f"比對 {kind}", "；".join(d
 for name, hit, why in compare_spec.selftest(allowed): report(hit, f"比對程式抓得到植入的錯誤 {name}", why)
 
 print("\n== 功能 ==")
-jobs = [(D, g) for D in (4, 16, 64) for g in ("directed", "random") + (("gemmini",) if D > 4 else ())]; todo = [j for j in jobs if j[0] in DIMS]
+jobs = [(D, g) for D in (4, 16, 64) for g in ("directed", "random", "random_int4") + (("gemmini",) if D > 4 else ())]; todo = [j for j in jobs if j[0] in DIMS]
 made = dict(zip(todo, pool.map(lambda j: sh([python, "-B", HERE / "cases.py", *j, OUT / f"d{j[0]}", SEEDS]), todo))); vectors = {D: [] for D in DIMS}; directed = {}
 for D, g in jobs:
     if (D, g) not in made: report("NOT RUN", f"DIM {D} {g}", "--quick"); continue
     code, out, err = made[D, g]
     if code: report(False, f"DIM {D} {g}：產生向量", err.strip()[-400:]); continue
     info = json.loads(out); names = [c["name"] for c in info["cases"]]; vectors[D] += names; res = play(exe, D, names)
-    if g == "random":
-        bad = [f"{n}：{why}" for n, (ok, why) in res.items() if not ok]; report(not bad, f"DIM {D} 亂數指令 {len(names)} 個 seed", "；".join(bad)[:600]); continue
+    if g.startswith("random"):
+        bad = [f"{n}：{why}" for n, (ok, why) in res.items() if not ok]; report(not bad, f"DIM {D} 亂數指令{'，INT4 也是亂數，' if info['need'] else ' '}{len(names)} 個 seed", "；".join(bad)[:600])
+        if info["need"]: report(not info["missing"], f"DIM {D} 亂數指令走到 INT4 要求的 {info['need']} 種情況", "沒走到：" + "、".join(info["missing"]) if info["missing"] else "")
+        continue
     for n, (ok, why) in res.items(): report(ok, f"DIM {D} {n}", why)
     if g == "directed": directed[D] = names; report(not info["missing"], f"DIM {D} 要求的邊界情況都走到", "沒走到：" + "、".join(info["missing"]) if info["missing"] else "")
     for c in info["cases"]:
@@ -135,6 +137,8 @@ else:
 
 print("\n== 只能在 RTL 階段驗證 ==")
 for name, why in (("時序要求 tr1～tr7", "模型沒有 cycle"), ("tr8：下一筆 APB 傳輸就看到新值的 cycle 數", "模型沒有 cycle；讀寫的先後已在 queue、errors 案例驗過"), ("相依性：硬體有沒有等", "模型依序執行；案例的運算結果已在 depend 驗過，向量可以給 RTL 用"),
-                  ("佇列滿以外的停頓：tready 拉低、bank 衝突、輸出緩衝", "模型沒有 cycle"), ("輸入緩衝最多先收 2 拍、tvalid 與 tdata 的保持", "模型的輸入沒有上限，也沒有 valid／ready 訊號"), ("MATMUL 算到一半時 reset", "模型的 MATMUL 一次做完；只驗了排隊中的 MATMUL"), ("reset 的最短寬度與放開後的等待", "模型沒有 cycle")): report("NOT APPLICABLE", name, why)
+                  ("佇列滿以外的停頓：tready 拉低、bank 衝突、輸出緩衝", "模型沒有 cycle"), ("輸入緩衝最多先收 2 拍、tvalid 與 tdata 的保持", "模型的輸入沒有上限，也沒有 valid／ready 訊號"), ("先接收的 beats：沒有 LOAD 時送 2 個 beats 之後，s_axis_tready_o 變成 0", "模型沒有 ready 訊號；先送資料再送 LOAD 的結果已在 errors 驗過"), ("輸出 stall 時的讀取：輸出緩衝還有空間時，STORE 繼續讀 accumulator", "模型沒有輸出緩衝"),
+                  ("INT8 與 INT4 的 MATMUL 重疊執行時互不影響", "模型一次只做一個指令；運算結果已在 int4_mix 驗過，向量可以給 RTL 用"), ("MATMUL 算到一半時 reset", "模型的 MATMUL 一次做完；只驗了排隊中的 MATMUL"), ("reset 的最短寬度與放開後的等待", "模型沒有 cycle"),
+                  ("rst3：rst_n_i deassert 之後的第 5 個上升緣起，s_axis_tready_o 是 1", "模型沒有 cycle"), ("rst_n_i 在一個週期內至少 4 個不同的時間點 deassert", "模型沒有 cycle"), ("Reset 之後的第一筆傳輸：第 5 個上升緣開始 APB 傳輸，並傳送第一個輸入 beat", "模型沒有 cycle")): report("NOT APPLICABLE", name, why)
 print(f"\n合計：{total['PASS']} PASS、{total['FAIL']} FAIL、{total['NOT RUN']} NOT RUN、{total['NOT APPLICABLE']} NOT APPLICABLE（不算 PASS），{time.time() - start:.0f} 秒")
 sys.exit(1 if total["FAIL"] else 2 if total["NOT RUN"] else 0)

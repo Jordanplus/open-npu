@@ -18,7 +18,7 @@ constexpr uint32_t ERROR = 0x10;
 
 // 有欄位的 bits；其他 bits 讀到 0，寫入忽略
 constexpr uint32_t CMD_ACC_MASK = 0x0000FFFF;
-constexpr uint32_t CMD_PUSH_MASK = 0xFFFF1F1F;
+constexpr uint32_t CMD_PUSH_MASK = 0xFFFF1F3F;
 
 // ERROR 的欄位
 constexpr uint32_t BAD_OP = 1u << 0;
@@ -37,7 +37,7 @@ struct Geometry {
 
 struct Command {
   uint32_t op, rows, sp_addr, w_addr, acc_addr, shift;
-  bool wload, accum, fmt;
+  bool wload, accum, fmt, int4;
 };
 
 inline Command decode(uint32_t cmd_sp, uint32_t cmd_acc, uint32_t cmd_push) {
@@ -46,6 +46,7 @@ inline Command decode(uint32_t cmd_sp, uint32_t cmd_acc, uint32_t cmd_push) {
   c.wload = (cmd_push >> 2) & 1;
   c.accum = (cmd_push >> 3) & 1;
   c.fmt = (cmd_push >> 4) & 1;
+  c.int4 = (cmd_push >> 5) & 1;
   c.shift = (cmd_push >> 8) & 0x1F;
   c.rows = cmd_push >> 16;
   c.sp_addr = cmd_sp & 0xFFFF;
@@ -74,10 +75,19 @@ inline int64_t wrap(int64_t v, unsigned bits) {
   return static_cast<int64_t>((static_cast<uint64_t>(v) + half) & (2 * half - 1)) - static_cast<int64_t>(half);
 }
 
-// 陣列第 j 欄的輸出：一列 A 乘 weight 的第 j 欄。w 是 DIM×DIM，row-major
-inline int32_t array_sum(const int8_t* a, const int8_t* w, const Geometry& g, unsigned j) {
+// 一個 byte 裡的兩個有號 INT4
+inline int32_t low4(int8_t b) { return static_cast<int32_t>(wrap(b, 4)); }
+inline int32_t high4(int8_t b) { return b >> 4; }
+
+// 一個 PE 的結果。INT8：一個乘積；INT4：低 4 bits 相乘，加上高 4 bits 相乘
+inline int32_t pe(bool int4, int8_t a, int8_t w) {
+  return int4 ? low4(a) * low4(w) + high4(a) * high4(w) : a * w;
+}
+
+// 陣列第 j 欄的輸出：一列 A 乘 weight 的第 j 欄。a、w 是原始的 bytes，w 是 DIM×DIM，row-major
+inline int32_t array_sum(bool int4, const int8_t* a, const int8_t* w, const Geometry& g, unsigned j) {
   int32_t sum = 0;
-  for (unsigned k = 0; k < g.dim; ++k) sum += a[k] * w[k * g.dim + j];
+  for (unsigned k = 0; k < g.dim; ++k) sum += pe(int4, a[k], w[k * g.dim + j]);
   return static_cast<int32_t>(wrap(sum, g.sum_w));
 }
 

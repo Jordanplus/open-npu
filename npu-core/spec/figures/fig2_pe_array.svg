@@ -106,7 +106,7 @@
 <text x="564" y="101.96" font-size="11" text-anchor="middle" fill="#111111">接收下一個</text>
 <text x="564" y="116.92" font-size="11" text-anchor="middle" fill="#111111">weight tile</text>
 <polyline points="564,22 564,72" fill="none" stroke="#7D6608" stroke-width="1.8" stroke-dasharray="2 3" marker-end="url(#a7D6608)"/>
-<text x="558" y="56" font-size="11" text-anchor="end" fill="#7D6608">上方的 weight，INT8</text>
+<text x="558" y="56" font-size="11" text-anchor="end" fill="#7D6608">上方的 weight，8 bits</text>
 <polyline points="512,104 500,104" fill="none" stroke="#444444" stroke-width="1.3" marker-end="url(#a444444)"/>
 <polyline points="512,104 524,104" fill="none" stroke="#444444" stroke-width="1.3" marker-end="url(#a444444)"/>
 <polyline points="378,146 512,146 512,104" fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="4 3"/>
@@ -114,19 +114,22 @@
 <polyline points="541,124 541,384" fill="none" stroke="#7D6608" stroke-width="1.8" stroke-dasharray="2 3" marker-end="url(#a7D6608)"/>
 <text x="546" y="382" font-size="11" text-anchor="start" fill="#7D6608">往下</text>
 <polyline points="460,124 460,178" fill="none" stroke="#7D6608" stroke-width="1.8" stroke-dasharray="2 3" marker-end="url(#a7D6608)"/>
-<rect x="440" y="178" width="86" height="36" rx="4" fill="#FFF4E6" stroke="#D35400" stroke-width="1.4"/>
-<text x="483" y="192.48" font-size="11" text-anchor="middle" fill="#111111">乘法</text>
-<text x="483" y="207.44" font-size="11" text-anchor="middle" fill="#111111">INT8 × INT8</text>
+<rect x="440" y="178" width="86" height="50" rx="4" fill="#FFF4E6" stroke="#D35400" stroke-width="1.4"/>
+<text x="483" y="192" font-size="11" text-anchor="middle" fill="#111111">乘法</text>
+<text x="483" y="206.96" font-size="11" text-anchor="middle" fill="#111111">1 個 INT8 或</text>
+<text x="483" y="221.92" font-size="11" text-anchor="middle" fill="#111111">2 個 INT4 相加</text>
 <polyline points="378,196 440,196" fill="none" stroke="#1F618D" stroke-width="2" marker-end="url(#a1F618D)"/>
 <text x="398" y="172" font-size="11" text-anchor="start" fill="#1F618D">A</text>
-<text x="398" y="187" font-size="11" text-anchor="start" fill="#1F618D">INT8</text>
+<text x="398" y="187" font-size="11" text-anchor="start" fill="#1F618D">8 bits</text>
+<polyline points="378,214 440,214" fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#a444444)"/>
+<text x="398" y="228" font-size="11" text-anchor="start" fill="#444444">INT4</text>
 <polyline points="424,196 424,341 556,341" fill="none" stroke="#1F618D" stroke-width="2" marker-end="url(#a1F618D)"/>
 <rect x="556" y="329" width="50" height="24" rx="4" fill="#F2F4F4" stroke="#2C3E50" stroke-width="1.4"/>
 <text x="581" y="344.96" font-size="11" text-anchor="middle" fill="#111111">暫存器</text>
 <polyline points="606,341 638,341" fill="none" stroke="#1F618D" stroke-width="2" marker-end="url(#a1F618D)"/>
 <text x="614" y="322" font-size="11" text-anchor="middle" fill="#1F618D">往右</text>
-<polyline points="483,214 483,250" fill="none" stroke="#D35400" stroke-width="1.8" stroke-dasharray="7 2 2 2" marker-end="url(#aD35400)"/>
-<text x="476" y="236" font-size="11" text-anchor="end" fill="#D35400">16 bits</text>
+<polyline points="483,228 483,250" fill="none" stroke="#D35400" stroke-width="1.8" stroke-dasharray="7 2 2 2" marker-end="url(#aD35400)"/>
+<text x="476" y="242" font-size="11" text-anchor="end" fill="#D35400">16 bits</text>
 <rect x="440" y="250" width="86" height="24" rx="4" fill="#FFF4E6" stroke="#D35400" stroke-width="1.4"/>
 <text x="483" y="266.14" font-size="11.5" text-anchor="middle" fill="#111111">加法</text>
 <polyline points="618,22 618,262 526,262" fill="none" stroke="#D35400" stroke-width="1.8" stroke-dasharray="8 3" marker-end="url(#aD35400)"/>
@@ -146,7 +149,7 @@
 <polyline points="354,412 388,412" fill="none" stroke="#7D6608" stroke-width="1.8" stroke-dasharray="2 3" marker-end="url(#a7D6608)"/>
 <text x="393" y="416" font-size="11.5" text-anchor="start" fill="#111111">weight，由上往下</text>
 <polyline points="512,412 546,412" fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#a444444)"/>
-<text x="551" y="416" font-size="11.5" text-anchor="start" fill="#111111">控制（swap）</text>
+<text x="551" y="416" font-size="11.5" text-anchor="start" fill="#111111">控制訊號</text>
 <text x="12" y="440" font-size="11.5" text-anchor="start" fill="#111111">SUM_W = 16 + log2(DIM)：DIM = 16 是 20 bits，DIM = 64 是 22 bits。延遲的單位是 cycle，乘法器的 pipeline 沒有畫。</text>
-<text x="12" y="458" font-size="11.5" text-anchor="start" fill="#111111">weight swap 的訊號跟著資料逐級往右、往下傳到下一個 PE，圖上只畫傳進來的線。</text>
+<text x="12" y="458" font-size="11.5" text-anchor="start" fill="#111111">weight swap 的訊號跟著資料逐級往右、往下傳，INT4 跟著 A 逐級往右傳。圖上只畫傳進來的線。</text>
 </svg>

@@ -13,7 +13,7 @@
 
 | 做 | 先不做 |
 |---|---|
-| D×D 的 INT8 陣列，weight 固定在陣列內；D 是參數，先驗 16，再放大到 64 | DMA、HBM 介面 |
+| D×D 的陣列，A 與 weight 都是 INT8，或都是 INT4，weight 固定在陣列內；D 是參數，先驗 16，再放大到 64 | DMA、HBM 介面 |
 | scratchpad：每個 bank 一個 cycle 只能讀或寫（單 port，D24） | 多個陣列的整合、共用匯流排 |
 | INT32 accumulator，含縮放、捨入、飽和到 INT8 | 卷積專用的位址產生器 |
 | 12 筆的指令佇列（D19） | softmax、normalization、浮點數 |
@@ -54,3 +54,17 @@ npu-core/
 └── model/                    SystemC 模型、描述檔、測試
 .work/npu-core/               編譯產物、log、草稿；不進版控
 ```
+
+## 6. 規格書 1.3 版的決定（2026-12-28）
+
+這裡只記第一版規格書定稿之後的決定。較早的決定在上一層的 `project-plan.md`。
+
+| 決定 | 誰決定 | 內容與設計理由 |
+|---|---|---|
+| 第一版就支援 INT4 | 使用者決定 | `CMD_PUSH` 新增 bit 5 `INT4`，每個 MATMUL 自己選 A 與 weight 都是 INT8 或都是 INT4。一個 byte 放兩個元素，一個 PE 每個 cycle 做兩次 INT4 乘加，所以乘加次數是 INT8 的兩倍；port、記憶體、相依性、狀態機與第 14 章的上限都不變 |
+| 不支援 INT4 與 INT8 混用、INT4 輸出、unsigned INT4 | 使用者同意建議 | 都可以由軟體處理，做法在規格書 1.2 節 |
+| 「scratchpad 接受命令」指 SRAM 取樣命令的上升緣 | 使用者同意建議 | 規格書第 13 章與 14.1 節用這個時間計算 start。寫清楚之後，設計者與驗證者用同一個時間點 |
+| `exec_state` 在 `IDLE` 不讀 weight，到 `WEIGHT_WAIT` 才開始讀 | 使用者同意建議 | 和 Table 13-1 的狀態動作一致。多 1 cycle，仍在 tr2a 的上限內；`COMPUTE` 期間預先載入下一個指令的 weight 不受影響 |
+| accumulator 的「接受命令」也用同一個定義；SRAM 前面有命令暫存器時，狀態機的四個訊號可以一起提早，檢查時再對齊 | 使用者同意建議 | 沒有寫清楚的話，設計與 testbench 量到的時間可能差 1 cycle |
+
+影響：中英文規格書、SystemC 模型、描述檔與測試都已改成 1.3 版。

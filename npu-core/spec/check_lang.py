@@ -58,13 +58,17 @@ ORDER = [
     ("由 scratchpad 的第 SP_ADDR 列起讀 ROWS 列 A", "讀 ROWS 列 A，SP_ADDR"),                         # reads ROWS rows of A starting at scratchpad row SP_ADDR
     ("由 accumulator 的第 ACC_ADDR 列起讀 ROWS 列", "讀 ROWS 列，ACC_ADDR"),                          # reads ROWS rows starting at accumulator row ACC_ADDR
     ("由 scratchpad 的第 W_ADDR 列起讀 `DIM` 列", "讀 `DIM` 列，W_ADDR"),                             # DIM rows starting at scratchpad row W_ADDR
+    ("放 B 的第 2k 與第 2k+1 列", "放第 2k 與第 2k+1 列，B"),                                           # holds rows 2k and 2k+1 of B
+    ("B 的 2 × DIM 列 × `DIM` 欄", "2 × DIM 列 × `DIM` 欄，B"),                                       # 2 × DIM rows × DIM columns of B
+    ("一個 MATMUL 的 `INT4` 不可以影響", "`INT4`，一個 MATMUL，不可以影響"),                          # the INT4 value of one MATMUL shall not affect
+    ("只有 MATMUL 的 `CMD_PUSH` 要把 `INT4` 設成 1", "`INT4` 設成 1，`CMD_PUSH`，MATMUL"),            # INT4 has to be set to 1 only in the CMD_PUSH write of a MATMUL
     ("放 B 的第 k 列", "放第 k 列，B"),                                                               # holds row k of B
     ("在 INT8 的列是 bits [8j+7:8j]，在 INT32 的列是 bits [32j+31:32j]", "[8j+7:8j]，INT8，[32j+31:32j]，INT32"),          # in bits [8j+7:8j] of an INT8 row
     ("相同 ACC_ADDR 的連續 MATMUL", "連續 MATMUL，ACC_ADDR"),                                         # consecutive MATMUL commands with the same ACC_ADDR
     ("tr2a 與 tr2b 的 max( ) 只剩 E(n) 那一項", "E(n)，tr2a 與 tr2b"),                                # only the E(n) term of the max( ) in tr2a and tr2b remains
     ("m 的 A 之中", "A，m"),                                                                          # the rows of A for m
     ("11.1 節的索引 k", "索引 k，11.1 節"),                                                           # the index k in Section 11.1
-    ("`CMD_SP`、`CMD_ACC`、`CMD_PUSH` 的 9 個欄位", "9 個欄位，`CMD_SP`、`CMD_ACC`、`CMD_PUSH`"),     # all 9 fields of CMD_SP, CMD_ACC, and CMD_PUSH
+    ("`CMD_SP`、`CMD_ACC`、`CMD_PUSH` 的 10 個欄位", "10 個欄位，`CMD_SP`、`CMD_ACC`、`CMD_PUSH`"),   # all 10 fields of CMD_SP, CMD_ACC, and CMD_PUSH
     ("`ERROR` 的 5 個欄位", "5 個欄位，`ERROR`"),                                                     # all 5 fields of ERROR
     ("Gemmini（UC Berkeley 的開源 systolic array 產生器）RTL", "RTL，Gemmini（UC Berkeley）"),        # the RTL of Gemmini (... from UC Berkeley)
     ("依 14.1 節算出 E 與上限", "算出 E 與上限，14.1 節"),                                            # calculates E and the limits as defined in Section 14.1
@@ -81,6 +85,7 @@ REF = r"(?:Table|Figure) [\dA-Z]+-\d+"
 TOKEN = re.compile(rf"""(?P<code>`[^`]*`)|(?P<ref>{REF}|<<[^>]*>>)|(?P<hex>0x[0-9A-Fa-f]+)|(?P<word>[A-Za-z_][A-Za-z0-9_]*)|(?P<num>\d+(?:\.\d+)?)|(?P<op>>>>|[=≤≥<>+−×÷→²Σ±/%*])""")
 STRICT = re.compile(r"[A-Z0-9_]+|[b-z]|\w*[0-9_]\w*|[A-Za-z][a-z]*[A-Z]\w*|nxt|Gemmini")
 NUMBER = {"兩": 2, "三": 3, "四": 4, "two": 2, "both": 2, "three": 3, "four": 4}
+SECS = re.compile(r"\d+\.\d+(?:(?:、| 與 )\d+\.\d+)+ 節"), re.compile(r"Sections (\d+\.\d+(?:(?:, and | and |, )\d+\.\d+)+)")          # 一次引用多個節：每個節號都當成一個引用
 IDIOM = re.compile(r"二補數|四捨六入五取偶|四分之一|two's complement|one quarter")          # 不是數量，或另外由 TERMS 比
 ONE = re.compile(r"(?:最多|只有|只能|只做|只處理|剛好|一次|少|多|每個 cycle|傳|減|讀|寫)[^，。；、：|]{0,8}?一[個列筆拍件次塊讀寫]")
 
@@ -88,11 +93,13 @@ ONE = re.compile(r"(?:最多|只有|只能|只做|只處理|剛好|一次|少|�
 def norm_zh(s):
     for a, b in FORMULA: s = s.replace(a, b)
     s = s.replace("運算單元", "MATMUL 單元")          # 同一個單元，中文有兩種寫法；英文一律寫 MATMUL unit
+    s = SECS[0].sub(lambda m: re.sub(r"\d+\.\d+", r"\g<0> 節", m[0][:-2]), s)
     s = re.sub(r"第 (\d+) 章", r"<<ch \1>>", s); s = re.sub(r"(?:第 )?(\d+(?:\.\d+)?) 節", r"<<sec \1>>", s)
     return s.replace("附錄 A", "<<app A>>")
 
 
 def norm_en(s):
+    s = SECS[1].sub(lambda m: re.sub(r"\d+\.\d+", r"Section \g<0>", m[1]), s)
     s = re.sub(r"Chapter (\d+)", r"<<ch \1>>", s); s = re.sub(r"Section (\d+(?:\.\d+)?)", r"<<sec \1>>", s)
     s = re.sub(r"\bPEs\b", "PE", s.replace("Appendix A", "<<app A>>"))
     return re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", s)
@@ -192,6 +199,7 @@ assert 時除外 = assertion of `rst_n_i` is an exception
 欄位 = field
 資料 = data|input
 陣列 = array
+排列 = order
 矩陣 = matri
 部分和 = partial sum
 元素 = element
@@ -250,6 +258,7 @@ assert 時除外 = assertion of `rst_n_i` is an exception
 有號 = signed
 時序 = timing
 延遲 = delay|latenc
+解讀 = interpret
 讀回 = read-back|read back
 讀 = read
 寫入|寫到|寫進|寫暫 = writ
@@ -307,8 +316,8 @@ COUNTS = {k: [re.compile(p or "$^", re.I) for p in v] for k, v in {
     "before": ("", r"之前|開始前|發出前|更新前|先[做把]|完才[開送收換接]|才拉高|才會", "", r"\bbefore\b|until the beat|until (?=`ERROR` is cleared)"),
     "after": (r"最後|前後|先後|後覆寫|後累加|之後兩邊|之後用|，緊接著送", r"後|送完才讀|每送出?一個指令就|再下一", r"(?:read|write) after|no later|later of|becomes later|immediately afterwards",
               r"\b(?:after\w*|since|later|subsequent|queued behind|once(?= `))\b"),
-    "high": ("", r"(?<=讀 A )優先，其次|高電位|高位", "", r"\b(?:high|higher|highest|upper)\b"),
-    "low": ("", r"低電位|至少拉低|低位|更低|最低的 byte|飽和下限", r"lower-numbered", r"\blow(?:er|est)?\b"),
+    "high": ("", r"(?<=讀 A )優先，其次|高電位|高位|高(?= −?\d|[正負])", "", r"\b(?:high|higher|highest|upper)\b"),
+    "low": ("", r"低電位|至少拉低|低位|更低|最低的 byte|飽和下限|低(?= −?\d|[正負])", r"lower-numbered", r"\blow(?:er|est)?\b"),
     "greater": ("", r"大於|超過|更大|多於", "", r"\b(?:greater|exceeds?|larger|more than)\b"),
     "less": ("", r"小於|不滿(?!足)|少 1 bit 時", "", r"\b(?:less|fewer|smaller)\b"),
     "scratchpad": ("", "scratchpad", r"scratchpad (?=range written by the older LOAD|row (?:512|0) \(bank)", "scratchpad"),          # 不算的三處，中文省略了 scratchpad

@@ -75,7 +75,7 @@
 <text x="516.5" y="385" font-size="12" text-anchor="middle">PE</text>
 <rect x="25" y="434" width="365" height="92" fill="#FFFFFF" stroke="#333333"/>
 <text x="207.5" y="454" font-size="14" text-anchor="middle">Scratchpad memory system</text>
-<text x="207.5" y="471" font-size="12" text-anchor="middle">INT8, one read or one write per bank per cycle</text>
+<text x="207.5" y="471" font-size="12" text-anchor="middle">INT8 or INT4, one read or one write per bank per cycle</text>
 <rect x="39" y="483" width="79" height="32" fill="#CFE3F5" stroke="#333333"/>
 <text x="78.5" y="504" font-size="14" text-anchor="middle">Bank 0</text>
 <rect x="125" y="483" width="79" height="32" fill="#CFE3F5" stroke="#333333"/>

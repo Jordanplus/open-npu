@@ -117,6 +117,8 @@ SELFTEST = [
     ("暫存器", "名稱不同", "spec", "| 0x4 | `CMD_ACC`", "| 0x4 | `CMD_ACCUM`"),
     ("暫存器", "只有規格書有", "spec", "| 0x10 | `ERROR`", "| 0x14 | `EXTRA` | RW | x | 0x0 |\n| 0x10 | `ERROR`"),
     ("欄位", "位置不同", "spec", "| 12:8 | `SHIFT`", "| 11:7 | `SHIFT`"),
+    ("欄位", "INT4 的位置不同", "spec", "| 5 | `INT4`", "| 6 | `INT4`"),
+    ("欄位", "只有規格書有", "ir", re.compile(r'()\{\s+"name": "INT4",[^{}]*\},\s+'), ""),
     ("欄位", "access 不同", "spec", "| `FREE` | RO |", "| `FREE` | RW |"),
     ("欄位", "reset 不同", "spec", cell("FREE", "0xC"), "0xB"),
     ("欄位", "只有模型有", "spec", "| 3 | `ACCUM`", "| 3 | `ACCUM_X`"),
@@ -138,7 +140,7 @@ SELFTEST = [
     ("指令", "編號不同", "func", "MATMUL = 2, STORE = 3", "MATMUL = 3, STORE = 2"),
     ("標頭檔和 ir.json", "位址不同", "func", "STATUS = 0xC;", "STATUS = 0x14;"),
     ("標頭檔和 ir.json", "ERROR 的 bit 不同", "func", "QUEUE_FULL = 1u << 4", "QUEUE_FULL = 1u << 5"),
-    ("標頭檔和 ir.json", "欄位遮罩不同", "func", "0xFFFF1F1F", "0xFFFF1F0F"),
+    ("標頭檔和 ir.json", "欄位遮罩不同", "func", "0xFFFF1F3F", "0xFFFF1F1F"),
 ]
 
 

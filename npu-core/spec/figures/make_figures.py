@@ -118,7 +118,7 @@ def fig2():
     s.box(420, y0, 80, h0, MEM, L(["active 暫存器", "計算用的", "weight"], ["Active weight", "register"]), 11, 4)
     s.box(524, y0, 80, h0, MEM, L(["shadow 暫存器", "接收下一個", "weight tile"], ["Shadow weight", "register"]), 11, 4)
     s.line([(564, 22), (564, y0)], WEI, 1.8, "2 3")
-    s.text(558, 56, L("上方的 weight，INT8", "Weight from above, INT8"), 11, "end", WEI)
+    s.text(558, 56, L("上方的 weight，8 bits", "Weight from above, 8 bits"), 11, "end", WEI)
     s.line([(512, 104), (500, 104)], GRAY, 1.3)
     s.line([(512, 104), (524, 104)], GRAY, 1.3)
     s.line([(378, 146), (512, 146), (512, 104)], GRAY, 1.3, "4 3", arrow=False)
@@ -126,16 +126,18 @@ def fig2():
     s.line([(541, 124), (541, 384)], WEI, 1.8, "2 3")
     s.text(546, 382, L("往下", "Down"), 11, "start", WEI)
     s.line([(460, 124), (460, 178)], WEI, 1.8, "2 3")
-    s.box(440, 178, 86, 36, ALU, [L("乘法", "Multiply"), "INT8 × INT8"], 11, 4)
+    s.box(440, 178, 86, 50, ALU, L(["乘法", "1 個 INT8 或", "2 個 INT4 相加"], ["Multiply:", "1 INT8, or sum", "of 2 INT4"]), 11, 4)
     s.line([(378, 196), (440, 196)])
     s.text(398, 172, "A", 11, "start", DATA)
-    s.text(398, 187, "INT8", 11, "start", DATA)
+    s.text(398, 187, "8 bits", 11, "start", DATA)
+    s.line([(378, 214), (440, 214)], GRAY, 1.3, "4 3")
+    s.text(398, 228, "INT4", 11, "start", GRAY)
     s.line([(424, 196), (424, 341), (556, 341)])
     s.box(556, 329, 50, 24, EXT, [L("暫存器", "Register")], 11, 4)
     s.line([(606, 341), (638, 341)])
     s.text(614, 322, L("往右", "Right"), 11, "middle", DATA)
-    s.line([(483, 214), (483, 250)], ALU[0], 1.8, PROD)
-    s.text(476, 236, "16 bits", 11, "end", ALU[0])
+    s.line([(483, 228), (483, 250)], ALU[0], 1.8, PROD)
+    s.text(476, 242, "16 bits", 11, "end", ALU[0])
     s.box(440, 250, 86, 24, ALU, [L("加法", "Add")], 11.5, 4)
     s.line([(618, 22), (618, 262), (526, 262)], ALU[0], 1.8, "8 3")
     s.text(611, 176, L("上方的", "Partial sum"), 11, "end", ALU[0])
@@ -147,15 +149,15 @@ def fig2():
     # 圖例
     x5, y5 = L([12, 128, 274, 354, 512], [12, 232, 452, 12, 232]), L([412] * 5, [424, 424, 424, 444, 444])
     for x, y, c, w, dash, zh, en in zip(x5, y5, (DATA, ALU[0], ALU[0], WEI, GRAY), (2, 1.8, 1.8, 1.8, 1.3), ("", "8 3", PROD, "2 3", "4 3"),
-                                        ("A，由左往右", "部分和，由上往下", "乘積", "weight，由上往下", "控制（swap）"),
-                                        ("A, left to right", "Partial sum, top to bottom", "Product", "Weight, top to bottom", "Control (swap)")):
+                                        ("A，由左往右", "部分和，由上往下", "乘積", "weight，由上往下", "控制訊號"),
+                                        ("A, left to right", "Partial sum, top to bottom", "Product", "Weight, top to bottom", "Control signal")):
         s.line([(x, y), (x + 34, y)], c, w, dash)
         s.text(x + 39, y + 4, L(zh, en), 11.5, "start")
     for i, line in enumerate(L(("SUM_W = 16 + log2(DIM)：DIM = 16 是 20 bits，DIM = 64 是 22 bits。延遲的單位是 cycle，乘法器的 pipeline 沒有畫。",
-                                "weight swap 的訊號跟著資料逐級往右、往下傳到下一個 PE，圖上只畫傳進來的線。"),
+                                "weight swap 的訊號跟著資料逐級往右、往下傳，INT4 跟著 A 逐級往右傳。圖上只畫傳進來的線。"),
                                ("SUM_W = 16 + log2(DIM): 20 bits for DIM = 16, 22 bits for DIM = 64. Delays are in cycles.",
-                                "The multiplier pipeline is not shown. The weight swap signal moves with the data, stage by stage, to the next PE",
-                                "on the right and below; only the incoming line is shown."))):
+                                "The multiplier pipeline is not shown. The weight swap signal moves with the data, stage by stage, to the right",
+                                "and downward; INT4 moves with A, stage by stage, to the right. Only the incoming lines are shown."))):
         s.text(12, L(440, 470) + i * L(18, 17), line, 11.5, "start")
     s.save("fig2_pe_array", L("PE 陣列與單一 PE", "PE array and one PE"))
 

@@ -107,6 +107,16 @@
           "description": "STORE: 0 INT8, 1 INT32"
         },
         {
+          "name": "INT4",
+          "bitRange": [
+            5,
+            5
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "MATMUL: 0 input A and weights are INT8, 1 both are INT4"
+        },
+        {
           "name": "SHIFT",
           "bitRange": [
             12,

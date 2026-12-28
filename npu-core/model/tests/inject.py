@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Arvinsa. Released under the MIT License.
-"""植入模型的錯誤。每一項：(編號, 說明, 必須 FAIL 的案例, [(檔案, 原文, 改成)...])。
+"""植入模型的錯誤。每一項：(編號, 說明, 必須 FAIL 的案例, [(檔案, 原文, 改成)...])。案例有兩個以上時用空白隔開，全部都要 FAIL。
 原文在檔案裡要剛好出現一次，否則報錯。必須 FAIL 的案例在 DIM = 4、16、64 都要 FAIL。
 """
 FUNC, VP = "npu_core_func.h", "npu_core_vp.cpp"
@@ -9,6 +9,8 @@ SPADDR = "  if (c.op != STORE && c.sp_addr + c.rows > g.sp_rows) return BAD_ADDR
 ACCADDR = "  if (c.op != LOAD && c.acc_addr + c.rows > g.acc_rows) return BAD_ADDR;"
 ROWS = "c.rows == 0 || c.rows > max_rows[c.op]"
 REJECT = "  if (error_ != 0) return;\n  if (c.op == MATMUL)"
+LOW, HIGH = "low4(a) * low4(w)", "high4(a) * high4(w)"
+ARRAY = "array_sum(c.int4, &sp_["
 LATE = "{ static uint32_t seen = %s; const uint32_t was = seen; seen = %s; return was; }"
 
 BUGS = [
@@ -24,6 +26,27 @@ BUGS = [
     ("w_swap", "WLOAD = 0 時仍交換兩個 weight 暫存器", "sequence", [(VP, "if (c.wload) std::copy_n(&sp_[c.w_addr * d], d * d, weight_.begin());", "static std::vector<int8_t> other; other.resize(d * d); if (c.wload) std::copy_n(&sp_[c.w_addr * d], d * d, other.begin()); weight_.swap(other);")]),
     ("accum_0", "忽略 ACCUM，都當成覆寫", "sequence", [(FUNC, "(accum ? int64_t{old} : 0)", "(accum ? 0 : 0)")]),
     ("accum_1", "忽略 ACCUM，都當成累加", "sequence", [(FUNC, "(accum ? int64_t{old} : 0)", "(accum ? int64_t{old} : old)")]),
+    # INT4
+    ("int4_swap_a", "A 的高低 4 bits 對調", "int4_hand int4_sign", [(FUNC, LOW + " + " + HIGH, "high4(a) * low4(w) + low4(a) * high4(w)")]),
+    ("int4_swap_w", "weight 的高低 4 bits 對調", "int4_hand int4_sign", [(FUNC, LOW + " + " + HIGH, "low4(a) * high4(w) + high4(a) * low4(w)")]),
+    ("int4_unsigned", "A 與 weight 的低 4 bits 都當成 unsigned", "int4_hand int4_sign", [(FUNC, LOW, "(a & 15) * (w & 15)")]),
+    ("int4_unsigned_a", "只有 A 的低 4 bits 當成 unsigned", "int4_min int4_sign", [(FUNC, LOW, "(a & 15) * low4(w)")]),
+    ("int4_unsigned_w", "只有 weight 的低 4 bits 當成 unsigned", "int4_min int4_sign", [(FUNC, LOW, "low4(a) * (w & 15)")]),
+    ("int4_8bit", "INT4 兩個乘積的和只留 8 bits", "int4_min", [(FUNC, LOW + " + " + HIGH, "static_cast<int8_t>(" + LOW + " + " + HIGH + ")")]),
+    ("int4_off", "忽略 INT4，一律用 INT8", "int4_min int4_sign int4_mix int4_change", [(FUNC, "c.int4 = (cmd_push >> 5) & 1", "c.int4 = false")]),
+    ("int4_wload", "WLOAD = 0 時沿用載入 weight 的那個指令的 INT4", "int4_mix int4_change", [(VP, "  if (c.wload) std::copy_n(", "  static bool int4 = false; if (c.wload) int4 = c.int4;\n  if (c.wload) std::copy_n("), (VP, ARRAY, "array_sum(int4, &sp_[")]),
+    ("int4_load", "LOAD 用到 INT4：只寫入低 4 bits", "int4_ignore", [(VP, "static_cast<int8_t>(input_.front().at(j))", "static_cast<int8_t>(input_.front().at(j) & (c.int4 ? 0xF : 0xFF))")]),
+    ("int4_store8", "STORE 用到 INT4：INT8 輸出飽和到 -8～7", "int4_ignore", [(VP, "static_cast<uint8_t>(requant(row[i], c.shift))", "static_cast<uint8_t>(c.int4 ? std::clamp<int>(requant(row[i], c.shift), -8, 7) : requant(row[i], c.shift))")]),
+    ("int4_store32", "STORE 用到 INT4：INT32 輸出改成 INT8", "int4_ignore", [(VP, "if (c.fmt) {  // INT32", "if (c.fmt && !c.int4) {  // INT32")]),
+    ("int4_read", "CMD_PUSH 的 INT4 有作用，但讀回 0", "apb", [(VP, "case CMD_PUSH: return cmd_push_;", "case CMD_PUSH: return cmd_push_ & ~0x20u;")]),
+    ("int4_acc_sat", "INT4 累加溢位時飽和，INT8 正確", "int4_overflow", [(VP, "acc = accumulate(c.accum, acc, array_sum(c.int4, &sp_[(c.sp_addr + i) * d], weight_.data(), geo_, j));", "const int32_t p = array_sum(c.int4, &sp_[(c.sp_addr + i) * d], weight_.data(), geo_, j); acc = c.int4 ? static_cast<int32_t>(std::clamp<int64_t>((c.accum ? int64_t{acc} : 0) + p, INT32_MIN, INT32_MAX)) : accumulate(c.accum, acc, p);")]),
+    # INT4 = 1 時誤改合法範圍
+    ("int4_rows_load", "INT4 = 1 時 LOAD 的 ROWS 上限變成一半", "int4_limits", [(FUNC, ROWS, "c.rows == 0 || c.rows > max_rows[c.op] / (c.op == LOAD && c.int4 ? 2 : 1)")]),
+    ("int4_rows_store", "INT4 = 1 時 STORE 的 ROWS 上限變成一半", "int4_limits", [(FUNC, ROWS, "c.rows == 0 || c.rows > max_rows[c.op] / (c.op == STORE && c.int4 ? 2 : 1)")]),
+    ("int4_rows_matmul", "INT4 = 1 時 MATMUL 的 ROWS 上限變成兩倍", "int4_limits", [(FUNC, ROWS, "c.rows == 0 || c.rows > max_rows[c.op] * (c.op == MATMUL && c.int4 ? 2 : 1)")]),
+    *((f"int4_w_{k}", f"INT4 = 1 時 weight 的範圍用 {n} 列檢查", "int4_limits", [(FUNC, "c.w_addr + g.dim > g.sp_rows", f"c.w_addr + (c.int4 ? {n} : g.dim) > g.sp_rows")]) for k, n in (("half", "g.dim / 2"), ("double", "2 * g.dim"))),
+    ("int4_sp_double", "INT4 = 1 時 A 的範圍用 2 倍 ROWS 檢查", "int4_limits", [(FUNC, "c.sp_addr + c.rows > g.sp_rows", "c.sp_addr + c.rows * (c.op == MATMUL && c.int4 ? 2 : 1) > g.sp_rows")]),
+    ("int4_no_weight", "INT4 = 1 時不檢查 NO_WEIGHT", "int4_limits", [(FUNC, "!c.wload && !weight_valid", "!c.wload && !c.int4 && !weight_valid")]),
     # 串流
     ("lose_beat", "輸入停住時遺失一拍", "stall", [(VP, "input_.push_back(tdata);", "if (input_.empty()) input_.push_back(tdata);")]),
     ("dup_beat", "輸入停住時重複一拍", "stall", [(VP, "input_.push_back(tdata);", "if (!input_.empty()) input_.push_back(tdata); input_.push_back(tdata);")]),
@@ -74,4 +97,7 @@ RTL_ONLY = [
     ("等待 tready 時 tdata 改變或 tvalid 拉低", "模型沒有等待中的訊號"),
     ("效能：不重疊載入 weight、只多收 1 個、weight 收到才算齊、陣列到 accumulator 太慢、輸出只留 2 筆", "模型沒有 cycle"),
     ("效能：LOAD 優先於讀 A、三種指令不能同時進行", "模型沒有 cycle"),
+    ("沒有 LOAD 時，只接收 1 個 beat 就把 s_axis_tready_o 設成 0", "模型的輸入沒有上限，也沒有 ready 訊號"),
+    ("m_axis_tready_i 變成 0 時，STORE 立刻停止讀 accumulator", "模型沒有輸出緩衝"),
+    ("INT4 沒有跟著 A 逐級傳，陣列內全部的 PE 直接用最新一個 MATMUL 的值", "模型的 MATMUL 不會重疊執行；int4_mix 的向量可以給 RTL 用"),
 ]

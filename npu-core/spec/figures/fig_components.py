@@ -45,7 +45,7 @@ for r in range(4):
         box(359 + c * 46, 254 + r * 37, 39, 30, "PE", size=12)
 
 # 記憶體
-box(25, 434, 365, 92, "Scratchpad memory system", top=True, small="INT8, one read or one write per bank per cycle")
+box(25, 434, 365, 92, "Scratchpad memory system", top=True, small="INT8 or INT4, one read or one write per bank per cycle")
 for i in range(4): box(39 + i * 86, 483, 79, 32, f"Bank {i}", fill=SRAM)
 box(400, 434, 255, 92, "Accumulator memory system", top=True, small="INT32, one read and one write per bank per cycle")
 box(412, 483, 107, 32, "Read-modify-write", size=12)
