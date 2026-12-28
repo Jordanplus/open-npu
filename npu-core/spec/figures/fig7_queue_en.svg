@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg width="170mm" height="148.2mm" viewBox="28 28 827 721" xmlns="http://www.w3.org/2000/svg">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 741.24)">
+<title>Command queue</title>
+<polygon fill="white" stroke="none" points="-36,36 -36,-741.24 847.07,-741.24 847.07,36 -36,36"/>
+<g id="node1" class="node">
+<title>push</title>
+<path fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" d="M260.57,-694.74C260.57,-694.74 98,-694.74 98,-694.74 92,-694.74 86,-688.74 86,-682.74 86,-682.74 86,-662.7 86,-662.7 86,-656.7 92,-650.7 98,-650.7 98,-650.7 260.57,-650.7 260.57,-650.7 266.57,-650.7 272.57,-656.7 272.57,-662.7 272.57,-662.7 272.57,-682.74 272.57,-682.74 272.57,-688.74 266.57,-694.74 260.57,-694.74"/>
+<text xml:space="preserve" text-anchor="middle" x="179.28" y="-666.12" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Write CMD_PUSH</text>
+</g>
+<g id="node2" class="node">
+<title>chk</title>
+<path fill="#deebf7" stroke="#2980b9" stroke-width="1.6" d="M321.69,-595.2C321.69,-595.2 36.87,-595.2 36.87,-595.2 30.87,-595.2 24.87,-589.2 24.87,-583.2 24.87,-583.2 24.87,-542.16 24.87,-542.16 24.87,-536.16 30.87,-530.16 36.87,-530.16 36.87,-530.16 321.69,-530.16 321.69,-530.16 327.69,-530.16 333.69,-536.16 333.69,-542.16 333.69,-542.16 333.69,-583.2 333.69,-583.2 333.69,-589.2 327.69,-595.2 321.69,-595.2"/>
+<text xml:space="preserve" text-anchor="middle" x="179.28" y="-566.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Check ERROR, OP, ROWS,</text>
+<text xml:space="preserve" text-anchor="middle" x="179.28" y="-545.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">addresses, weights loaded, FREE</text>
+</g>
+<g id="edge1" class="edge">
+<title>push&#45;&gt;chk</title>
+<path fill="none" stroke="#2c3e50" stroke-width="1.6" d="M179.28,-650.12C179.28,-637.75 179.28,-621.79 179.28,-606.95"/>
+<polygon fill="#2c3e50" stroke="#2c3e50" stroke-width="1.6" points="182.44,-607.33 179.29,-598.33 176.14,-607.33 182.44,-607.33"/>
+<text xml:space="preserve" text-anchor="middle" x="183.03" y="-612.85" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+</g>
+<g id="node3" class="node">
+<title>rej</title>
+<path fill="#fde2e4" stroke="#c0392b" stroke-width="1.6" d="M168.57,-470.16C168.57,-470.16 12,-470.16 12,-470.16 6,-470.16 0,-464.16 0,-458.16 0,-458.16 0,-417.12 0,-417.12 0,-411.12 6,-405.12 12,-405.12 12,-405.12 168.57,-405.12 168.57,-405.12 174.57,-405.12 180.57,-411.12 180.57,-417.12 180.57,-417.12 180.57,-458.16 180.57,-458.16 180.57,-464.16 174.57,-470.16 168.57,-470.16"/>
+<text xml:space="preserve" text-anchor="middle" x="90.28" y="-441.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Rejected</text>
+<text xml:space="preserve" text-anchor="middle" x="90.28" y="-420.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">FREE unchanged</text>
+</g>
+<g id="edge2" class="edge">
+<title>chk&#45;&gt;rej</title>
+<path fill="none" stroke="#2c3e50" stroke-width="1.6" d="M143,-529.37C134.08,-521.43 127.03,-515.16 127.03,-515.16 127.03,-515.16 118.99,-498.4 110.42,-480.57"/>
+<polygon fill="#2c3e50" stroke="#2c3e50" stroke-width="1.6" points="113.44,-479.58 106.71,-472.83 107.76,-482.31 113.44,-479.58"/>
+<text xml:space="preserve" text-anchor="middle" x="179.16" y="-495.31" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;Any check fails </text>
+</g>
+<g id="node4" class="node">
+<title>wait</title>
+<path fill="#fef9e7" stroke="#7d6608" stroke-width="1.6" d="M391.32,-470.16C391.32,-470.16 221.25,-470.16 221.25,-470.16 215.25,-470.16 209.25,-464.16 209.25,-458.16 209.25,-458.16 209.25,-417.12 209.25,-417.12 209.25,-411.12 215.25,-405.12 221.25,-405.12 221.25,-405.12 391.32,-405.12 391.32,-405.12 397.32,-405.12 403.32,-411.12 403.32,-417.12 403.32,-417.12 403.32,-458.16 403.32,-458.16 403.32,-464.16 397.32,-470.16 391.32,-470.16"/>
+<text xml:space="preserve" text-anchor="middle" x="306.28" y="-441.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Waiting</text>
+<text xml:space="preserve" text-anchor="middle" x="306.28" y="-420.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Occupies one entry</text>
+</g>
+<g id="edge3" class="edge">
+<title>chk&#45;&gt;wait</title>
+<path fill="none" stroke="#2c3e50" stroke-width="1.6" d="M217.48,-529.37C226.87,-521.43 234.28,-515.16 234.28,-515.16 234.28,-515.16 251.25,-497.13 268.7,-478.58"/>
+<polygon fill="#2c3e50" stroke="#2c3e50" stroke-width="1.6" points="270.63,-481.12 274.51,-472.41 266.05,-476.81 270.63,-481.12"/>
+<text xml:space="preserve" text-anchor="middle" x="332.97" y="-502.81" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;Accept</text>
+<text xml:space="preserve" text-anchor="middle" x="332.97" y="-487.81" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;FREE decreases by 1 </text>
+</g>
+<g id="node5" class="node">
+<title>iss</title>
+<path fill="#fff4e6" stroke="#d35400" stroke-width="1.6" d="M391.32,-330.12C391.32,-330.12 221.25,-330.12 221.25,-330.12 215.25,-330.12 209.25,-324.12 209.25,-318.12 209.25,-318.12 209.25,-277.08 209.25,-277.08 209.25,-271.08 215.25,-265.08 221.25,-265.08 221.25,-265.08 391.32,-265.08 391.32,-265.08 397.32,-265.08 403.32,-271.08 403.32,-277.08 403.32,-277.08 403.32,-318.12 403.32,-318.12 403.32,-324.12 397.32,-330.12 391.32,-330.12"/>
+<text xml:space="preserve" text-anchor="middle" x="306.28" y="-301.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Issued</text>
+<text xml:space="preserve" text-anchor="middle" x="306.28" y="-280.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Occupies one entry</text>
+</g>
+<g id="edge4" class="edge">
+<title>wait&#45;&gt;iss</title>
+<path fill="none" stroke="#2c3e50" stroke-width="1.6" d="M306.28,-404.62C306.28,-385.89 306.28,-362 306.28,-341.64"/>
+<polygon fill="#2c3e50" stroke="#2c3e50" stroke-width="1.6" points="309.44,-341.86 306.29,-332.86 303.14,-341.86 309.44,-341.86"/>
+<text xml:space="preserve" text-anchor="middle" x="437.91" y="-377.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;In&#45;order issue: all older commands issued,</text>
+<text xml:space="preserve" text-anchor="middle" x="437.91" y="-362.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;no command to wait for, unit has a free slot</text>
+<text xml:space="preserve" text-anchor="middle" x="437.91" y="-347.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;FREE unchanged </text>
+</g>
+<g id="node6" class="node">
+<title>done</title>
+<path fill="#e2f0d9" stroke="#27ae60" stroke-width="1.6" d="M405.94,-205.08C405.94,-205.08 206.62,-205.08 206.62,-205.08 200.62,-205.08 194.62,-199.08 194.62,-193.08 194.62,-193.08 194.62,-152.04 194.62,-152.04 194.62,-146.04 200.62,-140.04 206.62,-140.04 206.62,-140.04 405.94,-140.04 405.94,-140.04 411.94,-140.04 417.94,-146.04 417.94,-152.04 417.94,-152.04 417.94,-193.08 417.94,-193.08 417.94,-199.08 411.94,-205.08 405.94,-205.08"/>
+<text xml:space="preserve" text-anchor="middle" x="306.28" y="-176.46" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Completed</text>
+<text xml:space="preserve" text-anchor="middle" x="306.28" y="-155.46" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Still occupies one entry</text>
+</g>
+<g id="edge5" class="edge">
+<title>iss&#45;&gt;done</title>
+<path fill="none" stroke="#2c3e50" stroke-width="1.6" d="M306.28,-264.59C306.28,-250.04 306.28,-232.6 306.28,-216.9"/>
+<polygon fill="#2c3e50" stroke="#2c3e50" stroke-width="1.6" points="309.44,-217.25 306.29,-208.25 303.14,-217.25 309.44,-217.25"/>
+<text xml:space="preserve" text-anchor="middle" x="365.16" y="-237.73" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;Complete</text>
+<text xml:space="preserve" text-anchor="middle" x="365.16" y="-222.73" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;FREE unchanged </text>
+</g>
+<g id="node7" class="node">
+<title>free</title>
+<path fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" d="M376.69,-65.04C376.69,-65.04 235.87,-65.04 235.87,-65.04 229.87,-65.04 223.87,-59.04 223.87,-53.04 223.87,-53.04 223.87,-12 223.87,-12 223.87,-6 229.87,0 235.87,0 235.87,0 376.69,0 376.69,0 382.69,0 388.69,-6 388.69,-12 388.69,-12 388.69,-53.04 388.69,-53.04 388.69,-59.04 382.69,-65.04 376.69,-65.04"/>
+<text xml:space="preserve" text-anchor="middle" x="306.28" y="-36.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Released</text>
+<text xml:space="preserve" text-anchor="middle" x="306.28" y="-15.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">One entry freed</text>
+</g>
+<g id="edge6" class="edge">
+<title>done&#45;&gt;free</title>
+<path fill="none" stroke="#2c3e50" stroke-width="1.6" d="M305.07,-139.25C304.77,-131.31 304.53,-125.04 304.53,-125.04 304.53,-125.04 304.53,-80.04 304.53,-80.04 304.53,-80.04 304.58,-78.84 304.66,-76.82"/>
+<polygon fill="#2c3e50" stroke="#2c3e50" stroke-width="1.6" points="307.79,-77.36 304.98,-68.25 301.49,-77.12 307.79,-77.36"/>
+<text xml:space="preserve" text-anchor="middle" x="448.91" y="-112.69" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;&#160;In&#45;order release: all older commands released,</text>
+<text xml:space="preserve" text-anchor="middle" x="448.91" y="-97.69" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;at most one per cycle</text>
+<text xml:space="preserve" text-anchor="middle" x="448.91" y="-82.69" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;FREE increases by 1 </text>
+</g>
+<g id="node8" class="node">
+<title>x0</title>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M787.07,-705.24C787.07,-705.24 471.5,-705.24 471.5,-705.24 465.5,-705.24 459.5,-699.24 459.5,-693.24 459.5,-693.24 459.5,-652.2 459.5,-652.2 459.5,-646.2 465.5,-640.2 471.5,-640.2 471.5,-640.2 787.07,-640.2 787.07,-640.2 793.07,-640.2 799.07,-646.2 799.07,-652.2 799.07,-652.2 799.07,-693.24 799.07,-693.24 799.07,-699.24 793.07,-705.24 787.07,-705.24"/>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-676.62" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Example: FREE = 12 at the beginning</text>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-655.62" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">(time runs from top to bottom)</text>
+</g>
+<g id="node9" class="node">
+<title>x1</title>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M710.19,-595.2C710.19,-595.2 548.38,-595.2 548.38,-595.2 542.38,-595.2 536.38,-589.2 536.38,-583.2 536.38,-583.2 536.38,-542.16 536.38,-542.16 536.38,-536.16 542.38,-530.16 548.38,-530.16 548.38,-530.16 710.19,-530.16 710.19,-530.16 716.19,-530.16 722.19,-536.16 722.19,-542.16 722.19,-542.16 722.19,-583.2 722.19,-583.2 722.19,-589.2 716.19,-595.2 710.19,-595.2"/>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-566.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Accept #1 (LOAD)</text>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-545.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">FREE = 11</text>
+</g>
+<g id="edge7" class="edge">
+<title>x0&#45;&gt;x1</title>
+<path fill="none" stroke="#7f8c8d" stroke-width="1.3" stroke-dasharray="5,2" d="M629.28,-639.6C629.28,-629.24 629.28,-617.59 629.28,-606.59"/>
+<polygon fill="#7f8c8d" stroke="#7f8c8d" stroke-width="1.3" points="632.44,-606.83 629.29,-597.83 626.14,-606.83 632.44,-606.83"/>
+<text xml:space="preserve" text-anchor="middle" x="633.03" y="-612.85" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+</g>
+<g id="node10" class="node">
+<title>x2</title>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M799.07,-470.16C799.07,-470.16 459.5,-470.16 459.5,-470.16 453.5,-470.16 447.5,-464.16 447.5,-458.16 447.5,-458.16 447.5,-417.12 447.5,-417.12 447.5,-411.12 453.5,-405.12 459.5,-405.12 459.5,-405.12 799.07,-405.12 799.07,-405.12 805.07,-405.12 811.07,-411.12 811.07,-417.12 811.07,-417.12 811.07,-458.16 811.07,-458.16 811.07,-464.16 805.07,-470.16 799.07,-470.16"/>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-441.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Accept #2 (MATMUL, independent of #1)</text>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-420.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">FREE = 10</text>
+</g>
+<g id="edge8" class="edge">
+<title>x1&#45;&gt;x2</title>
+<path fill="none" stroke="#7f8c8d" stroke-width="1.3" stroke-dasharray="5,2" d="M629.28,-529.67C629.28,-514.98 629.28,-497.34 629.28,-481.52"/>
+<polygon fill="#7f8c8d" stroke="#7f8c8d" stroke-width="1.3" points="632.44,-481.88 629.29,-472.88 626.14,-481.88 632.44,-481.88"/>
+<text xml:space="preserve" text-anchor="middle" x="633.03" y="-495.31" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+</g>
+<g id="node11" class="node">
+<title>x3</title>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M795.69,-330.12C795.69,-330.12 462.88,-330.12 462.88,-330.12 456.88,-330.12 450.88,-324.12 450.88,-318.12 450.88,-318.12 450.88,-277.08 450.88,-277.08 450.88,-271.08 456.88,-265.08 462.88,-265.08 462.88,-265.08 795.69,-265.08 795.69,-265.08 801.69,-265.08 807.69,-271.08 807.69,-277.08 807.69,-277.08 807.69,-318.12 807.69,-318.12 807.69,-324.12 801.69,-330.12 795.69,-330.12"/>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-301.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">#2 completes first, #1 not yet completed</text>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-280.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">FREE is still 10</text>
+</g>
+<g id="edge9" class="edge">
+<title>x2&#45;&gt;x3</title>
+<path fill="none" stroke="#7f8c8d" stroke-width="1.3" stroke-dasharray="5,2" d="M629.28,-404.62C629.28,-385.81 629.28,-361.78 629.28,-341.36"/>
+<polygon fill="#7f8c8d" stroke="#7f8c8d" stroke-width="1.3" points="632.44,-341.41 629.29,-332.41 626.14,-341.41 632.44,-341.41"/>
+<text xml:space="preserve" text-anchor="middle" x="633.03" y="-362.77" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+</g>
+<g id="node12" class="node">
+<title>x4</title>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M736.82,-205.08C736.82,-205.08 521.75,-205.08 521.75,-205.08 515.75,-205.08 509.75,-199.08 509.75,-193.08 509.75,-193.08 509.75,-152.04 509.75,-152.04 509.75,-146.04 515.75,-140.04 521.75,-140.04 521.75,-140.04 736.82,-140.04 736.82,-140.04 742.82,-140.04 748.82,-146.04 748.82,-152.04 748.82,-152.04 748.82,-193.08 748.82,-193.08 748.82,-199.08 742.82,-205.08 736.82,-205.08"/>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-176.46" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">#1 completes, release #1</text>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-155.46" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">FREE = 11</text>
+</g>
+<g id="edge10" class="edge">
+<title>x3&#45;&gt;x4</title>
+<path fill="none" stroke="#7f8c8d" stroke-width="1.3" stroke-dasharray="5,2" d="M629.28,-264.59C629.28,-249.9 629.28,-232.26 629.28,-216.44"/>
+<polygon fill="#7f8c8d" stroke="#7f8c8d" stroke-width="1.3" points="632.44,-216.8 629.29,-207.8 626.14,-216.8 632.44,-216.8"/>
+<text xml:space="preserve" text-anchor="middle" x="633.03" y="-230.23" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+</g>
+<g id="node13" class="node">
+<title>x5</title>
+<path fill="#ffffff" stroke="#7f8c8d" stroke-width="1.6" d="M748.82,-65.04C748.82,-65.04 509.75,-65.04 509.75,-65.04 503.75,-65.04 497.75,-59.04 497.75,-53.04 497.75,-53.04 497.75,-12 497.75,-12 497.75,-6 503.75,0 509.75,0 509.75,0 748.82,0 748.82,0 754.82,0 760.82,-6 760.82,-12 760.82,-12 760.82,-53.04 760.82,-53.04 760.82,-59.04 754.82,-65.04 748.82,-65.04"/>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-36.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Release #2 in the next cycle</text>
+<text xml:space="preserve" text-anchor="middle" x="629.28" y="-15.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">FREE = 12</text>
+</g>
+<g id="edge11" class="edge">
+<title>x4&#45;&gt;x5</title>
+<path fill="none" stroke="#7f8c8d" stroke-width="1.3" stroke-dasharray="5,2" d="M629.28,-139.54C629.28,-120.73 629.28,-96.7 629.28,-76.28"/>
+<polygon fill="#7f8c8d" stroke="#7f8c8d" stroke-width="1.3" points="632.44,-76.33 629.29,-67.33 626.14,-76.33 632.44,-76.33"/>
+<text xml:space="preserve" text-anchor="middle" x="633.03" y="-97.69" font-family="Arial,Helvetica,sans-serif" font-size="13.00" fill="#222222"> &#160;</text>
+</g>
+</g>
+</svg>

@@ -1,0 +1,95 @@
+{
+ "fig1_top_block": {
+  "title": "Top-level block diagram",
+  "labels": {
+   "apb": "APB\n32 bits",
+   "csr": "Registers, command check\nCMD_SP  CMD_ACC  CMD_PUSH\nSTATUS  ERROR",
+   "queue": "Command queue, 12 entries\nIn-order issue and release,\ndependency check, FREE status",
+   "saxis": "s_axis\n8*DIM\n128/512",
+   "load": "Load\ncontrol",
+   "exec": "Execute control\n(FSM)",
+   "store": "Store\ncontrol",
+   "ibuf": "Input buffer",
+   "sp": "Scratchpad, 4 banks\nSingle-port: read or write",
+   "clk": "clk_i, rst_n_i\nto all blocks\n(reset synchronized first)",
+   "ta": "A: 8*DIM\n128/512",
+   "tw": "Weight: 8*DIM\n128/512",
+   "pe": "DIM×DIM PE array\nInput skew, output align",
+   "tsum": "DIM*SUM_W\n320/1408",
+   "acc": "Accumulator control\nRead, add, write",
+   "twr": "Write: 32*DIM\n512/2048",
+   "trd": "Read: 32*DIM\n512/2048",
+   "bank": "Accumulator, 2 banks\nEach bank: one row read and\none row write per cycle",
+   "t32": "32*DIM\n512/2048",
+   "rq": "Requantization: shift,\nround, saturate\n(DIM lanes)",
+   "t8": "INT8: 8*DIM\n128/512",
+   "ti": "INT32: 8*DIM, 4 beats per row\n128/512",
+   "obuf": "Output buffer",
+   "legend": "Thick solid: data   Thin dashed: control\nLabel line 1: width formula (bits)\nLabel line 2: value for DIM = 16/64",
+   "maxis": "m_axis\n8*DIM\n128/512"
+  }
+ },
+ "fig3_exec_fsm": {
+  "title": "Execute control state machine",
+  "labels": {
+   "rst": "rst_n_i = 0",
+   "idle": "IDLE (reset state)\nNo command to compute",
+   "ww": "WEIGHT_WAIT\nRead weights only, one row per cycle",
+   "comp": "COMPUTE\nRead one row of A per cycle in the first ROWS cycles;\nread the weights of the next command in parallel\n(when its WLOAD = 1)",
+   "defs": "nxt: the next command to compute has been issued to this unit\nw_ok: that command has WLOAD = 0, or reads have been issued\nfor all of its DIM weight rows (the cycle that issues the last row also counts)\nlast: this is the max(ROWS, 4)-th cycle of the current command\nWhen a new command starts (transitions 1, 4, 6),\nthe weights are swapped if its WLOAD = 1",
+   "idle>comp": "  (1) nxt = 1 and w_ok = 1",
+   "idle>ww": "  (2) nxt = 1 and w_ok = 0",
+   "idle>idle": "  (3) nxt = 0",
+   "ww>comp": "  (4) w_ok = 1",
+   "ww>ww": "  (5) w_ok = 0",
+   "comp>ww": "  (7) last = 1, nxt = 1, w_ok = 0",
+   "comp>idle": "  (8) last = 1, nxt = 0",
+   "comp>comp": "    (6) last = 1, nxt = 1, w_ok = 1\n(start the next command)\n(9) last = 0"
+  }
+ },
+ "fig6_requant": {
+  "title": "INT32 to INT8 requantization",
+  "labels": {
+   "x": "x: INT32 (one accumulator element), n = SHIFT",
+   "sh": "Arithmetic right shift\nq = x >>> n",
+   "g": "Half bit\ng = (n ≥ 1) ? x[n−1] : 0",
+   "s": "Lower bits\ns = (n ≥ 2) ? (x[n−2:0] ≠ 0) : 0",
+   "c": "Round increment\nc = g AND (s OR q[0])",
+   "add": "Add, 33 bits\nt = q + c",
+   "sat": "Saturate\ny = min(max(t, −128), 127)",
+   "y": "y: INT8",
+   "ex": "Example: SHIFT = 3\nx = 28: q = 3, g = 1, s = 0, c = 1, t = 4, y = 4\nx = 20: q = 2, g = 1, s = 0, c = 0, t = 2, y = 2\nx = 1020: q = 127, g = 1, s = 0, c = 1, t = 128, y = 127\n\nThick solid: multi-bit values\nThin dashed: bits that decide the increment, and increment c",
+   "x>sh": "  32 bits",
+   "sh>c": "  q[0]",
+   "g>c": "  g",
+   "s>c": "  s",
+   "sh>add": "  q: 32 bits",
+   "c>add": "  c: 1 bit",
+   "add>sat": "  t: 33 bits",
+   "sat>y": "  8 bits"
+  }
+ },
+ "fig7_queue": {
+  "title": "Command queue",
+  "labels": {
+   "push": "Write CMD_PUSH",
+   "chk": "Check ERROR, OP, ROWS,\naddresses, weights loaded, FREE",
+   "rej": "Rejected\nFREE unchanged",
+   "wait": "Waiting\nOccupies one entry",
+   "iss": "Issued\nOccupies one entry",
+   "done": "Completed\nStill occupies one entry",
+   "free": "Released\nOne entry freed",
+   "x0": "Example: FREE = 12 at the beginning\n(time runs from top to bottom)",
+   "x1": "Accept #1 (LOAD)\nFREE = 11",
+   "x2": "Accept #2 (MATMUL, independent of #1)\nFREE = 10",
+   "x3": "#2 completes first, #1 not yet completed\nFREE is still 10",
+   "x4": "#1 completes, release #1\nFREE = 11",
+   "x5": "Release #2 in the next cycle\nFREE = 12",
+   "chk>rej": "  Any check fails",
+   "chk>wait": "  Accept\n  FREE decreases by 1",
+   "wait>iss": "  In-order issue: all older commands issued,\n  no command to wait for, unit has a free slot\n  FREE unchanged",
+   "iss>done": "  Complete\n  FREE unchanged",
+   "done>free": "  In-order release: all older commands released,\n  at most one per cycle\n  FREE increases by 1"
+  }
+ }
+}

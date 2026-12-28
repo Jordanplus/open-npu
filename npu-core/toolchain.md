@@ -7,7 +7,7 @@
 | SystemC（Homebrew） | 3.0.2 | 模型 | 已使用 |
 | Apple clang | 21.0.0 | 編譯模型 | 已使用 |
 | llvm-profdata、llvm-cov（Apple 開發工具，用 `xcrun` 執行） | 21.0.0 | 模型的分支覆蓋率 | 已使用 |
-| Python | 3.15.2 | `spec/make_pdf.py`、`model/tests/run_tests.py`，只用標準函式庫 | 已使用 |
+| Python | 3.15.2 | `spec/make_pdf.py`、`spec/check_lang.py`、`model/tests/run_tests.py`，只用標準函式庫 | 已使用 |
 | Python 加 numpy | 3.13.12、numpy 2.5.5 | `model/tests/cases.py` 產生測試向量。用環境變數 `NPU_PYTHON` 指定 | 已使用 |
 | CMake | 4.2.3 | 目前用不到，模型由 `model/build.sh` 直接編譯 | 已安裝，沒有使用 |
 | Verilator | 5.054 | 流程比對 RTL 與模型；取 Gemmini RTL 的輸出 | 已安裝，這個目錄還沒有使用 |

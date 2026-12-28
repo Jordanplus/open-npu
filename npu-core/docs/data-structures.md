@@ -19,10 +19,12 @@ arch-explore/ 的量測與結論 ─► 介面與架構草案 ─┬─► spec/
 
 | 檔案 | 寫 | 讀 | 內容 | 狀態 |
 |---|---|---|---|---|
-| `spec/npu_core_spec.md` | 人工 | 轉 PDF 的腳本、比對程式 | 規格書原稿。每個數字附出處，或標明是設計選擇 | 已產生 |
-| `spec/make_pdf.py` | 人工 | — | 由原稿與圖產生 PDF，再用 PDF 的文字層核對；`--check` 只核對，不寫檔 | 已產生 |
-| `spec/figures/*.svg` | `figures/make_figures.py`、`figures/fig_components.py` | 轉 PDF 的腳本 | 規格書的 8 張圖，不直接修改。其中 4 張由同目錄的 `*.json` 產生 | 已產生 |
-| `spec/npu_core_spec.pdf` | 轉 PDF 的腳本 | RTL 產生流程 | 只由原稿與圖產生，不直接修改；原稿或圖改動後要重跑 `make_pdf.py` | 已產生 |
+| `spec/npu_core_spec.md` | 人工 | 轉 PDF 的腳本、比對程式 | 規格書原稿，中文，是依據。每個數字附出處，或標明是設計選擇 | 已產生 |
+| `spec/npu_core_spec_en.md` | 人工翻譯 | 轉 PDF 的腳本、`spec/check_lang.py` | 規格書的英文版。兩版不同時以中文版為準；中文版改動時要一起改，寫法的限制見 §7 | 已產生 |
+| `spec/make_pdf.py` | 人工 | — | 由兩種語言的原稿與圖產生 PDF，再用 PDF 的文字層核對；`--check` 只核對，不寫檔；`--lang zh` 或 `--lang en` 只做一種語言。每次都會執行 `check_lang.py` | 已產生 |
+| `spec/check_lang.py` | 人工 | — | 比對兩份原稿的內容是否相同，不寫檔；`--selftest` 另外植入錯誤，確認抓得到。比對的項目見 §7 | 已產生 |
+| `spec/figures/*.svg` | `figures/make_figures.py`、`figures/fig_components.py` | 轉 PDF 的腳本 | 規格書的 8 張圖，不直接修改。`fig_components.svg` 兩種語言共用，其餘 7 張各有中文版與英文版（檔名加 `_en`）。其中 4 張由同目錄的 `fig*.json` 產生，英文標籤在 `labels_en.json` | 已產生 |
+| `spec/npu_core_spec.pdf`、`spec/npu_core_spec_en.pdf` | 轉 PDF 的腳本 | RTL 產生流程讀中文版；英文版給人看 | 只由原稿與圖產生，不直接修改；原稿或圖改動後要重跑 `make_pdf.py` | 已產生 |
 | `model/*.h`、`model/*.cpp` | 人工 | 流程、測試 | SystemC 模型，不含 cycle 的概念。只有一個 `sc_module`；不放型別名含 `state` 的 enum，狀態機只寫在規格書 | 已產生 |
 | `model/ir.json` | 人工 | 流程、比對程式 | IP 的基本資料、暫存器與欄位；名稱、位置、reset 值與規格書相同。不放時脈、reset、port，那些以規格書為準。欄位見 §5 | 已產生 |
 | `model/ports.json` | 人工 | 比對程式 | port 的名稱、方向、寬度（可以是 `DIM` 的算式）。流程不讀。欄位見 §6 | 已產生 |
@@ -97,3 +99,24 @@ RTL 產生流程會讀，所以欄位名稱照流程的規定（camelCase），2
 | `ports[].width` | 整數或字串 | bits。隨陣列大小改變時寫 `DIM` 的算式字串，例如 `"8*DIM"`；只用整數、`DIM`、`+ - *` 與括號 |
 
 比對時把 `DIM` 代成 4、16、64，和規格書的 port 表逐一比。`DIM` 的預設值取自模型標頭檔的建構子，那一行註解最後的 `[最小,最大]` 要等於合法值的最小與最大，合法值用實際建立模型確認：4、16、64 可以，其他值要報錯而且訊息含 `DIM`。
+
+## 7. 規格書的中文版與英文版
+
+`npu_core_spec.md` 是依據，`npu_core_spec_en.md` 是翻譯。兩份原稿的區塊（標題、段落、列表、表格、圖、換頁）一一對應，英文版只在開頭多一段說明。`spec/check_lang.py` 逐一比對：
+
+| 檢查項 | 規則 |
+|---|---|
+| 結構 | 章節編號、區塊種類、段落行數、列表項數、表格的列數與欄數、粗體數目相同 |
+| 記號 | code span、數字、hex、識別字、運算符號、章節與表圖的引用，內容與先後都相同。固定的例外：`WLOAD = 1 的 MATMUL` 對 `MATMUL with WLOAD = 1`；`需要等這個 STORE 的 MATMUL` 對 `MATMUL that has to wait for this STORE`；「運算單元」和「MATMUL 單元」是同一個，英文一律寫 MATMUL unit |
+| 公式 | 含運算符號的片段連空白都相同；公式裡的中文照程式內的 `FORMULA` 表換成英文 |
+| 編號 | `**tr1**` 這類有編號的要求相同 |
+| 數量 | 阿拉伯數字不可以改寫成文字。「兩」對 two 或 both，「三」對 three，「四」對 four；「最多一個」這類用法要有 one、single、once、only、each、every 或 per |
+| 用語 | 「必須」對 shall，「不可以」對 shall not，次數相同；「建議」對 should 或 recommend；「說明：」對 NOTE。rst1 原文沒有寫「必須」，但那一段說它是要求，所以用 shall。原文只寫「要」的地方用 need，不用 shall；不用 must |
+| 用詞 | 程式內的 `TERMS` 表列出的中文詞，英文要有對應的詞 |
+| 次數 | 否定（not、no、cannot、ignored 等）、or、before、after、high、low、greater、less、need，每一格、每一項或每一行出現的次數和中文相同。兩種語言各算哪些寫法，寫在程式內的 `COUNTS` 表；英文換了寫法而 FAIL 時，先確認意思沒變，再改這張表 |
+| 引用 | 圖檔存在；文件內引用的章、節、表、圖都存在 |
+| 中文 | 英文版與它的圖沒有中文字和全形標點 |
+
+中英對照的標題，英文部分要逐字相同，中文部分只比記號。英文版不用冠詞 A，避免和矩陣 A 混淆。`TERMS` 與 `COUNTS` 沒有列的詞翻錯時，這個檢查抓不到，要由人看；例如誰等誰對調，只抓得到有列的句子。
+
+圖：`fig_components.svg` 沒有中文，兩版共用；其他的英文圖是中文版的檔名加 `_en`。

@@ -1,0 +1,315 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg width="170mm" height="135.8mm" viewBox="28 28 1178 941" xmlns="http://www.w3.org/2000/svg">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(36 961.36)">
+<title>Top-level block diagram</title>
+<polygon fill="white" stroke="none" points="-36,36 -36,-961.36 1198.19,-961.36 1198.19,36 -36,36"/>
+<g id="node1" class="node">
+<title>apb</title>
+<polygon fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" points="92.82,-914.86 0,-914.86 0,-849.82 92.82,-849.82 92.82,-914.86"/>
+<text xml:space="preserve" text-anchor="middle" x="46.41" y="-886.24" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">APB</text>
+<text xml:space="preserve" text-anchor="middle" x="46.41" y="-865.24" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">32 bits</text>
+</g>
+<g id="node2" class="node">
+<title>csr</title>
+<polygon fill="#deebf7" stroke="#2980b9" stroke-width="1.6" points="444.95,-925.36 121.88,-925.36 121.88,-839.32 444.95,-839.32 444.95,-925.36"/>
+<text xml:space="preserve" text-anchor="middle" x="283.41" y="-896.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Registers, command check</text>
+<text xml:space="preserve" text-anchor="middle" x="283.41" y="-875.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">CMD_SP &#160;CMD_ACC &#160;CMD_PUSH</text>
+<text xml:space="preserve" text-anchor="middle" x="283.41" y="-854.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">STATUS &#160;ERROR</text>
+</g>
+<g id="edge1" class="edge">
+<title>apb&#45;&gt;csr</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M93.52,-893C93.52,-893 110.55,-893 110.55,-893"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="110.55,-896.15 119.55,-893 110.55,-889.85 110.55,-896.15"/>
+</g>
+<g id="edge2" class="edge">
+<title>csr&#45;&gt;apb</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M121.4,-871C121.4,-871 104.34,-871 104.34,-871"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="104.34,-867.85 95.34,-871 104.34,-874.15 104.34,-867.85"/>
+</g>
+<g id="node3" class="node">
+<title>queue</title>
+<polygon fill="#deebf7" stroke="#2980b9" stroke-width="1.6" points="773.32,-925.36 473.5,-925.36 473.5,-839.32 773.32,-839.32 773.32,-925.36"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-896.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Command queue, 12 entries</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-875.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">In&#45;order issue and release,</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-854.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">dependency check, FREE status</text>
+</g>
+<g id="edge3" class="edge">
+<title>csr&#45;&gt;queue</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M445.44,-897C445.44,-897 461.91,-897 461.91,-897"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="461.91,-900.15 470.91,-897 461.91,-893.85 461.91,-900.15"/>
+</g>
+<g id="edge4" class="edge">
+<title>queue&#45;&gt;csr</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M472.8,-868C472.8,-868 456.47,-868 456.47,-868"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="456.47,-864.85 447.47,-868 456.47,-871.15 456.47,-864.85"/>
+</g>
+<g id="node4" class="node">
+<title>saxis</title>
+<polygon fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" points="675.45,-807.32 571.38,-807.32 571.38,-721.28 675.45,-721.28 675.45,-807.32"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-778.7" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">s_axis</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-757.7" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">8*DIM</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-736.7" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">128/512</text>
+</g>
+<g id="node5" class="node">
+<title>load</title>
+<polygon fill="#deebf7" stroke="#2980b9" stroke-width="1.6" points="811.2,-796.82 717.63,-796.82 717.63,-731.78 811.2,-731.78 811.2,-796.82"/>
+<text xml:space="preserve" text-anchor="middle" x="764.41" y="-768.2" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Load</text>
+<text xml:space="preserve" text-anchor="middle" x="764.41" y="-747.2" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">control</text>
+</g>
+<g id="edge5" class="edge">
+<title>queue&#45;&gt;load</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M759.4,-838.72C759.4,-838.72 759.4,-808.37 759.4,-808.37"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="762.55,-808.37 759.4,-799.37 756.25,-808.37 762.55,-808.37"/>
+</g>
+<g id="node6" class="node">
+<title>exec</title>
+<polygon fill="#deebf7" stroke="#2980b9" stroke-width="1.6" points="1028.07,-796.82 864.75,-796.82 864.75,-731.78 1028.07,-731.78 1028.07,-796.82"/>
+<text xml:space="preserve" text-anchor="middle" x="946.41" y="-768.2" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Execute control</text>
+<text xml:space="preserve" text-anchor="middle" x="946.41" y="-747.2" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">(FSM)</text>
+</g>
+<g id="edge6" class="edge">
+<title>queue&#45;&gt;exec</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M731.55,-838.71C731.55,-827.24 731.55,-818 731.55,-818 731.55,-818 946.41,-818 946.41,-818 946.41,-818 946.41,-808.36 946.41,-808.36"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="949.56,-808.36 946.41,-799.36 943.26,-808.36 949.56,-808.36"/>
+</g>
+<g id="node7" class="node">
+<title>store</title>
+<polygon fill="#deebf7" stroke="#2980b9" stroke-width="1.6" points="1162.2,-796.82 1068.62,-796.82 1068.62,-731.78 1162.2,-731.78 1162.2,-796.82"/>
+<text xml:space="preserve" text-anchor="middle" x="1115.41" y="-768.2" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Store</text>
+<text xml:space="preserve" text-anchor="middle" x="1115.41" y="-747.2" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">control</text>
+</g>
+<g id="edge7" class="edge">
+<title>queue&#45;&gt;store</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M745.47,-838.78C745.47,-832.99 745.47,-829 745.47,-829 745.47,-829 1115.41,-829 1115.41,-829 1115.41,-829 1115.41,-808.38 1115.41,-808.38"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="1118.56,-808.38 1115.41,-799.38 1112.26,-808.38 1118.56,-808.38"/>
+</g>
+<g id="node8" class="node">
+<title>ibuf</title>
+<polygon fill="#e2f0d9" stroke="#27ae60" stroke-width="1.6" points="688.57,-678.78 558.25,-678.78 558.25,-634.74 688.57,-634.74 688.57,-678.78"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-650.16" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Input buffer</text>
+</g>
+<g id="edge8" class="edge">
+<title>saxis&#45;&gt;ibuf</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M640.76,-720.56C640.76,-720.56 640.76,-692.47 640.76,-692.47"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="643.91,-692.47 640.76,-683.47 637.61,-692.47 643.91,-692.47"/>
+</g>
+<g id="node9" class="node">
+<title>sp</title>
+<polygon fill="#fef9e7" stroke="#7d6608" stroke-width="1.6" points="953.07,-689.28 717.75,-689.28 717.75,-624.24 953.07,-624.24 953.07,-689.28"/>
+<text xml:space="preserve" text-anchor="middle" x="835.41" y="-660.66" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Scratchpad, 4 banks</text>
+<text xml:space="preserve" text-anchor="middle" x="835.41" y="-639.66" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Single&#45;port: read or write</text>
+</g>
+<g id="edge27" class="edge">
+<title>load&#45;&gt;sp</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M764.47,-731.16C764.47,-731.16 764.47,-700.95 764.47,-700.95"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="767.62,-700.95 764.47,-691.95 761.32,-700.95 767.62,-700.95"/>
+</g>
+<g id="edge28" class="edge">
+<title>exec&#45;&gt;sp</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M923.63,-731.16C923.63,-731.16 923.63,-700.95 923.63,-700.95"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="926.78,-700.95 923.63,-691.95 920.48,-700.95 926.78,-700.95"/>
+</g>
+<g id="node13" class="node">
+<title>pe</title>
+<polygon fill="#fff4e6" stroke="#d35400" stroke-width="1.6" points="319.95,-495.2 92.88,-495.2 92.88,-430.16 319.95,-430.16 319.95,-495.2"/>
+<text xml:space="preserve" text-anchor="middle" x="206.41" y="-466.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">DIM×DIM PE array</text>
+<text xml:space="preserve" text-anchor="middle" x="206.41" y="-445.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Input skew, output align</text>
+</g>
+<g id="edge29" class="edge">
+<title>exec&#45;&gt;pe</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M894.19,-731.18C894.19,-717.6 894.19,-705 894.19,-705 894.19,-705 171.39,-705 171.39,-705 171.39,-705 171.39,-506.83 171.39,-506.83"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="174.54,-506.83 171.39,-497.83 168.24,-506.83 174.54,-506.83"/>
+</g>
+<g id="node15" class="node">
+<title>acc</title>
+<polygon fill="#fff4e6" stroke="#d35400" stroke-width="1.6" points="722.32,-495.2 524.5,-495.2 524.5,-430.16 722.32,-430.16 722.32,-495.2"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-466.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Accumulator control</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-445.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Read, add, write</text>
+</g>
+<g id="edge30" class="edge">
+<title>exec&#45;&gt;acc</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M990.57,-731.19C990.57,-652.92 990.57,-463 990.57,-463 990.57,-463 733.74,-463 733.74,-463"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="733.74,-459.85 724.74,-463 733.74,-466.15 733.74,-459.85"/>
+</g>
+<g id="node18" class="node">
+<title>bank</title>
+<polygon fill="#fef9e7" stroke="#7d6608" stroke-width="1.6" points="759.82,-301.12 487,-301.12 487,-215.08 759.82,-215.08 759.82,-301.12"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-272.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Accumulator, 2 banks</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-251.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Each bank: one row read and</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-230.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">one row write per cycle</text>
+</g>
+<g id="edge31" class="edge">
+<title>store&#45;&gt;bank</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M1091.69,-731.05C1091.69,-627.38 1091.69,-317 1091.69,-317 1091.69,-317 749.46,-317 749.46,-317 749.46,-317 749.46,-312.8 749.46,-312.8"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="752.61,-312.8 749.46,-303.8 746.31,-312.8 752.61,-312.8"/>
+</g>
+<g id="node20" class="node">
+<title>rq</title>
+<polygon fill="#fff4e6" stroke="#d35400" stroke-width="1.6" points="1137.82,-301.12 931,-301.12 931,-215.08 1137.82,-215.08 1137.82,-301.12"/>
+<text xml:space="preserve" text-anchor="middle" x="1034.41" y="-272.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Requantization: shift,</text>
+<text xml:space="preserve" text-anchor="middle" x="1034.41" y="-251.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">round, saturate</text>
+<text xml:space="preserve" text-anchor="middle" x="1034.41" y="-230.5" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">(DIM lanes)</text>
+</g>
+<g id="edge32" class="edge">
+<title>store&#45;&gt;rq</title>
+<path fill="none" stroke="#444444" stroke-width="1.3" stroke-dasharray="5,2" d="M1114.76,-731.09C1114.76,-731.09 1114.76,-312.57 1114.76,-312.57"/>
+<polygon fill="#444444" stroke="#444444" stroke-width="1.3" points="1117.91,-312.57 1114.76,-303.57 1111.61,-312.57 1117.91,-312.57"/>
+</g>
+<g id="edge9" class="edge">
+<title>ibuf&#45;&gt;sp</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M689.33,-657C689.33,-657 704.02,-657 704.02,-657"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="704.02,-660.15 713.02,-657 704.02,-653.85 704.02,-660.15"/>
+</g>
+<g id="node12" class="node">
+<title>tw</title>
+<polygon fill="#ffffff" stroke="#1f618d" stroke-width="0.8" points="700.95,-592.24 545.88,-592.24 545.88,-527.2 700.95,-527.2 700.95,-592.24"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-563.62" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Weight: 8*DIM</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-542.62" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">128/512</text>
+</g>
+<g id="node11" class="node">
+<title>ta</title>
+<polygon fill="#ffffff" stroke="#1f618d" stroke-width="0.8" points="867.57,-592.24 755.25,-592.24 755.25,-527.2 867.57,-527.2 867.57,-592.24"/>
+<text xml:space="preserve" text-anchor="middle" x="811.41" y="-563.62" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">A: 8*DIM</text>
+<text xml:space="preserve" text-anchor="middle" x="811.41" y="-542.62" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">128/512</text>
+</g>
+<g id="edge10" class="edge">
+<title>sp&#45;&gt;ta</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M811.41,-623.64C811.41,-613.53 811.41,-602.44 811.41,-592.37"/>
+</g>
+<g id="edge12" class="edge">
+<title>sp&#45;&gt;tw</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M717.04,-629C703.69,-629 694.76,-629 694.76,-629 694.76,-629 694.76,-610.3 694.76,-592.33"/>
+</g>
+<g id="node10" class="node">
+<title>clk</title>
+<polygon fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" points="1038.45,-925.36 802.38,-925.36 802.38,-839.32 1038.45,-839.32 1038.45,-925.36"/>
+<text xml:space="preserve" text-anchor="middle" x="920.41" y="-896.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">clk_i, rst_n_i</text>
+<text xml:space="preserve" text-anchor="middle" x="920.41" y="-875.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">to all blocks</text>
+<text xml:space="preserve" text-anchor="middle" x="920.41" y="-854.74" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">(reset synchronized first)</text>
+</g>
+<g id="edge11" class="edge">
+<title>ta&#45;&gt;pe</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M811.41,-526.95C811.41,-518.14 811.41,-511 811.41,-511 811.41,-511 270.43,-511 270.43,-511 270.43,-511 270.43,-508.91 270.43,-508.91"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="273.58,-508.91 270.43,-499.91 267.28,-508.91 273.58,-508.91"/>
+</g>
+<g id="edge13" class="edge">
+<title>tw&#45;&gt;pe</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M545.8,-560C428.84,-560 220.91,-560 220.91,-560 220.91,-560 220.91,-508.84 220.91,-508.84"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="224.06,-508.84 220.91,-499.84 217.76,-508.84 224.06,-508.84"/>
+</g>
+<g id="node14" class="node">
+<title>tsum</title>
+<polygon fill="#ffffff" stroke="#1f618d" stroke-width="0.8" points="495.82,-495.2 349,-495.2 349,-430.16 495.82,-430.16 495.82,-495.2"/>
+<text xml:space="preserve" text-anchor="middle" x="422.41" y="-466.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">DIM*SUM_W</text>
+<text xml:space="preserve" text-anchor="middle" x="422.41" y="-445.58" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">320/1408</text>
+</g>
+<g id="edge14" class="edge">
+<title>pe&#45;&gt;tsum</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M320.73,-463C330.25,-463 339.69,-463 348.78,-463"/>
+</g>
+<g id="edge15" class="edge">
+<title>tsum&#45;&gt;acc</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M496.11,-463C496.11,-463 511.02,-463 511.02,-463"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="511.02,-466.15 520.02,-463 511.02,-459.85 511.02,-466.15"/>
+</g>
+<g id="node16" class="node">
+<title>twr</title>
+<polygon fill="#ffffff" stroke="#1f618d" stroke-width="0.8" points="880.07,-398.16 728.75,-398.16 728.75,-333.12 880.07,-333.12 880.07,-398.16"/>
+<text xml:space="preserve" text-anchor="middle" x="804.41" y="-369.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Write: 32*DIM</text>
+<text xml:space="preserve" text-anchor="middle" x="804.41" y="-348.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">512/2048</text>
+</g>
+<g id="edge16" class="edge">
+<title>acc&#45;&gt;twr</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M710.88,-429.41C710.88,-401.44 710.88,-366 710.88,-366 710.88,-366 718.08,-366 728.47,-366"/>
+</g>
+<g id="node17" class="node">
+<title>trd</title>
+<polygon fill="#ffffff" stroke="#1f618d" stroke-width="0.8" points="699.45,-398.16 547.38,-398.16 547.38,-333.12 699.45,-333.12 699.45,-398.16"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-369.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Read: 32*DIM</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-348.54" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">512/2048</text>
+</g>
+<g id="edge17" class="edge">
+<title>twr&#45;&gt;bank</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M739.11,-332.79C739.11,-332.79 739.11,-314.78 739.11,-314.78"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="742.26,-314.78 739.11,-305.78 735.96,-314.78 742.26,-314.78"/>
+</g>
+<g id="edge19" class="edge">
+<title>trd&#45;&gt;acc</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M648.75,-398.49C648.75,-398.49 648.75,-416.6 648.75,-416.6"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="645.61,-416.6 648.76,-425.6 651.91,-416.6 645.61,-416.6"/>
+</g>
+<g id="edge18" class="edge">
+<title>bank&#45;&gt;trd</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M598.07,-301.84C598.07,-312.19 598.07,-323.06 598.07,-332.83"/>
+</g>
+<g id="node19" class="node">
+<title>t32</title>
+<polygon fill="#ffffff" stroke="#1f618d" stroke-width="0.8" points="902.32,-290.62 788.5,-290.62 788.5,-225.58 902.32,-225.58 902.32,-290.62"/>
+<text xml:space="preserve" text-anchor="middle" x="845.41" y="-262" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">32*DIM</text>
+<text xml:space="preserve" text-anchor="middle" x="845.41" y="-241" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">512/2048</text>
+</g>
+<g id="edge20" class="edge">
+<title>bank&#45;&gt;t32</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M760.53,-258C770.14,-258 779.47,-258 788.21,-258"/>
+</g>
+<g id="node21" class="node">
+<title>t8</title>
+<polygon fill="#ffffff" stroke="#1f618d" stroke-width="0.8" points="693.07,-183.08 553.75,-183.08 553.75,-118.04 693.07,-118.04 693.07,-183.08"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-154.46" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">INT8: 8*DIM</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-133.46" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">128/512</text>
+</g>
+<g id="node22" class="node">
+<title>ti</title>
+<polygon fill="#ffffff" stroke="#1f618d" stroke-width="0.8" points="524.7,-183.08 242.13,-183.08 242.13,-118.04 524.7,-118.04 524.7,-183.08"/>
+<text xml:space="preserve" text-anchor="middle" x="383.41" y="-154.46" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">INT32: 8*DIM, 4 beats per row</text>
+<text xml:space="preserve" text-anchor="middle" x="383.41" y="-133.46" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">128/512</text>
+</g>
+<g id="edge24" class="edge">
+<title>bank&#45;&gt;ti</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M505.85,-214.36C505.85,-204.01 505.85,-193.14 505.85,-183.37"/>
+</g>
+<g id="edge21" class="edge">
+<title>t32&#45;&gt;rq</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M902.63,-258C902.63,-258 917.6,-258 917.6,-258"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="917.6,-261.15 926.6,-258 917.6,-254.85 917.6,-261.15"/>
+</g>
+<g id="edge22" class="edge">
+<title>rq&#45;&gt;t8</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M990.6,-214.54C990.6,-184.89 990.6,-151 990.6,-151 990.6,-151 799.88,-151 693.34,-151"/>
+</g>
+<g id="node23" class="node">
+<title>obuf</title>
+<polygon fill="#e2f0d9" stroke="#27ae60" stroke-width="1.6" points="542.7,-65.04 398.12,-65.04 398.12,-21 542.7,-21 542.7,-65.04"/>
+<text xml:space="preserve" text-anchor="middle" x="470.41" y="-36.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Output buffer</text>
+</g>
+<g id="edge23" class="edge">
+<title>t8&#45;&gt;obuf</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M562.56,-117.91C562.56,-88.55 562.56,-50 562.56,-50 562.56,-50 556.4,-50 556.4,-50"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="556.4,-46.85 547.4,-50 556.4,-53.15 556.4,-46.85"/>
+</g>
+<g id="node25" class="node">
+<title>maxis</title>
+<polygon fill="#f2f4f4" stroke="#2c3e50" stroke-width="1.6" points="675.45,-86.04 571.38,-86.04 571.38,0 675.45,0 675.45,-86.04"/>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-57.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">m_axis</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-36.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">8*DIM</text>
+<text xml:space="preserve" text-anchor="middle" x="623.41" y="-15.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">128/512</text>
+</g>
+<g id="edge25" class="edge">
+<title>ti&#45;&gt;obuf</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M461.41,-117.71C461.41,-117.71 461.41,-78.73 461.41,-78.73"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="464.56,-78.73 461.41,-69.73 458.26,-78.73 464.56,-78.73"/>
+</g>
+<g id="edge26" class="edge">
+<title>obuf&#45;&gt;maxis</title>
+<path fill="none" stroke="#1f618d" stroke-width="2.6" d="M543.33,-36C543.33,-36 557.77,-36 557.77,-36"/>
+<polygon fill="#1f618d" stroke="#1f618d" stroke-width="2.6" points="557.77,-39.15 566.77,-36 557.77,-32.85 557.77,-39.15"/>
+</g>
+<g id="node24" class="node">
+<title>legend</title>
+<path fill="none" stroke="none" stroke-width="1.6" d="M1038.2,-86.04C1038.2,-86.04 716.63,-86.04 716.63,-86.04 710.63,-86.04 704.63,-80.04 704.63,-74.04 704.63,-74.04 704.63,-12 704.63,-12 704.63,-6 710.63,0 716.63,0 716.63,0 1038.2,0 1038.2,0 1044.2,0 1050.2,-6 1050.2,-12 1050.2,-12 1050.2,-74.04 1050.2,-74.04 1050.2,-80.04 1044.2,-86.04 1038.2,-86.04"/>
+<text xml:space="preserve" text-anchor="middle" x="877.41" y="-57.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Thick solid: data &#160;&#160;Thin dashed: control</text>
+<text xml:space="preserve" text-anchor="middle" x="877.41" y="-36.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Label line 1: width formula (bits)</text>
+<text xml:space="preserve" text-anchor="middle" x="877.41" y="-15.42" font-family="Arial,Helvetica,sans-serif" font-size="18.00" fill="#111111">Label line 2: value for DIM = 16/64</text>
+</g>
+</g>
+</svg>

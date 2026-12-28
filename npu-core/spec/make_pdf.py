@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""npu_core_spec.md 轉成 npu_core_spec.pdf，再用 PDF 的文字層核對。
+"""規格書的 Markdown 原稿轉成 PDF，再用 PDF 的文字層核對。中文版 npu_core_spec.md 是依據，英文版 npu_core_spec_en.md 是翻譯。
 
 用法（只需要 Python 標準函式庫、Google Chrome、poppler 的 pdftotext）：
-    python3 make_pdf.py           產生 PDF 並核對
-    python3 make_pdf.py --check   不寫檔：重新產生一次，和現有的 PDF 逐 byte 比，再核對文字
+    python3 make_pdf.py              產生兩種語言的 PDF 並核對
+    python3 make_pdf.py --check      不寫檔：重新產生一次，和現有的 PDF 逐 byte 比，再核對文字
+    python3 make_pdf.py --lang en    只做一種語言（zh 或 en），可以和 --check 一起用
+每次都會另外執行 check_lang.py，核對兩份原稿的內容相同。
 原稿或 figures/ 的圖有改動時要重新產生。
 
 同一台機器、同一版 Chrome 重跑，PDF 逐 byte 相同：Chrome 只有 CreationDate 與 ModDate 每次不同，
 這裡改成固定值。換 Chrome 版本或字型時，Producer、字型子集與排版的 bytes 會不同，文字要相同。
 """
-import html, os, re, shutil, subprocess, sys, tempfile, zlib
+import argparse, html, os, re, shutil, subprocess, sys, tempfile, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MD, PDF = HERE / "npu_core_spec.md", HERE / "npu_core_spec.pdf"
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 REQ = re.compile(r"\*\*[a-z]+\d+[a-z]?\*\* ")          # 單獨成段的要求，例如 **tr1**
 # 中文字型要符合兩點，否則文字層會錯（check() 會抓到）：是 TrueType（CFF 會變成 Type 3，少掉空白）；
@@ -36,10 +37,16 @@ img { width: 100%; max-height: 215mm; object-fit: contain; }
 """.replace("FONT", FONT).replace("BOLD", "Arial, BoldTC, " + FONT)
 
 
-def inline(s):
+# 英文版只多這兩條：英文的句子長，第一欄超過 30 個字的格子要能換行；「WLOAD = 1」「DIM = 16: 32」這類式子不在中間換行
+CSS_EN = "td.wrap { white-space: normal !important; } .eq { white-space: nowrap; }\n"
+LANG = {"zh": ("npu_core_spec", "zh-Hant", "目錄", CSS), "en": ("npu_core_spec_en", "en", "Contents", CSS + CSS_EN)}          # 檔名、HTML 的語言、目錄的標題、CSS
+
+
+def inline(s, lang="zh"):
     out = []
     for i, part in enumerate(re.split(r"`([^`]*)`", s)):
         part = html.escape(part, quote=False)
+        if lang == "en" and not i % 2: part = re.sub(r"\(?\b\w+ = −?\w+\b(?:: \d+\b)?\)?", r'<span class="eq">\g<0></span>', part)
         out.append("<code>" + part.replace("/", "/<wbr>") + "</code>" if i % 2 else re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", part))
     return "".join(out)
 
@@ -63,31 +70,33 @@ def parse(text):
     return blocks
 
 
-def to_html(blocks):
-    toc = "".join(f'<li><a href="#s{i}">{inline(b[1])}</a></li>' for i, (k, b) in enumerate(blocks) if k == "h" and b[0] == 2)
+def to_html(blocks, lang):
+    _, code, contents, css = LANG[lang]
+    toc = "".join(f'<li><a href="#s{i}">{inline(b[1], lang)}</a></li>' for i, (k, b) in enumerate(blocks) if k == "h" and b[0] == 2)
     out, first = [], True
     for i, (kind, b) in enumerate(blocks):
         if kind == "h":
-            if b[0] == 2 and first: out.append(f'<p class="cap">目錄</p><ul style="list-style:none;padding-left:0">{toc}</ul>'); first = False
-            out.append(f'<h{b[0]} id="s{i}">{inline(b[1])}</h{b[0]}>')
+            if b[0] == 2 and first: out.append(f'<p class="cap">{contents}</p><ul style="list-style:none;padding-left:0">{toc}</ul>'); first = False
+            out.append(f'<h{b[0]} id="s{i}">{inline(b[1], lang)}</h{b[0]}>')
         elif kind == "p":
             cls = "cap" if re.match(r"Table [\dA-Z]+-\d+\. ", b[0]) else "req" if REQ.match(b[0]) else ""
-            out.append(f'<p class="{cls}">' + "<br>".join(map(inline, b)) + "</p>")
+            out.append(f'<p class="{cls}">' + "<br>".join(inline(x, lang) for x in b) + "</p>")
         elif kind == "page": out.append('<div class="page"></div>')
-        elif kind == "img": out.append(f'<p class="cap">{inline(b[0])}</p><img src="{Path(b[1]).name}">')
+        elif kind == "img": out.append(f'<p class="cap">{inline(b[0], lang)}</p><img src="{Path(b[1]).name}">')
         elif kind == "table":
-            row = lambda r, t: "<tr>" + "".join(f"<{t}>{inline(c)}</{t}>" for c in r) + "</tr>"
+            wrap = lambda t, i, c: ' class="wrap"' if lang == "en" and t == "td" and i == 0 and len(c) > 30 else ""
+            row = lambda r, t: "<tr>" + "".join(f"<{t}{wrap(t, i, c)}>{inline(c, lang)}</{t}>" for i, c in enumerate(r)) + "</tr>"
             out.append("<table>" + row(b[0], "th") + "".join(row(r, "td") for r in b[1:]) + "</table>")
-        else: out.append(f"<{kind}>" + "".join(f"<li>{inline(x)}</li>" for x in b) + f"</{kind}>")
+        else: out.append(f"<{kind}>" + "".join(f"<li>{inline(x, lang)}</li>" for x in b) + f"</{kind}>")
     title = next(b[1] for k, b in blocks if k == "h")
-    return f'<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><title>{title}</title><style>{CSS}</style><body>' + "\n".join(out)
+    return f'<!DOCTYPE html><html lang="{code}"><meta charset="utf-8"><title>{title}</title><style>{css}</style><body>' + "\n".join(out)
 
 
-def build(blocks):
+def build(blocks, lang):
     """回傳 PDF 的 bytes。機器很忙時 Chrome 可能寫完檔案才以非 0 結束，所以看檔案有沒有產生，內容由 check() 核對。"""
     with tempfile.TemporaryDirectory() as d:
         src, out = Path(d, "spec.html"), Path(d, "spec.pdf")
-        src.write_text(to_html(blocks), "utf-8")
+        src.write_text(to_html(blocks, lang), "utf-8")
         for name in [b[1] for k, b in blocks if k == "img"]:       # 圖的字型換成和內文相同；全形的 ～ 在這個字型和別的符號共用字形
             Path(d, Path(name).name).write_text(re.sub(r'font-family="[^"]*"', f'font-family="{FONT}"', (HERE / name).read_text("utf-8")).replace("～", "~"), "utf-8")
         run = subprocess.run([CHROME, "--headless", "--disable-gpu", f"--user-data-dir={d}/profile", "--no-first-run", "--no-pdf-header-footer",
@@ -98,14 +107,14 @@ def build(blocks):
     return data
 
 
-def check(blocks, fresh):
+def check(blocks, fresh, lang, pdf):
     """每一塊原稿的文字去掉空白之後，都要連續出現在 PDF 的文字層；表格要完整落在同一頁。"""
     res = []
     say = lambda ok, name, why="": (res.append(ok), print("PASS" if ok else "FAIL", name, why))
     squash = lambda s: re.sub(r"\s+", "", s)
     plain = lambda s: squash(re.sub(r"\*\*(.+?)\*\*|`([^`]*)`", lambda m: m[1] or m[2] or "", re.sub(r"`([^`]*)`", r"\1", s)))
-    say(fresh == PDF.read_bytes(), "現有的 PDF 和重新產生的逐 byte 相同")
-    pages = subprocess.run(["pdftotext", "-raw", "-enc", "UTF-8", PDF, "-"], check=True, capture_output=True).stdout.decode().split("\f")[:-1]
+    say(fresh == pdf.read_bytes(), "現有的 PDF 和重新產生的逐 byte 相同")
+    pages = subprocess.run(["pdftotext", "-raw", "-enc", "UTF-8", pdf, "-"], check=True, capture_output=True).stdout.decode().split("\f")[:-1]
     bad = [i for i, p in enumerate(pages, 1) if p.split("\n")[0].strip() != str(i)]
     say(not bad, f"每一頁印的頁碼等於 PDF 頁碼，共 {len(pages)} 頁", bad or "")
     text = [p.partition("\n")[2] for p in pages]; body = [squash(p) for p in text]; full = "".join(body)      # raw 順序的第一行是頁碼
@@ -119,12 +128,12 @@ def check(blocks, fresh):
     reqs = [line(" ".join(b)) for k, b in blocks if k == "p" and REQ.match(b[0])]
     bad = [x[:40] for x in reqs if not any(x in line(p) for p in text)]
     say(reqs and not bad, f"{len(reqs)} 條有編號的時間要求，連空白都相同，而且在同一頁", bad or "")
-    raw = PDF.read_bytes(); used = set()          # 字型對照表（ToUnicode）裡的字；pdftotext 會用另外的標記蓋過，有些讀 PDF 的程式不會
+    raw = pdf.read_bytes(); used = set()          # 字型對照表（ToUnicode）裡的字；pdftotext 會用另外的標記蓋過，有些讀 PDF 的程式不會
     for m in re.finditer(rb"stream\r?\n(.*?)endstream", raw, re.S):
         try: c = zlib.decompress(m[1])
         except zlib.error: continue
         for lo, hi, dst in re.findall(rb"^<(\w+)> (?:<(\w+)> )?<(\w{4})>$", c.split(b"endcodespacerange")[-1], re.M): used |= {chr(int(dst, 16) + i) for i in range(int(hi or lo, 16) - int(lo, 16) + 1)}
-    bad = used - set(to_html(blocks) + "".join((HERE / b[1]).read_text("utf-8") for k, b in blocks if k == "img") + "•~\0")
+    bad = used - set(to_html(blocks, lang) + "".join((HERE / b[1]).read_text("utf-8") for k, b in blocks if k == "img") + "•~\0")
     say(used and not bad, f"字型對照表的 {len(used)} 個字都是原稿用到的字", sorted(bad) or "")
     heads = sum(k == "h" for k, _ in blocks)
     count = len(re.findall(rb"/Title", raw)) - 1
@@ -134,11 +143,15 @@ def check(blocks, fresh):
 
 
 def main():
-    blocks = parse(MD.read_text("utf-8"))
-    fresh = build(blocks)
-    if "--check" not in sys.argv: PDF.write_bytes(fresh)
-    if not shutil.which("pdftotext"): print("NOT RUN（找不到 pdftotext）\n合計：核對沒有執行"); return 1
-    ok, n, bad = check(blocks, fresh)
+    ap = argparse.ArgumentParser(); ap.add_argument("--check", action="store_true"); ap.add_argument("--lang", choices=LANG); args = ap.parse_args()
+    sys.dont_write_bytecode = True; import check_lang
+    ok, n, bad = True, 0, 0
+    for lang in [args.lang] if args.lang else LANG:
+        name = LANG[lang][0]; pdf = HERE / f"{name}.pdf"; blocks = parse((HERE / f"{name}.md").read_text("utf-8")); fresh = build(blocks, lang)
+        if not args.check: pdf.write_bytes(fresh)
+        if not shutil.which("pdftotext"): print("NOT RUN（找不到 pdftotext）\n合計：核對沒有執行"); return 1
+        print(f"== {name}.pdf"); one, k, f = check(blocks, fresh, lang, pdf); ok &= one; n += k; bad += f
+    print("== 兩份原稿"); one, k, f = check_lang.check(); ok &= one; n += k; bad += f
     print(f"合計 {n} 項，FAIL {bad} 項")
     return 0 if ok else 1
 
