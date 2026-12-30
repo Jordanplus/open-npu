@@ -13,7 +13,7 @@
 
 | 做 | 先不做 |
 |---|---|
-| D×D 的陣列，A 與 weight 都是 INT8，或都是 INT4，weight 固定在陣列內；D 是參數，先驗 16，再放大到 64 | DMA、HBM 介面 |
+| D×D 的陣列，A 與 weight 都是 INT8、都是 INT4，或 A 是 INT8 而 weight 是 INT4（1.4 版），weight 固定在陣列內；D 是參數，先驗 16，再放大到 64 | DMA、HBM 介面 |
 | scratchpad：每個 bank 一個 cycle 只能讀或寫（單 port，D24） | 多個陣列的整合、共用匯流排 |
 | INT32 accumulator，含縮放、捨入、飽和到 INT8 | 卷積專用的位址產生器 |
 | 12 筆的指令佇列（D19） | softmax、normalization、浮點數 |
@@ -64,9 +64,20 @@ npu-core/
 | 決定 | 誰決定 | 內容與設計理由 |
 |---|---|---|
 | 第一版就支援 INT4 | 使用者決定 | `CMD_PUSH` 新增 bit 5 `INT4`，每個 MATMUL 自己選 A 與 weight 都是 INT8 或都是 INT4。一個 byte 放兩個元素，一個 PE 每個 cycle 做兩次 INT4 乘加，所以乘加次數是 INT8 的兩倍；port、記憶體、相依性、狀態機與第 14 章的上限都不變 |
-| 不支援 INT4 與 INT8 混用、INT4 輸出、unsigned INT4 | 使用者同意建議 | 都可以由軟體處理，做法在規格書 1.2 節 |
+| 不支援 ~~INT4 與 INT8 混用、~~INT4 輸出、unsigned INT4（混用由第 7 節改判） | 使用者同意建議 | 都可以由軟體處理，做法在規格書 1.2 節 |
 | 「scratchpad 接受命令」指 SRAM 取樣命令的上升緣 | 使用者同意建議 | 規格書第 13 章與 14.1 節用這個時間計算 start。寫清楚之後，設計者與驗證者用同一個時間點 |
 | `exec_state` 在 `IDLE` 不讀 weight，到 `WEIGHT_WAIT` 才開始讀 | 使用者同意建議 | 和 Table 13-1 的狀態動作一致。多 1 cycle，仍在 tr2a 的上限內；`COMPUTE` 期間預先載入下一個指令的 weight 不受影響 |
 | accumulator 的「接受命令」也用同一個定義；SRAM 前面有命令暫存器時，狀態機的四個訊號可以一起提早，檢查時再對齊 | 使用者同意建議 | 沒有寫清楚的話，設計與 testbench 量到的時間可能差 1 cycle |
 
 影響：中英文規格書、SystemC 模型、描述檔與測試都已改成 1.3 版。
+
+## 7. 規格書 1.4 版的決定（2026-12-30）
+
+| 決定 | 誰決定 | 內容與設計理由 |
+|---|---|---|
+| 加上 INT8 的 A 乘 INT4 的 weight（W4 模式），改判第 6 節的「不支援 INT4 與 INT8 混用」 | 使用者決定 | 終端的 LLM 常把 weight 壓成 INT4、activation 留在 INT8，weight 的讀取量約減半。`CMD_PUSH` 新增 bit 6 `W4` 與 bit 7 `WHI`。W4 = 0 時，除了 bit 7 可以寫入與讀回，其他和 1.3 版相同 |
+| 1.4 版每個 PE 每個 cycle 做一次乘加 | 使用者決定「兩種都定義」，先做這一種 | A 的 port、記憶體、相依性、狀態機與第 14 章的上限都不變。好處只有 weight 的儲存量與讀取量；乘加次數和 INT8 相同 |
+| 每個 PE 每個 cycle 做兩次的版本，列為終端探討線（P7）的題目 | 使用者決定 | 一個 cycle 要兩個 INT8 的 A，A 的讀取寬度要加倍，記憶體與第 14 章都要重新定義。用時間模型比較過再決定要不要做。**先保留 `CMD_PUSH` 的 bit 13 給它**：規格書 1.4 版裡這個 bit 仍是一般的 reserved |
+| 一個 byte 放相隔 `DIM` 列的兩個元素，由 `WHI` 選一半 | 設計選擇 | A 不必重排；載入一次 weight tile 可以接著算兩塊 A。和 INT4 模式的排列（第 2k 與 2k+1 列）不同，兩種模式不能共用同一份打包好的 weight |
+
+影響：中英文規格書、SystemC 模型、描述檔與測試都已改成 1.4 版；還沒有 RTL。

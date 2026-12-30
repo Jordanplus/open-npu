@@ -86,7 +86,7 @@ void npu_core_vp::matmul(const Command& c) {
   for (unsigned i = 0; i < c.rows; ++i)
     for (unsigned j = 0; j < d; ++j) {
       int32_t& acc = acc_[(c.acc_addr + i) * d + j];
-      acc = accumulate(c.accum, acc, array_sum(c.int4, &sp_[(c.sp_addr + i) * d], weight_.data(), geo_, j));
+      acc = accumulate(c.accum, acc, array_sum(c, &sp_[(c.sp_addr + i) * d], weight_.data(), geo_, j));
     }
 }
 

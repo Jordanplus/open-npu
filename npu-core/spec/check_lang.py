@@ -60,7 +60,8 @@ ORDER = [
     ("由 scratchpad 的第 W_ADDR 列起讀 `DIM` 列", "讀 `DIM` 列，W_ADDR"),                             # DIM rows starting at scratchpad row W_ADDR
     ("放 B 的第 2k 與第 2k+1 列", "放第 2k 與第 2k+1 列，B"),                                           # holds rows 2k and 2k+1 of B
     ("B 的 2 × DIM 列 × `DIM` 欄", "2 × DIM 列 × `DIM` 欄，B"),                                       # 2 × DIM rows × DIM columns of B
-    ("一個 MATMUL 的 `INT4` 不可以影響", "`INT4`，一個 MATMUL，不可以影響"),                          # the INT4 value of one MATMUL shall not affect
+    ("放 B 的第 k 與第 DIM+k 列", "放第 k 與第 DIM+k 列，B"),                                           # holds rows k and DIM+k of B
+    ("只有 MATMUL 的 `CMD_PUSH` 要把 `W4` 設成 1", "`W4` 設成 1，`CMD_PUSH`，MATMUL"),                # the same for W4
     ("只有 MATMUL 的 `CMD_PUSH` 要把 `INT4` 設成 1", "`INT4` 設成 1，`CMD_PUSH`，MATMUL"),            # INT4 has to be set to 1 only in the CMD_PUSH write of a MATMUL
     ("放 B 的第 k 列", "放第 k 列，B"),                                                               # holds row k of B
     ("在 INT8 的列是 bits [8j+7:8j]，在 INT32 的列是 bits [32j+31:32j]", "[8j+7:8j]，INT8，[32j+31:32j]，INT32"),          # in bits [8j+7:8j] of an INT8 row
@@ -68,7 +69,7 @@ ORDER = [
     ("tr2a 與 tr2b 的 max( ) 只剩 E(n) 那一項", "E(n)，tr2a 與 tr2b"),                                # only the E(n) term of the max( ) in tr2a and tr2b remains
     ("m 的 A 之中", "A，m"),                                                                          # the rows of A for m
     ("11.1 節的索引 k", "索引 k，11.1 節"),                                                           # the index k in Section 11.1
-    ("`CMD_SP`、`CMD_ACC`、`CMD_PUSH` 的 10 個欄位", "10 個欄位，`CMD_SP`、`CMD_ACC`、`CMD_PUSH`"),   # all 10 fields of CMD_SP, CMD_ACC, and CMD_PUSH
+    ("`CMD_SP`、`CMD_ACC`、`CMD_PUSH` 的 12 個欄位", "12 個欄位，`CMD_SP`、`CMD_ACC`、`CMD_PUSH`"),   # all 12 fields of CMD_SP, CMD_ACC, and CMD_PUSH
     ("`ERROR` 的 5 個欄位", "5 個欄位，`ERROR`"),                                                     # all 5 fields of ERROR
     ("Gemmini（UC Berkeley 的開源 systolic array 產生器）RTL", "RTL，Gemmini（UC Berkeley）"),        # the RTL of Gemmini (... from UC Berkeley)
     ("依 14.1 節算出 E 與上限", "算出 E 與上限，14.1 節"),                                            # calculates E and the limits as defined in Section 14.1

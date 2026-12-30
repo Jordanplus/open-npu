@@ -12,7 +12,7 @@ LOAD, MATMUL, STORE = 1, 2, 3
 CMD_SP, CMD_ACC, CMD_PUSH, STATUS, ERROR = 0x0, 0x4, 0x8, 0xC, 0x10
 ERRORS = ["BAD_OP", "BAD_ROWS", "BAD_ADDR", "NO_WEIGHT", "QUEUE_FULL"]
 QDEPTH = 12
-PUSH_BITS = 0xFFFF1F3F                       # CMD_PUSH 有定義的 bits
+PUSH_BITS = 0xFFFF1FFF                       # CMD_PUSH 有定義的 bits
 
 
 def wrap(v, bits):
@@ -39,7 +39,13 @@ def pack4(x):
     x = np.pad(x, ((0, 0), (0, x.shape[1] % 2))) % 16; b = x[:, 0::2] + 16 * x[:, 1::2]; return b - 256 * (b > 127)
 
 
-def push_word(c): return c["op"] | c.get("wload", 0) << 2 | c.get("accum", 0) << 3 | c.get("fmt", 0) << 4 | c.get("int4", 0) << 5 | c.get("shift", 0) << 8 | c["rows"] << 16
+def pack_w4(B, D):
+    """W4 模式的 weight tile：B 每 2 × DIM 列一塊，不滿時補 0。這一塊的第 k 列放低 4 bits，第 DIM + k 列放高 4 bits。回傳 (DIM × 塊數) 列。"""
+    B = np.asarray(B, np.int64); assert B.min() >= -8 and B.max() <= 7
+    B = np.pad(B, ((0, -len(B) % (2 * D)), (0, 0))) % 16; t = B.reshape(-1, 2, D, B.shape[1]); b = (t[:, 0] + 16 * t[:, 1]).reshape(-1, B.shape[1]); return b - 256 * (b > 127)
+
+
+def push_word(c): return c["op"] | c.get("wload", 0) << 2 | c.get("accum", 0) << 3 | c.get("fmt", 0) << 4 | c.get("int4", 0) << 5 | c.get("w4", 0) << 6 | c.get("whi", 0) << 7 | c.get("shift", 0) << 8 | c["rows"] << 16
 
 
 class Ref:
@@ -74,7 +80,7 @@ class Ref:
 
     def push(s):
         p, D, B = s.reg[CMD_PUSH], s.D, s.bins
-        c = dict(op=p & 3, wload=p >> 2 & 1, accum=p >> 3 & 1, fmt=p >> 4 & 1, int4=p >> 5 & 1, shift=p >> 8 & 31, rows=p >> 16, sp=s.reg[CMD_SP] & 0xFFFF, w=s.reg[CMD_SP] >> 16, acc=s.reg[CMD_ACC])
+        c = dict(op=p & 3, wload=p >> 2 & 1, accum=p >> 3 & 1, fmt=p >> 4 & 1, int4=p >> 5 & 1, w4=p >> 6 & 1, whi=p >> 7 & 1, shift=p >> 8 & 31, rows=p >> 16, sp=s.reg[CMD_SP] & 0xFFFF, w=s.reg[CMD_SP] >> 16, acc=s.reg[CMD_ACC])
         op, r = c["op"], c["rows"]; limit = {0: 1 << 16, LOAD: s.SP, MATMUL: D, STORE: s.ACC}[op]
         over = {k: v for k, on, v in (("SP", op in (LOAD, MATMUL), c["sp"] + r - s.SP), ("W", op == MATMUL and c["wload"], c["w"] + D - s.SP), ("ACC", op in (MATMUL, STORE), c["acc"] + r - s.ACC)) if on}      # 超出幾列
         cond = [op == 0, not 1 <= r <= limit, any(v > 0 for v in over.values()), op == MATMUL and not c["wload"] and not s.has_w, s.free == 0]
@@ -106,6 +112,10 @@ class Ref:
                     if kn == ko and lap > 0: B["seq/ACC_ADDR 部分重疊"] += 1
         if op != MATMUL and c["int4"]: B[f"int4/{op} 的 INT4 = 1"] += 1
         if op == MATMUL and s.old and s.old[-1]["op"] == MATMUL and s.old[-1]["int4"] != c["int4"]: B[f"int4/緊接著的 MATMUL 換成 INT4 = {c['int4']}，WLOAD = {c['wload']}"] += 1
+        if op != MATMUL and (c["w4"] or c["whi"]): B[f"w4/{op} 的 W4、WHI 不是 0"] += 1
+        if op == MATMUL and c["w4"] and c["int4"]: B["w4/W4 = 1 時 INT4 = 1"] += 1
+        if op == MATMUL and c["whi"] and not c["w4"]: B[f"w4/W4 = 0 時 WHI = 1，{mode(c)}"] += 1
+        if op == MATMUL and s.old and s.old[-1]["op"] == MATMUL and mode(s.old[-1]) != mode(c) and "W4" in mode(c) + mode(s.old[-1]): B[f"w4/{mode(s.old[-1])} 之後緊接著 {mode(c)}，WLOAD = {c['wload']}"] += 1
         s.old.append(c)
         if op == MATMUL:
             s.has_w = True; s.nw = 0 if c["wload"] else s.nw + 1
@@ -141,18 +151,24 @@ class Ref:
             s.w = s.sp[c["w"]:c["w"] + D].copy()
         assert s.sp_ok[c["sp"]:c["sp"] + r].all(), "A 用了沒寫過的列"
         a = slice(c["acc"], c["acc"] + r); A, W = s.sp[c["sp"]:c["sp"] + r], s.w
-        if c["int4"]:                                                        # 先展開成 K = 2 × DIM 的整數矩陣，再做一般的矩陣乘法
+        if c["w4"]:                                                          # 先取出 weight 的一半，再做一般的矩陣乘法
+            W = unpack4(W, 0)[c["whi"]::2]
+            for i in (-1, 1):
+                for j in (-1, 1): B[f"w4/{'低高'[c['whi']]} 4 bits，A {'負 正'[i + 1]}、weight {'負 正'[j + 1]}"] += int((np.sign(A) == i).sum(0) @ (np.sign(W) == j).sum(1))
+        elif c["int4"]:                                                      # 先展開成 K = 2 × DIM 的整數矩陣，再做一般的矩陣乘法
             for k, x in (("A", A), ("weight", W.T)):
                 x = np.sign(unpack4(x, 1)); lo, hi = x[:, 0::2], x[:, 1::2]
                 for i in (-1, 1):
                     for j in (-1, 1): B[f"int4/{k} 低{'負 正'[i + 1]}高{'負 正'[j + 1]}"] += int(((lo == i) & (hi == j)).sum())
             A, W = unpack4(A, 1), unpack4(W, 0)
         p = A @ W
-        if c["int4"] and (p == D << 7).any(): B["int4/陣列總和最大"] += 1
+        if c["w4"]:
+            for x, y in (("最大", 1024), ("最小", -1016)): B[f"w4/陣列總和{x}"] += int((p == D * y).any())
+        if not c["w4"] and c["int4"] and (p == D << 7).any(): B["int4/陣列總和最大"] += 1
         if (p == D << 14).any(): B["num/陣列總和最大"] += 1
         assert (wrap(p, s.SUM_W) == p).all()
         if c["accum"]: assert s.acc_ok[a].all(), "累加到沒寫過的列"; p = p + s.acc[a]
-        x = wrap(p, 32); kind = "int4" if c["int4"] else "num"; B[kind + "/INT32 正向溢位"] += int((x < p).any()); B[kind + "/INT32 負向溢位"] += int((x > p).any())
+        x = wrap(p, 32); kind = "w4" if c["w4"] else "int4" if c["int4"] else "num"; B[kind + "/INT32 正向溢位"] += int((x < p).any()); B[kind + "/INT32 負向溢位"] += int((x > p).any())
         s.acc[a] = x; s.acc_ok[a] = True
 
     def note(s, x, n):
@@ -176,6 +192,9 @@ class Ref:
 WAIT = {("LOAD", "A"), ("LOAD", "weight"), ("A", "LOAD"), ("weight", "LOAD"), ("MATMUL", "MATMUL"), ("MATMUL", "STORE"), ("STORE", "MATMUL")}
 
 
+def mode(c): return f"W4 {'低高'[c['whi']]}" if c["w4"] else "INT4" if c["int4"] else "INT8"
+
+
 def required(D):
     """每一種 DIM 至少要走到一次的情況。沒走到就是測試不完整。"""
     want = [f"rows/2/{r}" for r in {1, 3, 4, D - 1, D}] + [f"rows/{o}/{k}" for o in (1, 2, 3) for k in ("0", "超出 1")] + ["rows/1/最大", "rows/3/最大"]
@@ -187,12 +206,18 @@ def required(D):
     pairs = [(0, 1), (0, 4), (1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)]
     want += ["err/" + e for e in ERRORS + [f"{ERRORS[a]} 先於 {ERRORS[b]}" for a, b in pairs] + ["清除", "寫到別的 bit", "出錯後送的不收"] + [f"{e} 拒絕 LOAD，已收 2 拍" for e in ("BAD_ROWS", "BAD_ADDR", "QUEUE_FULL")]]
     want += ["apb/" + x for x in ("讀不存在", "讀沒對齊", "寫不存在", "寫沒對齊", "寫 STATUS", "pstrb，位址存在", "pstrb，位址不存在")] + ["reset/執行中/1", "reset/執行中/3", "reset/等待中/2"]
-    return want + required_int4() + ["int4/" + x for x in ("陣列總和最大", "INT32 正向溢位", "INT32 負向溢位")]
+    return want + required_int4() + ["int4/" + x for x in ("陣列總和最大", "INT32 正向溢位", "INT32 負向溢位")] + required_w4() + ["w4/" + x for x in ("陣列總和最大", "陣列總和最小", "INT32 正向溢位", "INT32 負向溢位")]
 
 
 def required_int4():
     """INT4 的亂數指令也要走到的情況。"""
     return [f"int4/{k} 低{a}高{b}" for k in ("A", "weight") for a in "負正" for b in "負正"] + [f"int4/緊接著的 MATMUL 換成 INT4 = {m}，WLOAD = {w}" for m in (0, 1) for w in (0, 1)] + [f"int4/{op} 的 INT4 = 1" for op in (LOAD, STORE)]
+
+
+def required_w4():
+    """W4 的亂數指令也要走到的情況。"""
+    modes = ("INT8", "INT4", "W4 低", "W4 高")
+    return [f"w4/{h} 4 bits，A {a}、weight {b}" for h in "低高" for a in "負正" for b in "負正"] + [f"w4/{a} 之後緊接著 {b}，WLOAD = {w}" for a in modes for b in modes if a != b and "W4" in a + b for w in (0, 1)] + [f"w4/{op} 的 W4、WHI 不是 0" for op in (LOAD, STORE)] + ["w4/W4 = 1 時 INT4 = 1", "w4/W4 = 0 時 WHI = 1，INT8", "w4/W4 = 0 時 WHI = 1，INT4"]
 
 
 class Vector:

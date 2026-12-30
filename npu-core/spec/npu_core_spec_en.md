@@ -7,9 +7,9 @@ This version is a translation. If the two versions differ, the Chinese version `
 | Item | Description |
 |---|---|
 | IP | `npu_core`; the top-level module is `npu_core_top` |
-| Version | 1.3, 2026-12-28 |
-| Changes | 1.2 to 1.3: added to MATMUL an INT4 mode, in which A and the weights are both signed INT4, selected by the new `CMD_PUSH` bit 5, `INT4` (Sections 6.4, 8.4, 9.1, and 11.1); with INT4 = 0, the behavior is the same as in version 1.2. In Section 1.2, added 3 unsupported features. Added worked example four (Section 11.7), INT4 tiling and packing (Section 17.5), and test cases and injected bugs in Chapter 16. Clarified two interpretations: a request is accepted at the rising edge at which the SRAM samples that request (Chapter 10); `exec_state` does not read weights in `IDLE` (Chapter 13). Also defined how timing is aligned when there is a request register in front of the SRAM (Chapter 13). 1.1 to 1.2: added rst3 (Section 5.2), 4 test cases, and 2 injected bugs. 1.0 to 1.1: revised wording; corrected ord4; defined which content is a requirement (Section 1.3); clarified four boundary cases and added cases that were previously not stated; all other hardware behavior is unchanged |
-| Function | Integer matrix multiplication C = A × B with INT8 or INT4 inputs, INT32 accumulation, and INT8 or INT32 output |
+| Version | 1.4, 2026-12-30 |
+| Changes | 1.3 to 1.4: added to MATMUL a W4 mode, in which A is signed INT8 and the weights are signed INT4, selected by the new `CMD_PUSH` bit 6, `W4`, and bit 7, `WHI` (Sections 6.4, 8.4, 9.1, and 11.1); with W4 = 0, except that bit 7 can be written and read back, the behavior is the same as in version 1.3. In Section 1.2, rewrote the restriction on mixed types. Added worked example five (Section 11.8), W4 tiling and packing (Section 17.6), and test cases and injected bugs in Chapter 16. 1.2 to 1.3: added to MATMUL an INT4 mode, in which A and the weights are both signed INT4, selected by the new `CMD_PUSH` bit 5, `INT4` (Sections 6.4, 8.4, 9.1, and 11.1); with INT4 = 0, the behavior is the same as in version 1.2. In Section 1.2, added 3 unsupported features. Added worked example four (Section 11.7), INT4 tiling and packing (Section 17.5), and test cases and injected bugs in Chapter 16. Clarified two interpretations: a request is accepted at the rising edge at which the SRAM samples that request (Chapter 10); `exec_state` does not read weights in `IDLE` (Chapter 13). Also defined how timing is aligned when there is a request register in front of the SRAM (Chapter 13). 1.1 to 1.2: added rst3 (Section 5.2), 4 test cases, and 2 injected bugs. 1.0 to 1.1: revised wording; corrected ord4; defined which content is a requirement (Section 1.3); clarified four boundary cases and added cases that were previously not stated; all other hardware behavior is unchanged |
+| Function | Integer matrix multiplication C = A × B, where A and B are INT8 or INT4, with INT32 accumulation, and INT8 or INT32 output |
 | Parameter | `DIM`, array dimension (number of rows and columns): 4, 16, 64; default 16 |
 | Interfaces | APB4 (configuration and commands); AXI-Stream, one input and one output |
 
@@ -17,8 +17,8 @@ This version is a translation. If the two versions differ, the Chinese version `
 
 ### 1.1 Features
 
-- Computes C(M×N) = A(M×K) × B(K×N). A and B are both signed INT8 or both signed INT4, selected by each `MATMUL` command. Accumulation uses signed INT32.
-- B is the weight matrix. Matrix multiplication is computed by a `DIM` × `DIM` PE array, which is a weight-stationary systolic array: the weights are first preloaded and held in the PEs, and the rows of A are then streamed into the array one by one. Each processing element (PE) performs multiply-accumulate (MAC) operations: one INT8 operation or two INT4 operations per cycle.
+- Computes C(M×N) = A(M×K) × B(K×N). A and B are both signed INT8 or both signed INT4, or A is signed INT8 and B is signed INT4, selected by each `MATMUL` command. Accumulation uses signed INT32.
+- B is the weight matrix. Matrix multiplication is computed by a `DIM` × `DIM` PE array, which is a weight-stationary systolic array: the weights are first preloaded and held in the PEs, and the rows of A are then streamed into the array one by one. Each processing element (PE) performs multiply-accumulate (MAC) operations: one INT8 operation, two INT4 operations, or one INT8 by INT4 operation per cycle.
 - Software submits commands over APB. Data enters and leaves through two stream interfaces. There are only three commands: `LOAD`, `MATMUL`, and `STORE`.
 - There are two internal memories: the scratchpad holds A and the weights, and the accumulator holds INT32 results.
 - The command queue has 12 entries. Execution of the three command types can overlap.
@@ -35,9 +35,9 @@ This version is a translation. If the two versions differ, the Chinese version `
 | Interrupt | Software polls the `FREE` field of `STATUS` |
 | Masking when the output has fewer than `DIM` columns (`tkeep`) | Software sets the unused weight columns to 0 and discards the corresponding output columns after reception |
 | Width conversion | When the data source is wider than one beat, external logic splits the data into beats |
-| INT4 weights with INT8 inputs, or the reverse | Software applies sign extension to convert the INT4 operand to INT8 and then uses INT8 mode |
+| INT4 A with INT8 weights | Software applies sign extension to convert A to INT8 and then uses INT8 mode |
 | INT4 output | Software clamps the INT8 output to the range −8 to 7 and then packs two elements into one byte. The result is the same as requantization with direct saturation to INT4, because saturating to INT8 and then clamping to −8 to 7 equals direct clamping |
-| Unsigned INT4 | Software stores the values 0 to 15 as INT8 and then uses INT8 mode |
+| Unsigned INT4 | Software stores the values 0 to 15 as INT8 and then uses INT8 mode; when only A is unsigned and the weights are signed INT4, W4 mode can also be used |
 
 ### 1.3 Conventions
 
@@ -48,7 +48,8 @@ This version is a translation. If the two versions differ, the Chinese version `
 - Matrix dimensions are written in the order M, K, N. Rows and columns are numbered from 0.
 - `DIM` is a parameter. Examples use two values, DIM = 16 and DIM = 64.
 - x[h:l] denotes bits h down to l of x. Signed numbers are in two's complement.
-- INT4 is a signed 4-bit integer with a range of −8 to 7. The expressions INT4 = 0 and INT4 = 1 refer to the `CMD_PUSH` field `INT4` (Section 8.4). With INT4 = 0, a MATMUL is said to be in INT8 mode; with INT4 = 1, a MATMUL is said to be in INT4 mode.
+- INT4 is a signed 4-bit integer with a range of −8 to 7. The expressions INT4 = 0 and INT4 = 1 refer to the `CMD_PUSH` field `INT4` (Section 8.4). With W4 = 0 and INT4 = 0, a MATMUL is said to be in INT8 mode; with W4 = 0 and INT4 = 1, a MATMUL is said to be in INT4 mode.
+- With W4 = 1, a MATMUL is said to be in W4 mode: A is INT8, and the weights are INT4. `W4` and `WHI` are also `CMD_PUSH` fields (Section 8.4).
 - The low 4 bits of a byte are bits [3:0], and the high 4 bits are bits [7:4].
 - `wrap(v, b)`: takes the least significant b bits of v and interprets them as a b-bit signed number.
 - Hex digits are uppercase without zero padding, for example `0x1C`.
@@ -96,7 +97,7 @@ Table 2-1. Modules
 
 - The PEs and the requantization lanes are written inside generate loops of their parent modules and are not split into separate modules.
 - With DIM = 16, there are 256 PEs and 16 lanes; with DIM = 64, there are 4096 PEs and 64 lanes.
-- The number of multiply-accumulate operations that the entire array performs per cycle is as follows: in INT8 mode, DIM × DIM; in INT4 mode, 2 × DIM × DIM. With DIM = 16, these are 256 and 512; with DIM = 64, they are 4096 and 8192.
+- The number of multiply-accumulate operations that the entire array performs per cycle is as follows: in INT8 mode and W4 mode, DIM × DIM; in INT4 mode, 2 × DIM × DIM. With DIM = 16, these are 256 and 512; with DIM = 64, they are 4096 and 8192.
 
 <!-- page -->
 
@@ -108,7 +109,7 @@ Table 2-1. Modules
 - Each PE has two weight registers (double buffering): the active register is used for computation while the shadow register receives the next weight tile (Section 9.1). Computation with the current weight tile and preloading of the next one can therefore take place at the same time.
 - When the MATMUL unit starts a command with WLOAD = 1, the two registers swap roles; this is called a weight swap.
 - The weight swap signal travels with the data, stage by stage to the right and downward, so the next command does not have to wait for the data of the previous command to leave the array.
-- The weight registers in the PEs store the raw bytes, and preloading does not depend on whether they are INT8 or INT4. The value of `INT4` travels with A, stage by stage to the right, and each PE uses it to interpret the current A and weight bytes.
+- The weight registers in the PEs store the raw bytes, and preloading does not depend on whether they are INT8 or INT4. The values of `INT4`, `W4`, and `WHI` travel with A, stage by stage to the right, and each PE uses them to interpret the current A and weight bytes.
 - NOTE: In INT4 mode, what Figure 2-3 shows as A column k is the byte of column k, which contains two elements of A.
 
 ## 3 Parameters
@@ -256,9 +257,10 @@ Example for axis7 (DIM = 16): the following commands are submitted in order: a M
 Data is in little-endian order: lower-numbered elements occupy the lower bits, and the lowest byte of each INT32 element is in the lowest 8 bits of that element.
 
 - **INT8 beat:** Column j (j = 0 to DIM−1) is in `tdata`[8j+7:8j]. The format is the same for input and output.
-- **INT4 input:** One byte holds two signed INT4 elements, with the lower-numbered element in the low 4 bits. The byte of column k is `tdata`[8k+7:8k] (k = 0 to DIM−1).
-- **INT4 A:** One row has 2 × DIM elements. A[i][2k] is in the byte of column k, bits [3:0], and A[i][2k+1] is in bits [7:4].
-- **INT4 weights:** In the byte at row k, column j of the weight tile, bits [3:0] are B[2k][j] and bits [7:4] are B[2k+1][j]. NOTE: For A, two adjacent elements of the same row are packed together; for the weights, two vertically adjacent elements of the same column are packed together.
+- **INT4 input:** One byte holds two signed INT4 elements; in INT4 mode, the lower-numbered element is in the low 4 bits. The byte of column k is `tdata`[8k+7:8k] (k = 0 to DIM−1).
+- **INT4 mode A:** One row has 2 × DIM elements. A[i][2k] is in the byte of column k, bits [3:0], and A[i][2k+1] is in bits [7:4].
+- **INT4 mode weights:** In the byte at row k, column j of the weight tile, bits [3:0] are B[2k][j] and bits [7:4] are B[2k+1][j]. NOTE: For A, two adjacent elements of the same row are packed together; for the weights, two vertically adjacent elements of the same column are packed together.
+- **W4 mode weights:** In the byte at row k, column j of the weight tile, bits [3:0] are B[k][j] and bits [7:4] are B[DIM+k][j]. The order of A is the same as for INT8. NOTE: This differs from the weights in INT4 mode: the two elements packed together here are `DIM` rows apart, so A does not have to be rearranged.
 - **INT32 output:** One row is split into 4 beats. Beat b (b = 0 to 3) carries columns b × DIM/4 to (b+1) × DIM/4 − 1; element e of the beat is in `tdata`[32e+31:32e].
 
 Table 6-5. INT32 beats: column numbers in each beat of one INT32 output row
@@ -330,13 +332,15 @@ Table 8-4. CMD_PUSH (offset 0x8) fields
 | 2 | `WLOAD` | RW | 1: preload new weights; 0: reuse the weights in the array | 0x0 |
 | 3 | `ACCUM` | RW | 1: add to the existing accumulator value; 0: overwrite | 0x0 |
 | 4 | `FMT` | RW | 0: INT8 output; 1: INT32 output | 0x0 |
-| 5 | `INT4` | RW | MATMUL data type of A and the weights; 0: both are INT8; 1: both are INT4 | 0x0 |
+| 5 | `INT4` | RW | With W4 = 0, MATMUL data type of A and the weights; 0: both are INT8; 1: both are INT4 | 0x0 |
+| 6 | `W4` | RW | 1: for MATMUL, A is INT8 and the weights are INT4; 0: `INT4` selects the types of A and the weights | 0x0 |
+| 7 | `WHI` | RW | With W4 = 1, which half of the weights MATMUL uses; 0: the low 4 bits of each byte; 1: the high 4 bits | 0x0 |
 | 12:8 | `SHIFT` | RW | Right-shift amount for INT8 output, 0 to 31 | 0x0 |
 | 31:16 | `ROWS` | RW | Number of rows | 0x0 |
 
 - Writing this register submits one command; the other fields are taken from the current values of `CMD_SP` and `CMD_ACC`.
 - The written value is stored and can be read back whether or not the command is accepted. Reading does not submit a command.
-- The bits that can be written and read back are `0xFFFF1F3F`; all other bits read as 0, and writes to them are ignored.
+- The bits that can be written and read back are `0xFFFF1FFF`; all other bits read as 0, and writes to them are ignored.
 
 ### 8.5 STATUS register
 
@@ -383,18 +387,20 @@ MATMUL weights:
 
 - WLOAD = 1: `DIM` rows starting at scratchpad row W_ADDR are first read and preloaded as the new weights.
 - WLOAD = 0: the weights used by the previous MATMUL are reused, that is, the same bytes in the PEs.
-- When INT4 = 0, row W_ADDR + k holds row k of B (k = 0 to DIM−1), and column j is B[k][j].
-- When INT4 = 1, row W_ADDR + k holds rows 2k and 2k+1 of B (k = 0 to DIM−1); in the byte of column j, bits [3:0] are B[2k][j] and bits [7:4] are B[2k+1][j].
+- In INT8 mode, row W_ADDR + k holds row k of B (k = 0 to DIM−1), and column j is B[k][j].
+- In INT4 mode, row W_ADDR + k holds rows 2k and 2k+1 of B (k = 0 to DIM−1); in the byte of column j, bits [3:0] are B[2k][j] and bits [7:4] are B[2k+1][j].
+- In W4 mode, row W_ADDR + k holds rows k and DIM+k of B (k = 0 to DIM−1); in the byte of column j, bits [3:0] are B[k][j] and bits [7:4] are B[DIM+k][j]. Each MATMUL uses only one half, selected by `WHI`.
 - NOTE: The hardware handles the sequence in which the weights are fed into the PE array; it is not visible to software.
 
-The MATMUL `INT4` field:
+The MATMUL `INT4`, `W4`, and `WHI` fields:
 
-- For each MATMUL, A and the weights shall be interpreted according to the `INT4` value of that command.
-- When WLOAD = 0 and `INT4` differs from that of the previous MATMUL, the command is legal. The same weight bytes in the PEs shall be interpreted according to the `INT4` value of the current command.
-- INT8 mode and INT4 mode MATMUL commands can run back-to-back. When their execution overlaps, the `INT4` value of one MATMUL shall not affect the result of any other MATMUL.
-- LOAD and STORE ignore `INT4` (Table 9-2). LOAD writes the bytes of each beat to the scratchpad exactly as received.
+- For each MATMUL, A and the weights shall be interpreted according to the `INT4`, `W4`, and `WHI` values of that command.
+- When W4 = 1, `INT4` is ignored. When W4 = 0, `WHI` is ignored.
+- When WLOAD = 0 and any of these three fields differs from that of the previous MATMUL, the command is legal. The same weight bytes in the PEs shall be interpreted according to the fields of the current command. NOTE: In W4 mode, one load of a weight tile is enough for one computation with WHI = 0 and one with WHI = 1.
+- INT8 mode, INT4 mode, and W4 mode MATMUL commands can run back-to-back. When their execution overlaps, these three fields of one MATMUL shall not affect the result of any other MATMUL.
+- LOAD and STORE ignore `INT4`, `W4`, and `WHI` (Table 9-2). LOAD writes the bytes of each beat to the scratchpad exactly as received.
 
-Each MATMUL processes only one weight tile and at most `DIM` rows of A. One weight tile is `DIM` scratchpad rows of `DIM` bytes each: in INT8 mode, it is `DIM` rows × `DIM` columns of B; in INT4 mode, it is 2 × DIM rows × `DIM` columns of B. NOTE: Software splits larger matrices into tiles (tiling, Sections 17.1 and 17.5).
+Each MATMUL processes only one weight tile and at most `DIM` rows of A. One weight tile is `DIM` scratchpad rows of `DIM` bytes each: in INT8 mode, it is `DIM` rows × `DIM` columns of B; in INT4 mode and W4 mode, it is 2 × DIM rows × `DIM` columns of B. In W4 mode, one MATMUL processes only `DIM` of these rows. NOTE: Software splits larger matrices into tiles (tiling, Sections 17.1, 17.5, and 17.6).
 
 ### 9.2 Legal field ranges
 
@@ -409,7 +415,9 @@ Table 9-2. Field ranges
 | `WLOAD` | Ignored | 0 or 1 | Ignored |
 | `ACCUM` | Ignored | 0 or 1 | Ignored |
 | `FMT` | Ignored | Ignored | 0 or 1 |
-| `INT4` | Ignored | 0 or 1 | Ignored |
+| `INT4` | Ignored | With W4 = 0, 0 or 1; with W4 = 1, ignored | Ignored |
+| `W4` | Ignored | 0 or 1 | Ignored |
+| `WHI` | Ignored | With W4 = 1, 0 or 1; with W4 = 0, ignored | Ignored |
 | `SHIFT` | Ignored | Ignored | When FMT = 0, 0 to 31; when FMT = 1, ignored |
 
 - Address addition uses 17 bits and shall not wrap around to 0.
@@ -499,28 +507,35 @@ Table 10-2. Arbitration: rules when one bank receives several access requests at
 
 ### 11.1 Multiply-accumulate (MAC) inside the array
 
-For i = 0 to ROWS−1 and j = 0 to DIM−1, in INT8 mode (INT4 = 0):
+For i = 0 to ROWS−1 and j = 0 to DIM−1, in INT8 mode:
 
 `P[i][j] = wrap( Σ(k = 0 to DIM−1) A[i][k] × W[k][j], SUM_W )`
 
 - A[i][k] is scratchpad row SP_ADDR + i, column k. W[k][j] is row k, column j of the current weight tile. Both are signed INT8, and the product is 16 bits.
 - NOTE: The maximum absolute value of the sum is DIM × 16384, which `SUM_W` can represent, so the wrap never actually changes the value.
 
-In INT4 mode (INT4 = 1):
+In INT4 mode:
 
 `P[i][j] = wrap( Σ(k = 0 to DIM−1) ( Alo[i][k] × Wlo[k][j] + Ahi[i][k] × Whi[k][j] ), SUM_W )`
 
 - Alo[i][k] and Ahi[i][k] come from the byte at scratchpad row SP_ADDR + i, column k: they are its low 4 bits and high 4 bits. Wlo[k][j] and Whi[k][j] come from the byte at row k, column j of the current weight tile: they are its low 4 bits and high 4 bits. All four are signed INT4.
 - NOTE: With the data order in Section 6.4, this equals an inner product with K = 2 × DIM, that is, over m = 0 to 2 × DIM − 1, the sum of A[i][m] × B[m][j].
 - NOTE: Each PE result, which is the sum of two products, is in the range −112 to 128. The maximum absolute value of the total is DIM × 128, so `SUM_W` does not need to be wider.
-- Sections 11.2 and 11.3 apply regardless of whether the command is in INT8 mode or INT4 mode.
+
+In W4 mode:
+
+`P[i][j] = wrap( Σ(k = 0 to DIM−1) A[i][k] × Wn[k][j], SUM_W )`
+
+- With WHI = 0, Wn[k][j] is the low 4 bits, and with WHI = 1, it is the high 4 bits, of the byte at row k, column j of the current weight tile; both are signed INT4. A[i][k] is the same as in INT8 mode.
+- NOTE: The product of each PE ranges from −1016 to 1024. The maximum absolute value of the sum is DIM × 1024, so `SUM_W` does not have to be wider.
+- Sections 11.2 and 11.3 apply regardless of whether the command is in INT8 mode, INT4 mode, or W4 mode.
 
 ### 11.2 Accumulation
 
 `ACC[ACC_ADDR + i][j] = wrap( (ACCUM = 1 ? old value : 0) + P[i][j], 32 )`
 
 - On INT32 overflow the value **wraps and does not saturate**.
-- NOTE: When accumulation starts from 0, INT8 mode with K ≤ 131071 and INT4 mode with K ≤ 33554431 are guaranteed not to overflow INT32.
+- NOTE: When accumulation starts from 0, INT8 mode with K ≤ 131071, INT4 mode with K ≤ 33554431, and W4 mode with K ≤ 2097151 are guaranteed not to overflow INT32.
 
 ### 11.3 INT8 output: shift, rounding, and saturation
 
@@ -630,6 +645,37 @@ Table 11-8. Example 4 results
 - NOTE: The last row is the result when `INT4` changes. The weight bytes in the PEs have not changed; they are simply interpreted as INT8.
 - NOTE: When all elements of A and B are −8 and K = 2 × DIM, one element is DIM × 128; with DIM = 16, this is 2048, and with DIM = 64, it is 8192.
 
+### 11.8 Example 5: W4 packing and multiplication
+
+W4 mode. A is 2 × (DIM + 2) and B is (DIM + 2) × 2. In A, only columns 0 and 1 and columns DIM and DIM+1 are not 0; in B, only rows 0 and 1 and rows DIM and DIM+1 are not 0. Both A and B are padded with 0 to K = 2 × DIM.
+
+Table 11-9. Example 5 inputs
+
+| Item | First row | Second row |
+|---|---|---|
+| A, columns 0 and 1, row 0 and row 1 | [−128, 127] | [5, −7] |
+| A, columns DIM and DIM+1, row 0 and row 1 | [100, −3] | [−128, 64] |
+| B, rows 0 and 1 | [−8, 3] | [7, −2] |
+| B, rows DIM and DIM+1 | [−4, 5] | [6, −8] |
+
+Table 11-10. Example 5 packed rows (the weight tile after packing); all bits not listed are 0
+
+| Scratchpad row | Byte of column 0 | Byte of column 1 | Bits [15:0] of this row |
+|---|---|---|---|
+| Weight tile, row 0 | Low −8, high −4 → 0xC8 | Low 3, high 5 → 0x53 | 0x53C8 |
+| Weight tile, row 1 | Low 7, high 6 → 0x67 | Low −2, high −8 → 0x8E | 0x8E67 |
+
+Table 11-11. Example 5 results
+
+| Item | Result row 0 | Result row 1 |
+|---|---|---|
+| 1st MATMUL: WLOAD = 1, ACCUM = 0, WHI = 0, A columns 0 to DIM−1, INT32 | [1913, −638] | [−89, 29] |
+| 2nd MATMUL: WLOAD = 0, ACCUM = 1, WHI = 1, A columns DIM to 2 × DIM − 1, INT32 | [1495, −114] | [807, −1123] |
+| After the 2nd, SHIFT = 4, INT8 | [93, −7] | [50, −70] |
+
+- NOTE: For the 1st, row 0, column 0 is −128 × −8 + 127 × 7 = 1024 + 889 = 1913; the 2nd adds 100 × −4 + −3 × 6 = −418, which gives 1495.
+- The `CMD_PUSH` values of the two commands are 0x20046 and 0x200CA, in this order.
+
 ## 12 Command ordering
 
 ### 12.1 Issue
@@ -652,7 +698,7 @@ Table 12-1. Dependencies: which older commands a new command shall wait for
 
 - NOTE: The hazard type is in parentheses: RAW is read after write, WAR is write after read, WAW is write after write.
 - NOTE: LOAD and LOAD, or STORE and STORE, are executed in order by the same unit, so no wait is needed.
-- MATMUL with WLOAD = 0 has no weight range. With WLOAD = 1, the weight range is `DIM` rows. `INT4` does not affect the dependencies.
+- MATMUL with WLOAD = 0 has no weight range. With WLOAD = 1, the weight range is `DIM` rows. `INT4`, `W4`, and `WHI` do not affect the dependencies.
 - Each range is [start row, start row + number of rows − 1]. Ranges overlap only if they share at least one row; adjacent ranges do not overlap.
 
 ### 12.3 Completion
@@ -714,7 +760,7 @@ Table 13-2. State transitions, evaluated once per cycle
 
 ## 14 Timing requirements
 
-This chapter applies to DIM = 16 and DIM = 64. It specifies cycle counts, not setup and hold times. All of tr1 to tr8 shall be met, and each of them shall have a test. INT8 mode and INT4 mode have the same limits.
+This chapter applies to DIM = 16 and DIM = 64. It specifies cycle counts, not setup and hold times. All of tr1 to tr8 shall be met, and each of them shall have a test. INT8 mode, INT4 mode, and W4 mode have the same limits.
 
 ### 14.1 How cycles are counted
 
@@ -863,17 +909,17 @@ Table 16-1. Comparison points
 | Compared item | When |
 |---|---|
 | `m_axis_tdata_o` | Compared byte by byte at each beat transfer |
-| All 10 fields of `CMD_SP`, `CMD_ACC`, and `CMD_PUSH` | At each read-back |
+| All 12 fields of `CMD_SP`, `CMD_ACC`, and `CMD_PUSH` | At each read-back |
 | All 5 fields of `ERROR` | Read back after each command submission and after each clear |
 | `FREE` field of `STATUS` | When all commands have completed; or when the oldest command is waiting for input data or for `m_axis_tready_i`, no other command can continue, and `FREE` no longer changes |
 | `prdata_o`, `pslverr_o` | `prdata_o` on every read, with `FREE` compared only at the times given in the row above; `pslverr_o` on every APB transfer |
 | Reset during execution | Only beats transferred before the reset are compared; after that, the DUT and the reference model restart, and every row that is used is loaded again |
 
-- The 5 registers have 16 fields in total, all of which shall be compared.
+- The 5 registers have 18 fields in total, all of which shall be compared.
 - Cycle counts are not compared with the reference model; they shall be checked separately using the formulas in Chapter 14.
-- Random tests use at least 32 seeds, and each MATMUL has a random `INT4` value of 0 or 1. `FREE` is read before each command is submitted, and the command is submitted only if the value read is greater than 0. `QUEUE_FULL` is compared only in directed tests.
+- Random tests use at least 32 seeds, and each MATMUL has random `INT4`, `W4`, and `WHI` values, each 0 or 1. `FREE` is read before each command is submitted, and the command is submitted only if the value read is greater than 0. `QUEUE_FULL` is compared only in directed tests.
 
-`arch-explore/` contains results that have already been compared with the RTL of Gemmini (an open-source systolic array generator from UC Berkeley), and the results of the reference model shall match them byte by byte. This match covers only these cases and does not imply full equivalence with Gemmini. All of these cases are in INT8 mode; for INT4 mode, there are no Gemmini results to compare with, so the results are compared only with the 64-bit integer matrix multiplication program.
+`arch-explore/` contains results that have already been compared with the RTL of Gemmini (an open-source systolic array generator from UC Berkeley), and the results of the reference model shall match them byte by byte. This match covers only these cases and does not imply full equivalence with Gemmini. All of these cases are in INT8 mode; for INT4 mode and W4 mode, there are no Gemmini results to compare with, so the results are compared only with the 64-bit integer matrix multiplication program.
 
 Known difference: when the absolute value of an accumulator element exceeds 16777216 (2 to the power of 24), the INT8 result can differ from Gemmini, because Gemmini converts it to float32 before requantization. For example, with SHIFT = 18 and x = 29229055, this specification gives 111 and Gemmini gives 112. In this case Section 11.3 takes precedence.
 
@@ -899,7 +945,9 @@ Table 16-3. Shapes and values
 | INT4 all −8 | INT4 mode, all elements of A and B are −8, K = 2 × DIM |
 | INT4 signs | In A and in the weights, the low 4 bits and the high 4 bits each take positive and negative values, including low positive with high negative and low negative with high positive |
 | INT4 K | K spanning 2 or more weight tiles; K odd; K less than 2 × DIM |
-| INT32 overflow | Both the positive and the negative direction, once in INT8 mode and once in INT4 mode |
+| W4 A and weights | W4 mode; A takes 256 values and the weights take 16 values, with every combination once in the low 4 bits and once in the high 4 bits |
+| W4 K | K is 1; K less than DIM; K greater than DIM and less than 2 × DIM; K spanning 2 or more weight tiles |
+| INT32 overflow | Both the positive and the negative direction, once each in INT8 mode, INT4 mode, and W4 mode; W4 mode includes WHI = 0 and WHI = 1 |
 | Requantization | SHIFT = 0, 1, 31; exact half with odd and even quotients, positive and negative; t = 127, 128, −128, −129 |
 
 Table 16-4. Commands and protocol
@@ -909,9 +957,11 @@ Table 16-4. Commands and protocol
 | Commands | Overwrite then accumulate; accumulate then overwrite; 2 or more consecutive commands with WLOAD = 0; consecutive accumulation with ROWS = 1 and the same ACC_ADDR; partially overlapping ACC_ADDR ranges |
 | INT8 and INT4 interleaved | INT8 mode and INT4 mode MATMUL commands alternating back-to-back, once with WLOAD = 1 and once with WLOAD = 0 |
 | `INT4` change | MATMUL commands with WLOAD = 0 in which `INT4` changes from 0 to 1 and from 1 to 0; every result follows the `INT4` value of the current command |
-| `INT4` ignored | LOAD and STORE with INT4 = 1; the data is the same as with INT4 = 0, and `ERROR` is 0 |
-| Legal ranges with INT4 = 1 | All three command types use INT4 = 1: accepted when ROWS and the addresses are exactly equal to the limits; 1 row beyond, the error is `BAD_ROWS` or `BAD_ADDR`; after reset, when the first MATMUL has WLOAD = 0, the error is `NO_WEIGHT` |
-| Dependencies | Every entry in Table 12-1 where the new command shall wait: one case overlapping by exactly 1 row and one case exactly adjacent without overlap |
+| W4 interleaved | W4 mode MATMUL commands alternating back-to-back with INT8 mode and INT4 mode ones, also alternating between WHI = 0 and WHI = 1, once with WLOAD = 1 and once with WLOAD = 0 |
+| `W4` or `WHI` change | MATMUL commands with WLOAD = 0 in which `INT4`, `W4`, and `WHI` take all 8 combinations with the same weight bytes; every result follows the fields of the current command; with W4 = 1, `INT4` does not affect the result, and with W4 = 0, `WHI` does not affect the result |
+| `INT4`, `W4`, and `WHI` ignored | LOAD and STORE with these three fields at 1; the data is the same as when all of them are 0, and `ERROR` is 0 |
+| Legal ranges with INT4 = 1 and W4 = 1 | All three command types use INT4 = 1, and then all use W4 = 1, once with WHI = 0 and once with WHI = 1: accepted when ROWS and the addresses are exactly equal to the limits; 1 row beyond, the error is `BAD_ROWS` or `BAD_ADDR`; after reset, when the first MATMUL has WLOAD = 0, the error is `NO_WEIGHT` |
+| Dependencies | Every entry in Table 12-1 where the new command shall wait: one case overlapping by exactly 1 row and one case exactly adjacent without overlap. The entries that involve the weights are repeated once with INT4 = 1 and once with W4 = 1 |
 | Queue | 0, 1, 11, and 12 entries occupied. Submit 12 LOAD commands without supplying data; the 13th command shall be rejected |
 | Errors | Every kind of ERROR; when two error conditions are true for the same command at the same time, only the first one in Table 9-3 is recorded; all commands submitted after the error and before the clear are rejected; operation can continue after the clear |
 | Rejected LOAD | With 2 beats already received in the input buffer, the LOAD is rejected; after correction, the remaining data is sent and the result is correct |
@@ -942,19 +992,25 @@ Table 16-5. Injected functional errors
 | Wrong order of the four INT32 beats | INT32 output |
 | Weight swap still performed when WLOAD = 0 | 2 or more consecutive commands with WLOAD = 0 |
 | `ACCUM` ignored | Overwrite then accumulate, accumulate then overwrite |
-| In only one of A or the weights, high 4 bits and low 4 bits swapped | INT4 signs |
-| Low 4 bits treated as unsigned | INT4 signs |
+| In INT4 mode, in only one of A or the weights, high 4 bits and low 4 bits swapped | INT4 signs |
+| In INT4 mode, low 4 bits treated as unsigned | INT4 signs |
 | `INT4` ignored, with INT8 mode always used | INT4 all −8, INT4 signs |
 | With WLOAD = 0, the `INT4` value of the command that loaded the weights is reused | `INT4` change |
 | In INT4 mode, only 8 bits kept for the sum of the two products | INT4 all −8 |
-| LOAD or STORE uses `INT4`, once for each | `INT4` ignored |
-| With INT4 = 1, the limit of ROWS or the addresses changed to two times or half the correct value; with INT4 = 1, `NO_WEIGHT` not checked | Legal ranges with INT4 = 1 |
+| In W4 mode, the low 4 bits and the high 4 bits selected the wrong way round; `WHI` ignored | W4 A and weights, `W4` or `WHI` change |
+| In W4 mode, weights treated as unsigned, once for the low 4 bits and once for the high 4 bits | W4 A and weights |
+| In W4 mode, A uses only its low 4 bits | W4 A and weights |
+| `W4` ignored; with W4 = 1, `INT4` still used; with W4 = 0, `WHI` still used | `W4` or `WHI` change |
+| With WLOAD = 0, the `W4` or `WHI` value of the command that loaded the weights is reused | `W4` or `WHI` change |
+| LOAD or STORE uses `INT4`, `W4`, or `WHI` | `INT4`, `W4`, and `WHI` ignored |
+| With INT4 = 1 or W4 = 1, the limit of ROWS or the addresses changed to two times or half the correct value, or `NO_WEIGHT` not checked | Legal ranges with INT4 = 1 and W4 = 1 |
 
 Table 16-6. Injected control and timing errors
 
 | Injected bug | Test cases expected to FAIL |
 |---|---|
 | Dependency not checked, once for each entry in Table 12-1 | Dependency cases combined with stalls |
+| With INT4 = 1 or W4 = 1, the weight range compared in the dependency check changed to half the correct value | Dependency cases combined with stalls |
 | `MIN_GAP` changed to 1; accumulator written 1 cycle late | ROWS = 1 to 4, consecutive accumulation with the same ACC_ADDR |
 | One beat lost or duplicated during a stall; `tdata` changes while waiting | Stall cases, stream protocol checks |
 | Queue entry released at issue; queue depth of 11 or 13 | 12 LOAD commands without data |
@@ -967,10 +1023,10 @@ Table 16-6. Injected control and timing errors
 | When `m_axis_tready_i` becomes 0, STORE stops reading the accumulator immediately | Reads while the output is stalled |
 | LOAD given priority over reading A | tr5 |
 | Three command types unable to execute at the same time | tr6 |
-| `INT4` not passed along with A stage by stage; all PEs in the array directly use the value of the latest MATMUL | INT8 and INT4 interleaved |
+| `INT4`, `W4`, or `WHI` not passed along with A stage by stage; all PEs in the array directly use the value of the latest MATMUL | INT8 and INT4 interleaved, W4 interleaved |
 
 - NOTE: The items in Table 16-6 that depend on cycles, including the last item, can be verified only in RTL, because the reference model has no cycles.
-- NOTE: When the swap is applied to both A and the weights, the result is the same as without it, so only one of them is swapped.
+- NOTE: In INT4 mode, when the swap is applied to both A and the weights, the result is the same as without it, so only one of them is swapped.
 
 ### 16.4 Timing measurement
 
@@ -986,7 +1042,7 @@ This chapter is for software and testbench developers and adds no new hardware r
 
 ### 17.1 Tiling
 
-- This section describes INT8 mode. INT4 mode differs only in the tiling along K and in the packing; see Section 17.5.
+- This section describes INT8 mode. INT4 mode and W4 mode differ in the tiling along K and in the packing, and W4 mode also differs in the use of `WLOAD`; see Sections 17.5 and 17.6.
 - Along K, split the matrices into tiles of size `DIM`; each weight tile is `DIM` rows × `DIM` columns of B. For the same group of output rows, the first tile along K uses ACCUM = 0 and the later tiles use ACCUM = 1.
 - When K is less than `DIM`, fill the unused columns of A and the unused weight rows with 0. When N is less than `DIM`, fill the unused weight columns with 0.
 - When M is greater than `DIM`, submit several MATMUL commands in succession with the same weight tile: the first with WLOAD = 1 and the rest with WLOAD = 0.
@@ -1045,8 +1101,19 @@ Table 17-2. Expected output; all bits not listed are 0
 - Packing formula: `byte = (lo & 0xF) | ((hi & 0xF) << 4)`.
 - When packing A, for the byte at row i, column k, lo is A[i][2k] of this tile and hi is A[i][2k+1].
 - When packing the weight tile, for the byte at row k, column j, lo is B[2k][j] of this tile and hi is B[2k+1][j].
-- The register writes for LOAD and STORE are unchanged, and `INT4` can simply be 0. `INT4` has to be set to 1 only in the `CMD_PUSH` write of a MATMUL. For the example in Section 11.7, with WLOAD = 1, ACCUM = 0, ROWS = 2, and INT4 = 1, `CMD_PUSH` is 0x20026.
+- The register writes for LOAD and STORE are unchanged, and `INT4` can simply be 0. `INT4` has to be set to 1 only in the `CMD_PUSH` write of a MATMUL, with `W4` set to 0. For the example in Section 11.7, with WLOAD = 1, ACCUM = 0, ROWS = 2, and INT4 = 1, `CMD_PUSH` is 0x20026.
 - When INT4 results are needed, software processes the INT8 output (Section 1.2).
+
+### 17.6 W4 tiling and packing
+
+- A is INT8. Its tiling is the same as in Section 17.1: it is split along K into tiles of `DIM` each, and no packing is needed.
+- B is split along K into weight tiles of 2 × DIM each, and a tile with fewer rows is padded with 0. When the byte at row k, column j of the weight tile is packed, lo is B[k][j] of this tile and hi is B[DIM+k][j], and the formula is the same as in Section 17.5.
+- Even tiles of A use WHI = 0 and odd tiles use WHI = 1; tiles are numbered from 0. For each weight tile, only the first MATMUL uses WLOAD = 1; the other MATMUL commands of the same tile, including those that change to WHI = 1, all use WLOAD = 0.
+- For the same group of output rows, in A only tile 0 uses ACCUM = 0; every other tile uses ACCUM = 1, including the one that uses the same weight tile with WHI = 1. The loop order is the same as in Section 17.1, where each tile along K means each tile of A.
+- The register writes for LOAD and STORE are unchanged. `W4` has to be set to 1 only in the `CMD_PUSH` write of a MATMUL.
+- INT4 mode and W4 mode pack the weights differently, so they cannot share the same packed weights.
+- Example: With DIM = 16 and K = 40, A is split into 3 tiles and B into 2 weight tiles; the 2nd tile uses only WHI = 0. In INT8 mode, 3 weight tiles have to be loaded.
+- NOTE: The weight storage and the number of weight loads are about half those of INT8 mode, and the number of multiply-accumulate operations is the same as in INT8 mode. There is a speedup only when loading weights is the bottleneck, for example for matrices with a very small M.
 
 ## Appendix A Sources of numbers
 
@@ -1069,6 +1136,7 @@ Table A-1. Decisions and measured values
 | Intervals of DIM and max(ROWS, 4) | Gemmini RTL | `project-plan.md` Section 3.5, on which times in the model change |
 | Array traversal, 2 × DIM − 2 + ROWS | Formula, consistent with RTL | `arch-explore/rtl-scale/README.md`, MatMul measurement notes; `matmul_first_load.csv` |
 | A and the weights can both be INT4, selected by the `CMD_PUSH` field `INT4` | Project decision | `npu-core/project-plan.md` Section 6 |
+| INT8 A can be used with INT4 weights, selected by the `CMD_PUSH` field `W4`; each PE performs one multiply-accumulate operation per cycle | Project decision | `npu-core/project-plan.md` Section 7 |
 | Definition of when the scratchpad accepts a request; weights not read in `IDLE` | Project decision | `npu-core/project-plan.md` Section 6 |
 | 1000 MHz | Assumed value; no synthesis has been run | `arch_spec.csv`, `clock_ghz` |
 
@@ -1077,14 +1145,15 @@ Table A-2. Design choices
 | Number or rule | Reason |
 |---|---|
 | DIM can also be 4 | Only 16 PEs, so verification and EDA flow checks are faster |
-| INT32 accumulation wraps | No saturation logic is needed; overflow does not occur in INT8 mode with K ≤ 131071 and in INT4 mode with K ≤ 33554431 |
+| INT32 accumulation wraps | No saturation logic is needed; overflow does not occur in INT8 mode with K ≤ 131071, in INT4 mode with K ≤ 33554431, and in W4 mode with K ≤ 2097151 |
 | 1R1W accumulator SRAM | Accumulation needs to read one row and write one row per cycle |
 | tr2a and tr2b: 6; tr3: 14 | Fixed delays of command issue, the PE array pipeline, and the accumulator read-modify-write; they do not grow with DIM |
 | tr1: 8; tr4: 12; tr7: 2 | Fixed delays of issue, SRAM read, requantization, and output, including margin |
 | `DIM` bytes per beat | The scratchpad can write only one row per cycle |
 | With INT4, one byte holds two elements, with the lower-numbered element in the low 4 bits | The interfaces, memories, and dependencies do not have to change; the order is consistent with little-endian |
-| `INT4` is set by each MATMUL; the PEs store the raw bytes | Weight preloading does not have to know whether the data is INT8 or INT4; the two modes can run back-to-back |
-| A and the weights can only be INT4 at the same time | Per cycle, one PE has only one byte of A and one byte of weights; two multiply-accumulate operations are possible only when both are INT4 |
+| `INT4`, `W4`, and `WHI` are set by each MATMUL; the PEs store the raw bytes | Weight preloading does not have to know whether the data is INT8 or INT4; the three modes can run back-to-back |
+| Two multiply-accumulate operations are performed only when A and the weights are both INT4 | Per cycle, one PE has only one byte of A and one byte of weights; two multiply-accumulate operations are possible only when both are INT4 |
+| In W4 mode, one byte holds two elements that are `DIM` rows apart | The order of A is the same as in INT8 mode; the same weight tile can be used for the next computation by selecting the other half with `WHI`, so it does not have to be loaded again |
 | Address and ROWS fields of 16 bits | Sufficient for the 8192 rows of DIM = 64 |
 | Address block of 4096 bytes, `paddr_i` of 12 bits | Common APB block size |
 | Nonexistent addresses read as 0 without an error | Simple logic; the cost is that the bus reports no error when software writes to a wrong address |

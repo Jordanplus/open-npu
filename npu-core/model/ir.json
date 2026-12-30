@@ -117,6 +117,26 @@
           "description": "MATMUL: 0 input A and weights are INT8, 1 both are INT4"
         },
         {
+          "name": "W4",
+          "bitRange": [
+            6,
+            6
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "MATMUL: 1 input A is INT8 and weights are INT4, INT4 is ignored; 0 INT4 selects the types"
+        },
+        {
+          "name": "WHI",
+          "bitRange": [
+            7,
+            7
+          ],
+          "access": "RW",
+          "resetValue": "0x0",
+          "description": "MATMUL with W4 1: weights are 0 the low, 1 the high 4 bits of each byte"
+        },
+        {
           "name": "SHIFT",
           "bitRange": [
             12,

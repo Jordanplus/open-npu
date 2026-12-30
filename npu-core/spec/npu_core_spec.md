@@ -5,9 +5,9 @@
 | 項目 | 內容 |
 |---|---|
 | IP | `npu_core`，頂層模組是 `npu_core_top` |
-| 版本 | 1.3，2026-12-28 |
-| 變更 | 1.2 到 1.3：MATMUL 新增 INT4 模式，A 與 weight 都是有號 INT4，由 `CMD_PUSH` 新增的 bit 5 `INT4` 選擇（6.4、8.4、9.1、11.1 節）；INT4 = 0 時和 1.2 版相同。1.2 節新增 3 項不支援的功能。新增手算例子四（11.7 節）、INT4 的切塊與打包（17.5 節）、第 16 章的測試案例與植入錯誤。寫明兩處解讀：接受命令是指 SRAM 取樣命令的上升緣（第 10 章）；`exec_state` 在 `IDLE` 不讀 weight（第 13 章）。另外寫明 SRAM 前面有命令暫存器時，時間怎麼對齊（第 13 章）。1.1 到 1.2：新增 rst3（5.2 節）、4 個測試案例與 2 種植入錯誤。1.0 到 1.1：修改用詞；更正 ord4；寫明哪些內容是要求（1.3 節）；定清楚四處邊界，補上原本沒有寫明的情況；其他硬體行為不變 |
-| 功能 | C = A × B 的整數矩陣乘法，INT8 或 INT4 輸入，INT32 累加，INT8 或 INT32 輸出 |
+| 版本 | 1.4，2026-12-30 |
+| 變更 | 1.3 到 1.4：MATMUL 新增 W4 模式，A 是有號 INT8，weight 是有號 INT4，由 `CMD_PUSH` 新增的 bit 6 `W4` 與 bit 7 `WHI` 選擇（6.4、8.4、9.1、11.1 節）；W4 = 0 時，除了 bit 7 可以寫入與讀回，其他和 1.3 版相同。1.2 節改寫混用的限制。新增手算例子五（11.8 節）、W4 的切塊與打包（17.6 節）、第 16 章的測試案例與植入錯誤。1.2 到 1.3：MATMUL 新增 INT4 模式，A 與 weight 都是有號 INT4，由 `CMD_PUSH` 新增的 bit 5 `INT4` 選擇（6.4、8.4、9.1、11.1 節）；INT4 = 0 時和 1.2 版相同。1.2 節新增 3 項不支援的功能。新增手算例子四（11.7 節）、INT4 的切塊與打包（17.5 節）、第 16 章的測試案例與植入錯誤。寫明兩處解讀：接受命令是指 SRAM 取樣命令的上升緣（第 10 章）；`exec_state` 在 `IDLE` 不讀 weight（第 13 章）。另外寫明 SRAM 前面有命令暫存器時，時間怎麼對齊（第 13 章）。1.1 到 1.2：新增 rst3（5.2 節）、4 個測試案例與 2 種植入錯誤。1.0 到 1.1：修改用詞；更正 ord4；寫明哪些內容是要求（1.3 節）；定清楚四處邊界，補上原本沒有寫明的情況；其他硬體行為不變 |
+| 功能 | C = A × B 的整數矩陣乘法，A 與 B 是 INT8 或 INT4，INT32 累加，INT8 或 INT32 輸出 |
 | 參數 | `DIM`，陣列邊長：4、16、64，預設 16 |
 | 介面 | APB4（設定與指令）、AXI-Stream 輸入與輸出各一個 |
 
@@ -15,8 +15,8 @@
 
 ### 1.1 功能
 
-- 計算 C(M×N) = A(M×K) × B(K×N)。A 與 B 都是有號 INT8，或都是有號 INT4，由每個 `MATMUL` 指令選擇。累加用有號 INT32。
-- B 是 weight。矩陣乘法由 `DIM` × `DIM` 的 PE 陣列計算，架構是 weight-stationary systolic array：把 weight 預先載入（preload）到 PE 內並固定，再把 A 逐列送進陣列。PE（processing element）是做乘加（MAC）的單元，每個 cycle 做一次 INT8 乘加，或兩次 INT4 乘加。
+- 計算 C(M×N) = A(M×K) × B(K×N)。A 與 B 都是有號 INT8，或都是有號 INT4，或 A 是有號 INT8 而 B 是有號 INT4，由每個 `MATMUL` 指令選擇。累加用有號 INT32。
+- B 是 weight。矩陣乘法由 `DIM` × `DIM` 的 PE 陣列計算，架構是 weight-stationary systolic array：把 weight 預先載入（preload）到 PE 內並固定，再把 A 逐列送進陣列。PE（processing element）是做乘加（MAC）的單元，每個 cycle 做一次 INT8 乘加、兩次 INT4 乘加，或一次 INT8 乘 INT4 的乘加。
 - 軟體經 APB 送出指令，資料由兩個串流介面進出。指令只有三種：`LOAD`、`MATMUL`、`STORE`。
 - 內部有兩種記憶體：scratchpad 放 A 與 weight，accumulator 放 INT32 結果。
 - 指令佇列有 12 個 entries。三種指令可以重疊執行。
@@ -33,9 +33,9 @@
 | 中斷 | 軟體輪詢 `STATUS` 的 `FREE` 欄位 |
 | 輸出不滿 `DIM` 欄時的遮罩（`tkeep`） | 軟體把 weight 多餘的欄補 0，收到輸出後丟掉多餘的欄 |
 | 寬度轉換 | 資料來源比一個 beat 寬時，由外部電路拆成多個 beats |
-| INT4 weight 搭配 INT8 輸入，或相反 | 軟體把 INT4 的那一個做 sign extension 成 INT8，再用 INT8 模式 |
+| INT4 的 A 搭配 INT8 weight | 軟體把 A 做 sign extension 成 INT8，再用 INT8 模式 |
 | INT4 輸出 | 軟體把 INT8 輸出限制到 −8 到 7，再把兩個元素打包成一個 byte。結果和 requantization 直接飽和到 INT4 相同，因為先飽和到 INT8 再限制到 −8 到 7，等於直接限制 |
-| unsigned INT4 | 軟體把 0 到 15 的值存成 INT8，再用 INT8 模式 |
+| unsigned INT4 | 軟體把 0 到 15 的值存成 INT8，再用 INT8 模式；只有 A 是 unsigned 而 weight 是有號 INT4 時，也可以用 W4 模式 |
 
 ### 1.3 寫法約定
 
@@ -46,7 +46,8 @@
 - 矩陣的順序寫 M、K、N。列（row）與欄（column）都由 0 編號。
 - `DIM` 是參數。例子用 DIM = 16 與 DIM = 64 兩種數值。
 - x[h:l] 是 x 的第 h 到第 l 個 bit。有號數用二補數表示。
-- INT4 是有號 4 bits 整數，範圍是 −8 到 7。寫「INT4 = 0」、「INT4 = 1」時，指 `CMD_PUSH` 的 `INT4` 欄位（8.4 節）。INT4 = 0 的 MATMUL 稱為 INT8 模式，INT4 = 1 的 MATMUL 稱為 INT4 模式。
+- INT4 是有號 4 bits 整數，範圍是 −8 到 7。寫「INT4 = 0」、「INT4 = 1」時，指 `CMD_PUSH` 的 `INT4` 欄位（8.4 節）。W4 = 0 而且 INT4 = 0 的 MATMUL 稱為 INT8 模式，W4 = 0 而且 INT4 = 1 的 MATMUL 稱為 INT4 模式。
+- W4 = 1 的 MATMUL 稱為 W4 模式：A 是 INT8，weight 是 INT4。`W4` 與 `WHI` 也是 `CMD_PUSH` 的欄位（8.4 節）。
 - 低 4 bits 指一個 byte 的 [3:0]，高 4 bits 指 [7:4]。
 - `wrap(v, b)`：取 v 的最低 b 個 bits，當成 b bits 的有號數。
 - hex 用大寫，不補零，例如 `0x1C`。
@@ -94,7 +95,7 @@ Table 2-1. Modules 模組
 
 - PE 與 requantization 的 lane 寫在所屬模組的 generate 迴圈內，不拆成獨立模組。
 - DIM = 16 時有 256 個 PE、16 個 lane；DIM = 64 時有 4096 個 PE、64 個 lane。
-- 整個陣列一個 cycle 的乘加次數，INT8 模式是 DIM × DIM，INT4 模式是 2 × DIM × DIM：DIM = 16 時是 256 與 512，DIM = 64 時是 4096 與 8192。
+- 整個陣列一個 cycle 的乘加次數，INT8 模式與 W4 模式是 DIM × DIM，INT4 模式是 2 × DIM × DIM：DIM = 16 時是 256 與 512，DIM = 64 時是 4096 與 8192。
 
 <!-- page -->
 
@@ -106,7 +107,7 @@ Table 2-1. Modules 模組
 - 每個 PE 有兩個 weight 暫存器（double buffering）：active 暫存器用來計算，shadow 暫存器接收下一個 weight tile（9.1 節）。所以計算目前的 weight tile 時，可以同時預先載入下一個。
 - MATMUL 單元開始執行 WLOAD = 1 的指令時，兩個暫存器交換角色，稱為 weight swap。
 - weight swap 的訊號跟著資料逐級往右、往下傳，所以下一個指令不必等前一個指令的資料離開陣列。
-- PE 的 weight 暫存器存原始的 byte，預先載入時不分 INT8 或 INT4。`INT4` 的值跟著 A 逐級往右傳，每個 PE 依它解讀這一筆 A 與 weight。
+- PE 的 weight 暫存器存原始的 byte，預先載入時不分 INT8 或 INT4。`INT4`、`W4`、`WHI` 的值跟著 A 逐級往右傳，每個 PE 依它們解讀這一筆 A 與 weight。
 - 說明：INT4 模式時，Figure 2-3 中「A 的第 k 欄」是第 k 欄的 byte，裡面有 A 的兩個元素。
 
 ## 3 Parameters 參數
@@ -254,9 +255,10 @@ axis7 的例子（DIM = 16）：依序送出 MATMUL、STORE、需要等這個 ST
 資料的順序是 little-endian：編號小的元素放在低位，每個 INT32 元素最低的 byte 放在這個元素低位的 8 bits。
 
 - **INT8 的一個 beat：** 第 j 欄（j = 0 到 DIM−1）在 `tdata`[8j+7:8j]。輸入與輸出相同。
-- **INT4 的輸入：** 一個 byte 放兩個有號 INT4，編號小的元素放在低 4 bits。第 k 欄的 byte 是 `tdata`[8k+7:8k]（k = 0 到 DIM−1）。
-- **INT4 的 A：** 一列有 2 × DIM 個元素。A[i][2k] 在第 k 欄 byte 的 [3:0]，A[i][2k+1] 在 [7:4]。
-- **INT4 的 weight：** weight tile 第 k 列第 j 欄的 byte，[3:0] 是 B[2k][j]，[7:4] 是 B[2k+1][j]。說明：A 是同一列相鄰的兩個元素放在一起，weight 是同一欄上下相鄰的兩個元素放在一起。
+- **INT4 的輸入：** 一個 byte 放兩個有號 INT4；INT4 模式時，編號小的元素放在低 4 bits。第 k 欄的 byte 是 `tdata`[8k+7:8k]（k = 0 到 DIM−1）。
+- **INT4 模式的 A：** 一列有 2 × DIM 個元素。A[i][2k] 在第 k 欄 byte 的 [3:0]，A[i][2k+1] 在 [7:4]。
+- **INT4 模式的 weight：** weight tile 第 k 列第 j 欄的 byte，[3:0] 是 B[2k][j]，[7:4] 是 B[2k+1][j]。說明：A 是同一列相鄰的兩個元素放在一起，weight 是同一欄上下相鄰的兩個元素放在一起。
+- **W4 模式的 weight：** weight tile 第 k 列第 j 欄的 byte，[3:0] 是 B[k][j]，[7:4] 是 B[DIM+k][j]。A 的排列和 INT8 相同。說明：和 INT4 模式的 weight 不同，這裡放在一起的兩個元素相隔 `DIM` 列，所以 A 不必重排。
 - **INT32 的輸出：** 一列分成 4 個 beats。第 b 個 beat（b = 0 到 3）放第 b × DIM/4 欄到第 (b+1) × DIM/4 − 1 欄；這個 beat 的第 e 個元素在 `tdata`[32e+31:32e]。
 
 Table 6-5. INT32 beats 輸出一列 INT32 時每個 beat 的欄號
@@ -328,13 +330,15 @@ Table 8-4. CMD_PUSH (offset 0x8) fields 欄位
 | 2 | `WLOAD` | RW | 1：預先載入新的 weight；0：沿用陣列內的 weight | 0x0 |
 | 3 | `ACCUM` | RW | 1：加上 accumulator 的原值；0：覆寫 | 0x0 |
 | 4 | `FMT` | RW | 0：輸出 INT8；1：輸出 INT32 | 0x0 |
-| 5 | `INT4` | RW | MATMUL 的 A 與 weight，0：都是 INT8；1：都是 INT4 | 0x0 |
+| 5 | `INT4` | RW | W4 = 0 時 MATMUL 的 A 與 weight，0：都是 INT8；1：都是 INT4 | 0x0 |
+| 6 | `W4` | RW | 1：MATMUL 的 A 是 INT8，weight 是 INT4；0：`INT4` 選擇 A 與 weight 的型別 | 0x0 |
+| 7 | `WHI` | RW | W4 = 1 時 MATMUL 用 weight 的哪一半，0：每個 byte 的低 4 bits；1：高 4 bits | 0x0 |
 | 12:8 | `SHIFT` | RW | INT8 輸出的右移量，0 到 31 | 0x0 |
 | 31:16 | `ROWS` | RW | 列數 | 0x0 |
 
 - 寫入這個暫存器就送出一個指令。其他欄位取 `CMD_SP` 與 `CMD_ACC` 目前的值。
 - 不論指令有沒有被接受，寫入的值都會存起來，可以讀回。讀取不會送出指令。
-- 可以寫入並讀回的 bits 是 `0xFFFF1F3F`，其他 bits 讀到 0，寫入忽略。
+- 可以寫入並讀回的 bits 是 `0xFFFF1FFF`，其他 bits 讀到 0，寫入忽略。
 
 ### 8.5 STATUS register
 
@@ -381,18 +385,20 @@ MATMUL 的 weight：
 
 - WLOAD = 1：先由 scratchpad 的第 W_ADDR 列起讀 `DIM` 列，預先載入成為新的 weight。
 - WLOAD = 0：沿用前一個 MATMUL 用的 weight，也就是 PE 內同樣的 bytes。
-- INT4 = 0 時，第 W_ADDR + k 列放 B 的第 k 列（k = 0 到 DIM−1），第 j 欄是 B[k][j]。
-- INT4 = 1 時，第 W_ADDR + k 列放 B 的第 2k 與第 2k+1 列（k = 0 到 DIM−1），第 j 欄的 byte，[3:0] 是 B[2k][j]，[7:4] 是 B[2k+1][j]。
+- INT8 模式時，第 W_ADDR + k 列放 B 的第 k 列（k = 0 到 DIM−1），第 j 欄是 B[k][j]。
+- INT4 模式時，第 W_ADDR + k 列放 B 的第 2k 與第 2k+1 列（k = 0 到 DIM−1），第 j 欄的 byte，[3:0] 是 B[2k][j]，[7:4] 是 B[2k+1][j]。
+- W4 模式時，第 W_ADDR + k 列放 B 的第 k 與第 DIM+k 列（k = 0 到 DIM−1），第 j 欄的 byte，[3:0] 是 B[k][j]，[7:4] 是 B[DIM+k][j]。一個 MATMUL 只用其中一半，由 `WHI` 選擇。
 - 說明：送進 PE 陣列的先後由硬體處理，軟體看不到。
 
-MATMUL 的 `INT4`：
+MATMUL 的 `INT4`、`W4`、`WHI`：
 
-- 每個 MATMUL 的 A 與 weight，都必須依這個指令自己的 `INT4` 解讀。
-- WLOAD = 0 而且 `INT4` 和前一個 MATMUL 不同，是合法的指令。PE 內同樣的 weight bytes，必須依目前指令的 `INT4` 解讀。
-- INT8 模式與 INT4 模式的 MATMUL 可以 back-to-back。重疊執行時，一個 MATMUL 的 `INT4` 不可以影響其他 MATMUL 的結果。
-- LOAD 與 STORE 忽略 `INT4`（Table 9-2）。LOAD 把每個 beat 的 bytes 原樣寫進 scratchpad。
+- 每個 MATMUL 的 A 與 weight，都必須依這個指令自己的 `INT4`、`W4`、`WHI` 解讀。
+- W4 = 1 時忽略 `INT4`。W4 = 0 時忽略 `WHI`。
+- WLOAD = 0 而且這三個欄位有任何一個和前一個 MATMUL 不同，是合法的指令。PE 內同樣的 weight bytes，必須依目前指令的欄位解讀。說明：W4 模式時，載入一次 weight tile，就可以用 WHI = 0 與 WHI = 1 各計算一次。
+- INT8 模式、INT4 模式與 W4 模式的 MATMUL 可以 back-to-back。重疊執行時，一個 MATMUL 的這三個欄位不可以影響其他 MATMUL 的結果。
+- LOAD 與 STORE 忽略 `INT4`、`W4`、`WHI`（Table 9-2）。LOAD 把每個 beat 的 bytes 原樣寫進 scratchpad。
 
-一個 MATMUL 只算一個 weight tile 與最多 `DIM` 列 A。一個 weight tile 是 scratchpad 的 `DIM` 列，每列 `DIM` 個 bytes；INT8 模式時是 B 的 `DIM` 列 × `DIM` 欄，INT4 模式時是 B 的 2 × DIM 列 × `DIM` 欄。說明：更大的矩陣由軟體做 tiling（切塊，17.1 與 17.5 節）。
+一個 MATMUL 只算一個 weight tile 與最多 `DIM` 列 A。一個 weight tile 是 scratchpad 的 `DIM` 列，每列 `DIM` 個 bytes；INT8 模式時是 B 的 `DIM` 列 × `DIM` 欄，INT4 模式與 W4 模式時是 B 的 2 × DIM 列 × `DIM` 欄。W4 模式的一個 MATMUL 只算其中 `DIM` 列。說明：更大的矩陣由軟體做 tiling（切塊，17.1、17.5 與 17.6 節）。
 
 ### 9.2 欄位的合法範圍
 
@@ -407,7 +413,9 @@ Table 9-2. Field ranges 欄位的合法範圍
 | `WLOAD` | 忽略 | 0 或 1 | 忽略 |
 | `ACCUM` | 忽略 | 0 或 1 | 忽略 |
 | `FMT` | 忽略 | 忽略 | 0 或 1 |
-| `INT4` | 忽略 | 0 或 1 | 忽略 |
+| `INT4` | 忽略 | W4 = 0 時 0 或 1；W4 = 1 時忽略 | 忽略 |
+| `W4` | 忽略 | 0 或 1 | 忽略 |
+| `WHI` | 忽略 | W4 = 1 時 0 或 1；W4 = 0 時忽略 | 忽略 |
 | `SHIFT` | 忽略 | 忽略 | FMT = 0 時 0 到 31；FMT = 1 時忽略 |
 
 - 位址的加法用 17 bits，不可以繞回 0。
@@ -497,28 +505,35 @@ Table 10-2. Arbitration 同一個 bank 同時有多個存取請求時的規則
 
 ### 11.1 陣列內的乘加（MAC）
 
-對 i = 0 到 ROWS−1、j = 0 到 DIM−1，INT8 模式（INT4 = 0）是：
+對 i = 0 到 ROWS−1、j = 0 到 DIM−1，INT8 模式是：
 
 `P[i][j] = wrap( Σ(k = 0 到 DIM−1) A[i][k] × W[k][j], SUM_W )`
 
 - A[i][k] 是 scratchpad 第 SP_ADDR + i 列的第 k 欄。W[k][j] 是目前 weight tile 的第 k 列第 j 欄。兩者都是有號 INT8，乘積是 16 bits。
 - 說明：總和的絕對值最大是 DIM × 16384，`SUM_W` 足以表示，所以 wrap 實際上不會改變數值。
 
-INT4 模式（INT4 = 1）是：
+INT4 模式是：
 
 `P[i][j] = wrap( Σ(k = 0 到 DIM−1) ( Alo[i][k] × Wlo[k][j] + Ahi[i][k] × Whi[k][j] ), SUM_W )`
 
 - Alo[i][k] 與 Ahi[i][k] 是 scratchpad 第 SP_ADDR + i 列第 k 欄 byte 的低 4 bits 與高 4 bits。Wlo[k][j] 與 Whi[k][j] 是目前 weight tile 第 k 列第 j 欄 byte 的低 4 bits 與高 4 bits。四個都是有號 INT4。
 - 說明：依 6.4 節的排列，這等於 K = 2 × DIM 的內積，也就是 m = 0 到 2 × DIM − 1 的 A[i][m] × B[m][j] 相加。
 - 說明：每個 PE 每次的結果，也就是兩個乘積的和，範圍是 −112 到 128。總和的絕對值最大是 DIM × 128，`SUM_W` 不必加寬。
-- 11.2 與 11.3 節不分 INT8 模式或 INT4 模式。
+
+W4 模式是：
+
+`P[i][j] = wrap( Σ(k = 0 到 DIM−1) A[i][k] × Wn[k][j], SUM_W )`
+
+- WHI = 0 時 Wn[k][j] 是低 4 bits，WHI = 1 時是高 4 bits，取自目前 weight tile 第 k 列第 j 欄的 byte，都是有號 INT4。A[i][k] 和 INT8 模式相同。
+- 說明：每個 PE 每次的乘積，範圍是 −1016 到 1024。總和的絕對值最大是 DIM × 1024，`SUM_W` 不必加寬。
+- 11.2 與 11.3 節不分 INT8 模式、INT4 模式或 W4 模式。
 
 ### 11.2 累加
 
 `ACC[ACC_ADDR + i][j] = wrap( (ACCUM = 1 ? 原值 : 0) + P[i][j], 32 )`
 
 - 超出 INT32 時 **wrap，不飽和**。
-- 說明：由 0 開始累加，INT8 模式 K ≤ 131071、INT4 模式 K ≤ 33554431 時，一定不會超出 INT32。
+- 說明：由 0 開始累加，INT8 模式 K ≤ 131071、INT4 模式 K ≤ 33554431、W4 模式 K ≤ 2097151 時，一定不會超出 INT32。
 
 ### 11.3 INT8 輸出：移位、捨入、飽和
 
@@ -628,6 +643,37 @@ Table 11-8. Example 4 results 結果
 - 說明：最後一列是 `INT4` 改變時的結果。PE 內的 weight bytes 沒有變，只是改成 INT8 解讀。
 - 說明：A 與 B 全部是 −8、K = 2 × DIM 時，一個元素是 DIM × 128，DIM = 16 是 2048，DIM = 64 是 8192。
 
+### 11.8 Example 5 手算例子五：W4 的打包與乘法
+
+W4 模式。A 是 2 × (DIM + 2)，B 是 (DIM + 2) × 2。A 只有第 0、1 欄與第 DIM、DIM+1 欄不是 0，B 只有第 0、1 列與第 DIM、DIM+1 列不是 0。A 與 B 都補 0 到 K = 2 × DIM。
+
+Table 11-9. Example 5 inputs 輸入
+
+| 項目 | 第一列 | 第二列 |
+|---|---|---|
+| A 的第 0、1 欄，第 0 列與第 1 列 | [−128, 127] | [5, −7] |
+| A 的第 DIM、DIM+1 欄，第 0 列與第 1 列 | [100, −3] | [−128, 64] |
+| B 的第 0、1 列 | [−8, 3] | [7, −2] |
+| B 的第 DIM、DIM+1 列 | [−4, 5] | [6, −8] |
+
+Table 11-10. Example 5 packed rows 打包後的 weight tile，沒有列出的 bits 都是 0
+
+| scratchpad 的列 | 第 0 欄的 byte | 第 1 欄的 byte | 這一列的 [15:0] |
+|---|---|---|---|
+| weight tile 的第 0 列 | 低 −8、高 −4 → 0xC8 | 低 3、高 5 → 0x53 | 0x53C8 |
+| weight tile 的第 1 列 | 低 7、高 6 → 0x67 | 低 −2、高 −8 → 0x8E | 0x8E67 |
+
+Table 11-11. Example 5 results 結果
+
+| 項目 | 結果的第 0 列 | 結果的第 1 列 |
+|---|---|---|
+| 第 1 個 MATMUL：WLOAD = 1、ACCUM = 0、WHI = 0，A 的第 0 到 DIM−1 欄，INT32 | [1913, −638] | [−89, 29] |
+| 第 2 個 MATMUL：WLOAD = 0、ACCUM = 1、WHI = 1，A 的第 DIM 到 2 × DIM − 1 欄，INT32 | [1495, −114] | [807, −1123] |
+| 第 2 個之後，SHIFT = 4，INT8 | [93, −7] | [50, −70] |
+
+- 說明：第 1 個的第 0 列第 0 欄是 −128 × −8 + 127 × 7 = 1024 + 889 = 1913，第 2 個再加 100 × −4 + −3 × 6 = −418，得到 1495。
+- 兩個指令的 `CMD_PUSH` 依序是 0x20046 與 0x200CA。
+
 ## 12 Command ordering 執行順序與相依性
 
 ### 12.1 Issue 的順序
@@ -650,7 +696,7 @@ Table 12-1. Dependencies 新的指令必須等哪些較舊的指令完成
 
 - 說明：括號內是 hazard 的種類。RAW 是 read after write，WAR 是 write after read，WAW 是 write after write。
 - 說明：LOAD 與 LOAD、STORE 與 STORE 由同一個單元依序執行，所以不用等。
-- WLOAD = 0 的 MATMUL 沒有 weight 範圍。WLOAD = 1 的 weight 範圍是 `DIM` 列。`INT4` 不影響相依性。
+- WLOAD = 0 的 MATMUL 沒有 weight 範圍。WLOAD = 1 的 weight 範圍是 `DIM` 列。`INT4`、`W4`、`WHI` 不影響相依性。
 - 範圍是 [起始列, 起始列 + 列數 − 1]。至少有一列相同才算重疊，相鄰不算。
 
 ### 12.3 Completion 完成的定義
@@ -712,7 +758,7 @@ Table 13-2. State transitions 狀態轉移，每個 cycle 判斷一次
 
 ## 14 Timing requirements 時序要求
 
-適用 DIM = 16 與 DIM = 64。這一章規定的是 cycle 數，不是 setup time 與 hold time。tr1 到 tr8 都必須達到，每一條都必須有測試。INT8 模式與 INT4 模式的上限相同。
+適用 DIM = 16 與 DIM = 64。這一章規定的是 cycle 數，不是 setup time 與 hold time。tr1 到 tr8 都必須達到，每一條都必須有測試。INT8 模式、INT4 模式與 W4 模式的上限相同。
 
 ### 14.1 怎麼計算 cycle 數
 
@@ -861,17 +907,17 @@ Table 16-1. Comparison points 比對項目與時機
 | 比對項目 | 時機 |
 |---|---|
 | `m_axis_tdata_o` | 每個 beat 傳完時，逐 byte 比對 |
-| `CMD_SP`、`CMD_ACC`、`CMD_PUSH` 的 10 個欄位 | 每次讀回時 |
+| `CMD_SP`、`CMD_ACC`、`CMD_PUSH` 的 12 個欄位 | 每次讀回時 |
 | `ERROR` 的 5 個欄位 | 每次送出指令之後、每次清除之後讀回 |
 | `STATUS` 的 `FREE` | 全部完成時；或最舊的指令正在等輸入資料或等 `m_axis_tready_i`，而且其他指令也都無法繼續、`FREE` 不再改變時 |
 | `prdata_o`、`pslverr_o` | `prdata_o` 在每一筆讀取時，其中 `FREE` 依上一列的時機；`pslverr_o` 在每一筆 APB 傳輸時 |
 | 執行中 reset | 只比 reset 之前已經傳完的 beats；之後 DUT 與參考模型都重新開始，用到的列都重新載入 |
 
-- 5 個暫存器共 16 個欄位，全部必須比對。
+- 5 個暫存器共 18 個欄位，全部必須比對。
 - cycle 數不和參考模型比對，必須另外用第 14 章的公式檢查。
-- 亂數測試至少 32 個 seed，每個 MATMUL 的 `INT4` 隨機是 0 或 1。送出指令之前先讀 `FREE`，大於 0 才送出。`QUEUE_FULL` 只在 directed test 比對。
+- 亂數測試至少 32 個 seed，每個 MATMUL 的 `INT4`、`W4`、`WHI` 各自隨機是 0 或 1。送出指令之前先讀 `FREE`，大於 0 才送出。`QUEUE_FULL` 只在 directed test 比對。
 
-`arch-explore/` 有已經和 Gemmini（UC Berkeley 的開源 systolic array 產生器）RTL 比對過的結果，參考模型的結果必須和它逐 byte 相同。相同只代表這些案例相同，不代表和 Gemmini 完全一致。這些案例全部是 INT8 模式；INT4 模式沒有 Gemmini 的結果可以比對，只和 64-bit 整數矩陣乘法程式比對。
+`arch-explore/` 有已經和 Gemmini（UC Berkeley 的開源 systolic array 產生器）RTL 比對過的結果，參考模型的結果必須和它逐 byte 相同。相同只代表這些案例相同，不代表和 Gemmini 完全一致。這些案例全部是 INT8 模式；INT4 模式與 W4 模式沒有 Gemmini 的結果可以比對，只和 64-bit 整數矩陣乘法程式比對。
 
 已知的差別：accumulator 數值的絕對值超過 16777216（2 的 24 次方）時，INT8 結果可能和 Gemmini 不同，因為 Gemmini 先把它轉成 float32 再做 requantization。例如 SHIFT = 18、x = 29229055 時，這份規格的結果是 111，Gemmini 是 112。這時以 11.3 節為準。
 
@@ -897,7 +943,9 @@ Table 16-3. Shapes and values 形狀、位址與數值
 | INT4 全部是 −8 | INT4 模式，A、B 全部是 −8，K = 2 × DIM |
 | INT4 的正負 | A 與 weight 的低 4 bits、高 4 bits 各自有正有負，包括低正高負、低負高正 |
 | INT4 的 K | K 有 2 個以上的 weight tiles；K 是奇數；K 不滿 2 × DIM |
-| INT32 溢位 | 往正、往負兩個方向，INT8 模式與 INT4 模式各一次 |
+| W4 的 A 與 weight | W4 模式，A 的 256 種數值與 weight 的 16 種數值，每一種組合在低 4 bits、高 4 bits 各一次 |
+| W4 的 K | K 是 1；K 不滿 DIM；K 大於 DIM 而且不滿 2 × DIM；K 有 2 個以上的 weight tiles |
+| INT32 溢位 | 往正、往負兩個方向，INT8 模式、INT4 模式與 W4 模式各一次；W4 模式包括 WHI = 0 與 WHI = 1 |
 | requantization | SHIFT = 0、1、31；剛好一半而且商是奇數、偶數，正數、負數；t = 127、128、−128、−129 |
 
 Table 16-4. Commands and protocol 指令、佇列與協定
@@ -907,9 +955,11 @@ Table 16-4. Commands and protocol 指令、佇列與協定
 | 指令 | 覆寫後累加；累加後覆寫；連續 2 個以上 WLOAD = 0；ROWS = 1、相同 ACC_ADDR 連續累加；ACC_ADDR 部分重疊 |
 | INT8 與 INT4 交錯 | INT8 模式與 INT4 模式的 MATMUL 輪流 back-to-back，WLOAD = 1 與 WLOAD = 0 各一次 |
 | `INT4` 改變 | WLOAD = 0 的 MATMUL，`INT4` 由 0 變 1、由 1 變 0，結果都依目前指令的 `INT4` |
-| 忽略 `INT4` | LOAD 與 STORE 的 INT4 = 1，資料與 INT4 = 0 時相同，`ERROR` 是 0 |
-| INT4 = 1 的合法範圍 | 三種指令都用 INT4 = 1：ROWS 與位址剛好等於上限時被接受；超出 1 列時是 `BAD_ROWS` 或 `BAD_ADDR`；reset 之後第一個 MATMUL 的 WLOAD = 0 時是 `NO_WEIGHT` |
-| 相依性 | Table 12-1 每一個必須等的格子：剛好重疊 1 列、剛好相鄰而不重疊，各一個 |
+| W4 交錯 | W4 模式的 MATMUL 和 INT8 模式、INT4 模式輪流 back-to-back，WHI = 0 與 WHI = 1 也輪流，WLOAD = 1 與 WLOAD = 0 各一次 |
+| `W4` 或 `WHI` 改變 | WLOAD = 0 的 MATMUL，`INT4`、`W4`、`WHI` 的 8 種組合都用同樣的 weight bytes，結果都依目前指令的欄位；W4 = 1 時 `INT4` 不影響結果，W4 = 0 時 `WHI` 不影響結果 |
+| 忽略 `INT4`、`W4`、`WHI` | LOAD 與 STORE 的這三個欄位是 1，資料與都是 0 時相同，`ERROR` 是 0 |
+| INT4 = 1、W4 = 1 的合法範圍 | 三種指令都用 INT4 = 1，再都用 W4 = 1，WHI = 0 與 WHI = 1 各一次：ROWS 與位址剛好等於上限時被接受；超出 1 列時是 `BAD_ROWS` 或 `BAD_ADDR`；reset 之後第一個 MATMUL 的 WLOAD = 0 時是 `NO_WEIGHT` |
+| 相依性 | Table 12-1 每一個必須等的格子：剛好重疊 1 列、剛好相鄰而不重疊，各一個。和 weight 有關的格子，另外用 INT4 = 1 與 W4 = 1 各做一次 |
 | 佇列 | 佔用 0、1、11、12 個 entries。送出 12 個 LOAD 但不給資料，第 13 個指令必須被拒絕 |
 | 錯誤 | 每一種 ERROR；同一個指令有兩種同時成立時，只記 Table 9-3 的第一個；出錯之後、清除之前送出的指令都被拒絕；清除之後能繼續 |
 | LOAD 被拒絕 | 輸入緩衝已接收 2 個 beats 時 LOAD 被拒絕，修正之後接著送剩下的資料，結果正確 |
@@ -940,19 +990,25 @@ Table 16-5. Injected functional errors 植入的功能錯誤
 | INT32 四個 beats 的順序錯 | INT32 輸出 |
 | WLOAD = 0 時仍做 weight swap | 連續 2 個以上 WLOAD = 0 |
 | 忽略 `ACCUM` | 覆寫後累加、累加後覆寫 |
-| A 或 weight 其中一個，高 4 bits 與低 4 bits 對調 | INT4 的正負 |
-| 低 4 bits 當成 unsigned | INT4 的正負 |
+| INT4 模式的 A 或 weight 其中一個，高 4 bits 與低 4 bits 對調 | INT4 的正負 |
+| INT4 模式的低 4 bits 當成 unsigned | INT4 的正負 |
 | 忽略 `INT4`，一律用 INT8 模式 | INT4 全部是 −8、INT4 的正負 |
 | WLOAD = 0 時，沿用載入 weight 的那個指令的 `INT4` | `INT4` 改變 |
 | INT4 模式兩個乘積的和只留 8 bits | INT4 全部是 −8 |
-| LOAD 或 STORE 用到 `INT4`，各一次 | 忽略 `INT4` |
-| INT4 = 1 時，ROWS 或位址的上限變成兩倍或一半；INT4 = 1 時不檢查 `NO_WEIGHT` | INT4 = 1 的合法範圍 |
+| W4 模式低 4 bits 與高 4 bits 選反；忽略 `WHI` | W4 的 A 與 weight、`W4` 或 `WHI` 改變 |
+| W4 模式的 weight 當成 unsigned，低 4 bits、高 4 bits 各一次 | W4 的 A 與 weight |
+| W4 模式的 A 只用低 4 bits | W4 的 A 與 weight |
+| 忽略 `W4`；W4 = 1 時仍然看 `INT4`；W4 = 0 時仍然看 `WHI` | `W4` 或 `WHI` 改變 |
+| WLOAD = 0 時，沿用載入 weight 的那個指令的 `W4` 或 `WHI` | `W4` 或 `WHI` 改變 |
+| LOAD 或 STORE 用到 `INT4`、`W4` 或 `WHI` | 忽略 `INT4`、`W4`、`WHI` |
+| INT4 = 1 或 W4 = 1 時，ROWS 或位址的上限變成兩倍或一半，或不檢查 `NO_WEIGHT` | INT4 = 1、W4 = 1 的合法範圍 |
 
 Table 16-6. Injected control and timing errors 植入的控制與時序錯誤
 
 | 植入的錯誤 | 預期會 FAIL 的測試案例 |
 |---|---|
 | 不檢查相依性，Table 12-1 每一格各一次 | 相依性案例，加上 stall |
+| INT4 = 1 或 W4 = 1 時，相依性比對的 weight 範圍變成一半 | 相依性案例，加上 stall |
 | `MIN_GAP` 改成 1；accumulator 晚 1 cycle 寫入 | ROWS = 1 到 4、相同 ACC_ADDR 連續累加 |
 | stall 時遺失或重複一個 beat；`tdata` 在等待中改變 | stall 案例、串流協定檢查 |
 | issue 時就釋放佇列 entry；佇列深度變成 11 或 13 | 12 個沒有資料的 LOAD |
@@ -965,10 +1021,10 @@ Table 16-6. Injected control and timing errors 植入的控制與時序錯誤
 | `m_axis_tready_i` 變成 0 時，STORE 立刻停止讀 accumulator | 輸出 stall 時的讀取 |
 | LOAD 優先於讀 A | tr5 |
 | 三種指令不能同時執行 | tr6 |
-| `INT4` 沒有跟著 A 逐級傳，陣列內全部的 PE 直接用最新一個 MATMUL 的值 | INT8 與 INT4 交錯 |
+| `INT4`、`W4` 或 `WHI` 沒有跟著 A 逐級傳，陣列內全部的 PE 直接用最新一個 MATMUL 的值 | INT8 與 INT4 交錯、W4 交錯 |
 
 - 說明：Table 16-6 中和 cycle 有關的項目，包括最後一項，只能在 RTL 驗證，因為參考模型沒有 cycle。
-- 說明：A 與 weight 兩個都對調時，結果和沒有對調相同，所以只對調其中一個。
+- 說明：INT4 模式的 A 與 weight 兩個都對調時，結果和沒有對調相同，所以只對調其中一個。
 
 ### 16.4 時序的量測
 
@@ -984,7 +1040,7 @@ Table 16-6. Injected control and timing errors 植入的控制與時序錯誤
 
 ### 17.1 切塊（tiling）
 
-- 這一節寫的是 INT8 模式。INT4 模式只有 K 方向的切法與打包不同，見 17.5 節。
+- 這一節寫的是 INT8 模式。INT4 模式與 W4 模式的 K 方向切法與打包不同，W4 模式的 `WLOAD` 用法也不同，見 17.5 與 17.6 節。
 - 沿 K 方向每 `DIM` 切成一塊，每個 weight tile 是 B 的 `DIM` 列 × `DIM` 欄。計算同一組輸出列時，K 方向的第一塊用 ACCUM = 0，之後的各塊用 ACCUM = 1。
 - K 不滿 `DIM` 時，A 的多餘欄與 weight 的多餘列補 0。N 不滿 `DIM` 時，weight 的多餘欄補 0。
 - M 大於 `DIM` 時，用同一個 weight tile 連續送出多個 MATMUL，第一個 WLOAD = 1，其餘 WLOAD = 0。
@@ -1043,8 +1099,19 @@ Table 17-2. Expected output 預期的輸出，沒有列出的 bits 都是 0
 - 打包的算式：`byte = (lo & 0xF) | ((hi & 0xF) << 4)`。
 - 打包 A 的第 i 列第 k 欄 byte 時，lo 是這一塊的 A[i][2k]，hi 是 A[i][2k+1]。
 - 打包 weight tile 的第 k 列第 j 欄 byte 時，lo 是這一塊的 B[2k][j]，hi 是 B[2k+1][j]。
-- LOAD 與 STORE 的寫法不變，`INT4` 填 0 就好。只有 MATMUL 的 `CMD_PUSH` 要把 `INT4` 設成 1。例如 11.7 節的例子，WLOAD = 1、ACCUM = 0、ROWS = 2、INT4 = 1 的 `CMD_PUSH` 是 0x20026。
+- LOAD 與 STORE 的寫法不變，`INT4` 填 0 就好。只有 MATMUL 的 `CMD_PUSH` 要把 `INT4` 設成 1，`W4` 填 0。例如 11.7 節的例子，WLOAD = 1、ACCUM = 0、ROWS = 2、INT4 = 1 的 `CMD_PUSH` 是 0x20026。
 - 需要 INT4 的結果時，由軟體處理 INT8 輸出（1.2 節）。
+
+### 17.6 W4 的切塊與打包
+
+- A 是 INT8，切法和 17.1 節相同，沿 K 方向每 `DIM` 切成一塊，不必打包。
+- B 沿 K 方向每 2 × DIM 切成一個 weight tile，不滿時補 0。打包 weight tile 的第 k 列第 j 欄 byte 時，lo 是這一塊的 B[k][j]，hi 是 B[DIM+k][j]，算式和 17.5 節相同。
+- A 的偶數塊用 WHI = 0，奇數塊用 WHI = 1，塊由 0 編號。每個 weight tile 只有第一個 MATMUL 用 WLOAD = 1；同一個 tile 的其他 MATMUL，包括換成 WHI = 1 的，都用 WLOAD = 0。
+- 計算同一組輸出列時，A 只有第 0 塊用 ACCUM = 0，其他每一塊都用 ACCUM = 1，包括用同一個 weight tile 換成 WHI = 1 的。迴圈順序和 17.1 節相同，K 的每一塊是指 A 的每一塊。
+- LOAD 與 STORE 的寫法不變。只有 MATMUL 的 `CMD_PUSH` 要把 `W4` 設成 1。
+- INT4 模式與 W4 模式的打包不同，不能共用同一份打包好的 weight。
+- 例子：DIM = 16、K = 40 時，A 切成 3 塊，B 切成 2 個 weight tiles；第 2 個 tile 只用 WHI = 0。INT8 模式時要載入 3 個 weight tiles。
+- 說明：weight 的儲存量與載入次數約是 INT8 模式的一半，乘加次數和 INT8 模式相同。只有載入 weight 是瓶頸時會變快，例如 M 很小的矩陣。
 
 ## Appendix A Sources of numbers 數字的出處
 
@@ -1067,6 +1134,7 @@ Table A-1. Decisions and measured values 決策與已有的依據
 | 間隔 DIM 與 max(ROWS, 4) | Gemmini RTL | `project-plan.md` 3.5 節「模型哪些時間會變」 |
 | 走過陣列 2 × DIM − 2 + ROWS | 公式，和 RTL 相符 | `arch-explore/rtl-scale/README.md` 的 MatMul 量測說明、`matmul_first_load.csv` |
 | A 與 weight 都可以是 INT4，由 `CMD_PUSH` 的 `INT4` 選擇 | 專案決策 | `npu-core/project-plan.md` 第 6 節 |
+| INT8 的 A 可以搭配 INT4 weight，由 `CMD_PUSH` 的 `W4` 選擇；每個 PE 每個 cycle 做一次乘加 | 專案決策 | `npu-core/project-plan.md` 第 7 節 |
 | scratchpad 接受命令的定義；`IDLE` 不讀 weight | 專案決策 | `npu-core/project-plan.md` 第 6 節 |
 | 1000 MHz | 假設值，沒有合成過 | `arch_spec.csv` 的 `clock_ghz` |
 
@@ -1075,14 +1143,15 @@ Table A-2. Design choices 設計選擇
 | 數字或規則 | 理由 |
 |---|---|
 | DIM 也允許 4 | 只有 16 個 PE，驗證與 EDA flow 檢查比較快 |
-| INT32 累加 wrap | 不需要飽和電路；INT8 模式 K ≤ 131071、INT4 模式 K ≤ 33554431 時不會發生 |
+| INT32 累加 wrap | 不需要飽和電路；INT8 模式 K ≤ 131071、INT4 模式 K ≤ 33554431、W4 模式 K ≤ 2097151 時不會發生 |
 | accumulator 用 1R1W SRAM | 累加每個 cycle 要讀一列並且寫一列 |
 | tr2a、tr2b 的 6；tr3 的 14 | 指令 issue，以及 PE 陣列的 pipeline 與 accumulator read-modify-write 的固定延遲，不隨 DIM 變大 |
 | tr1 的 8；tr4 的 12；tr7 的 2 | issue、SRAM 讀取、requantization 與輸出的固定延遲，含餘裕 |
 | 每個 beat `DIM` bytes | scratchpad 每個 cycle 只能寫一列 |
 | INT4 時一個 byte 放兩個元素，編號小的在低 4 bits | 介面、記憶體與相依性都不必改；順序和 little-endian 一致 |
-| `INT4` 由每個 MATMUL 決定，PE 存原始的 byte | 預先載入 weight 時不必知道是 INT8 或 INT4；兩種模式可以 back-to-back |
-| A 與 weight 只能同時是 INT4 | 一個 PE 每個 cycle 只有一個 byte 的 A 與一個 byte 的 weight，兩個都是 INT4 才能做兩次乘加 |
+| `INT4`、`W4`、`WHI` 由每個 MATMUL 決定，PE 存原始的 byte | 預先載入 weight 時不必知道是 INT8 或 INT4；三種模式可以 back-to-back |
+| 只有 A 與 weight 都是 INT4 時，才做兩次乘加 | 一個 PE 每個 cycle 只有一個 byte 的 A 與一個 byte 的 weight，兩個都是 INT4 才能做兩次乘加 |
+| W4 模式的一個 byte 放相隔 `DIM` 列的兩個元素 | A 的排列和 INT8 模式相同；同一個 weight tile 用 `WHI` 選另一半就能接著計算，不必重新載入 |
 | 位址與 ROWS 欄位 16 bits | 足以表示 DIM = 64 的 8192 列 |
 | 位址區塊 4096 bytes、`paddr_i` 12 bits | 常見的 APB 區塊大小 |
 | 不存在的位址讀到 0、不報錯 | 電路簡單；代價是軟體寫錯位址時匯流排不會報錯 |

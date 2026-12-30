@@ -126,12 +126,12 @@ def fig2():
     s.line([(541, 124), (541, 384)], WEI, 1.8, "2 3")
     s.text(546, 382, L("往下", "Down"), 11, "start", WEI)
     s.line([(460, 124), (460, 178)], WEI, 1.8, "2 3")
-    s.box(440, 178, 86, 50, ALU, L(["乘法", "1 個 INT8 或", "2 個 INT4 相加"], ["Multiply:", "1 INT8, or sum", "of 2 INT4"]), 11, 4)
+    s.box(440, 178, 86, 50, ALU, L(["乘法", "1 個乘積，或", "2 個 INT4 相加"], ["Multiply:", "1 product, or", "sum of 2 INT4"]), 11, 4)
     s.line([(378, 196), (440, 196)])
     s.text(398, 172, "A", 11, "start", DATA)
     s.text(398, 187, "8 bits", 11, "start", DATA)
     s.line([(378, 214), (440, 214)], GRAY, 1.3, "4 3")
-    s.text(398, 228, "INT4", 11, "start", GRAY)
+    s.text(394, 228, L("模式", "Mode"), 11, "start", GRAY)
     s.line([(424, 196), (424, 341), (556, 341)])
     s.box(556, 329, 50, 24, EXT, [L("暫存器", "Register")], 11, 4)
     s.line([(606, 341), (638, 341)])
@@ -154,10 +154,10 @@ def fig2():
         s.line([(x, y), (x + 34, y)], c, w, dash)
         s.text(x + 39, y + 4, L(zh, en), 11.5, "start")
     for i, line in enumerate(L(("SUM_W = 16 + log2(DIM)：DIM = 16 是 20 bits，DIM = 64 是 22 bits。延遲的單位是 cycle，乘法器的 pipeline 沒有畫。",
-                                "weight swap 的訊號跟著資料逐級往右、往下傳，INT4 跟著 A 逐級往右傳。圖上只畫傳進來的線。"),
+                                "weight swap 的訊號跟著資料逐級往右、往下傳，模式（INT4、W4、WHI）跟著 A 往右傳。圖上只畫傳進來的線。"),
                                ("SUM_W = 16 + log2(DIM): 20 bits for DIM = 16, 22 bits for DIM = 64. Delays are in cycles.",
                                 "The multiplier pipeline is not shown. The weight swap signal moves with the data, stage by stage, to the right",
-                                "and downward; INT4 moves with A, stage by stage, to the right. Only the incoming lines are shown."))):
+                                "and downward; the mode (INT4, W4, WHI) moves with A to the right. Only the incoming lines are shown."))):
         s.text(12, L(440, 470) + i * L(18, 17), line, 11.5, "start")
     s.save("fig2_pe_array", L("PE 陣列與單一 PE", "PE array and one PE"))
 

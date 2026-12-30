@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Arvinsa. Released under the MIT License.
-// npu_core 的功能模型：C(M×N) = A(M×K) × B(K×N)，INT8 或 INT4 輸入、INT32 累加，輸出 INT8 或 INT32。
-// INT4 時一個 byte 放兩個有號元素。scratchpad 與陣列內的 weight 都存原始的 bytes，由每個 MATMUL 自己的 INT4 欄位決定怎麼解讀。
+// npu_core 的功能模型：C(M×N) = A(M×K) × B(K×N)，A 與 weight 都是 INT8、都是 INT4，或 A 是 INT8、weight 是 INT4；INT32 累加，輸出 INT8 或 INT32。
+// INT4 時一個 byte 放兩個有號元素。scratchpad 與陣列內的 weight 都存原始的 bytes，由每個 MATMUL 自己的 INT4、W4、WHI 欄位決定怎麼解讀。
 //
 // 模型沒有時脈，也沒有 cycle：依收下的順序，一次做一個指令。每個函式回傳時，能做的都已做完，
 // 不必呼叫 sc_start()。時序只以規格書為準。

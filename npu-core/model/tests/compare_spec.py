@@ -59,6 +59,8 @@ def from_spec(text):
         if (want := tuple(eval(f.replace("×", "*"), {"DIM": d, "log2": math.log2}) for d in DIMS)) != c[n]: bad.append(f"{n} 是 {c[n]}，由公式 {f} 算是 {want}")
     for a, b, whole in (("SP_BANKS", "SP_BANK_ROWS", "SP_ROWS"), ("ACC_BANKS", "ACC_BANK_ROWS", "ACC_ROWS")):
         if tuple(x * y for x, y in zip(c[a], c[b])) != c[whole]: bad.append(f"{a} × {b} 不等於 {whole}")
+    mask = sum(((2 << hi) - (1 << lo)) for n, (_, hi, lo, access, _) in s["欄位"].items() if n.startswith("CMD_PUSH.") and access == "RW")
+    if (said := re.findall(r"可以寫入並讀回的 bits 是 `(0x[0-9A-F]+)`", text)) != [f"0x{mask:08X}"]: bad.append(f"CMD_PUSH 可以讀回的 bits 寫成 {said}，由欄位表算是 0x{mask:08X}")
     return s, bad
 
 
@@ -117,7 +119,9 @@ SELFTEST = [
     ("暫存器", "名稱不同", "spec", "| 0x4 | `CMD_ACC`", "| 0x4 | `CMD_ACCUM`"),
     ("暫存器", "只有規格書有", "spec", "| 0x10 | `ERROR`", "| 0x14 | `EXTRA` | RW | x | 0x0 |\n| 0x10 | `ERROR`"),
     ("欄位", "位置不同", "spec", "| 12:8 | `SHIFT`", "| 11:7 | `SHIFT`"),
-    ("欄位", "INT4 的位置不同", "spec", "| 5 | `INT4`", "| 6 | `INT4`"),
+    ("欄位", "INT4 的位置不同", "spec", "| 5 | `INT4`", "| 13 | `INT4`"),
+    ("欄位", "W4 與 WHI 的位置對調", "spec", re.compile(r"()\| 6 (\| `W4`[^\n]*\n\| )7 (?=\| `WHI`)"), "| 7 | `W4` | RW | x | 0x0 |\n| 6 "),
+    ("欄位", "模型少了 WHI", "ir", re.compile(r'()\{\s+"name": "WHI",[^{}]*\},\s+'), ""),
     ("欄位", "只有規格書有", "ir", re.compile(r'()\{\s+"name": "INT4",[^{}]*\},\s+'), ""),
     ("欄位", "access 不同", "spec", "| `FREE` | RO |", "| `FREE` | RW |"),
     ("欄位", "reset 不同", "spec", cell("FREE", "0xC"), "0xB"),
@@ -137,10 +141,11 @@ SELFTEST = [
     ("規格書的常數和公式", "SP_BANK_ROWS 一格不同", "spec", re.compile(r"(\n\| `SP_BANK_ROWS` \|.*\| )512(?= \| 2048 \|\n)"), "256"),
     ("規格書的常數和公式", "SP_BANKS 整列一起改", "spec", row("SP_BANKS"), "| `SP_BANKS` | bank 數 | 8 | 8 | 8 | 8 |"),
     ("規格書的常數和公式", "ROW_W 的公式不同", "spec", row("ROW_W"), "| `ROW_W` | bits | 9 × DIM | 32 | 128 | 512 |"),
+    ("規格書的常數和公式", "CMD_PUSH 可以讀回的 bits 不同", "spec", "0xFFFF1FFF", "0xFFFF1F3F"),
     ("指令", "編號不同", "func", "MATMUL = 2, STORE = 3", "MATMUL = 3, STORE = 2"),
     ("標頭檔和 ir.json", "位址不同", "func", "STATUS = 0xC;", "STATUS = 0x14;"),
     ("標頭檔和 ir.json", "ERROR 的 bit 不同", "func", "QUEUE_FULL = 1u << 4", "QUEUE_FULL = 1u << 5"),
-    ("標頭檔和 ir.json", "欄位遮罩不同", "func", "0xFFFF1F3F", "0xFFFF1F1F"),
+    ("標頭檔和 ir.json", "欄位遮罩不同", "func", "0xFFFF1FFF", "0xFFFF1F7F"),
 ]
 
 
